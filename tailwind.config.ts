@@ -15,7 +15,6 @@ export default {
     extend: {
       fontFamily: {
         sans: ['Inter', 'system-ui', 'sans-serif'],
-        display: ['Orbitron', 'monospace'],
       },
       colors: {
         border: "hsl(var(--border))",
@@ -73,7 +72,6 @@ export default {
           DEFAULT: "hsl(var(--info))",
           foreground: "hsl(var(--info-foreground))",
         },
-        elevated: "hsl(var(--surface-elevated))",
       },
       borderRadius: {
         lg: "var(--radius)",
