@@ -10,23 +10,19 @@ const searches = [
 
 export function RecentSearches() {
   return (
-    <div className="glass-card rounded-xl p-6">
-      <h3 className="text-base font-semibold text-foreground mb-4">Recent Searches</h3>
-      <div className="space-y-3">
+    <div className="bg-card rounded-xl p-5 border border-border">
+      <h3 className="text-sm font-semibold text-foreground mb-3">Recent Searches</h3>
+      <div className="space-y-2">
         {searches.map((s, i) => (
-          <div key={i} className="flex items-center justify-between py-3 border-b border-border last:border-0">
-            <div className="flex items-center gap-3">
-              {s.status === "success" ? (
-                <CheckCircle className="w-4 h-4 text-success flex-shrink-0" />
-              ) : (
-                <XCircle className="w-4 h-4 text-destructive flex-shrink-0" />
-              )}
+          <div key={i} className="flex items-center justify-between py-2 border-b border-border last:border-0">
+            <div className="flex items-center gap-2.5">
+              {s.status === "success" ? <CheckCircle className="w-3.5 h-3.5 text-success" /> : <XCircle className="w-3.5 h-3.5 text-destructive" />}
               <div>
-                <p className="text-sm font-medium text-foreground font-mono">{s.query}</p>
-                <p className="text-xs text-muted-foreground">{s.module}</p>
+                <p className="text-xs font-mono text-foreground">{s.query}</p>
+                <p className="text-[10px] text-muted-foreground">{s.module}</p>
               </div>
             </div>
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <div className="flex items-center gap-1 text-[10px] text-muted-foreground">
               <Clock className="w-3 h-3" />
               {s.time}
             </div>
