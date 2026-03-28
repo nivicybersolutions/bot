@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { User, Mail, Phone, Lock, Shield, Upload, CheckCircle } from "lucide-react";
+import logo from "@/assets/logo.png";
 
 type Step = "info" | "otp" | "upload" | "pending";
 
@@ -24,11 +25,14 @@ const Register = () => {
   return (
     <div className="min-h-screen bg-background flex items-center justify-center p-4">
       <div className="w-full max-w-md">
-        <h1 className="text-lg font-bold text-foreground text-center mb-1">Create Account</h1>
-        <p className="text-xs text-muted-foreground text-center mb-6">CyberShastra Intelligence Platform</p>
+        <div className="flex flex-col items-center mb-4">
+          <img src={logo} alt="Cyber Chitragupta" className="w-12 h-12 object-contain mb-2" />
+          <h1 className="text-sm font-bold text-foreground">Create Account</h1>
+          <p className="text-[11px] text-muted-foreground mt-0.5">Cyber Chitragupta Intelligence Platform</p>
+        </div>
 
         {/* Step indicator */}
-        <div className="flex items-center justify-center gap-2 mb-6">
+        <div className="flex items-center justify-center gap-2 mb-5">
           {["Info", "OTP", "ID Upload", "Review"].map((s, i) => {
             const steps: Step[] = ["info", "otp", "upload", "pending"];
             const isActive = steps.indexOf(step) >= i;
@@ -48,28 +52,28 @@ const Register = () => {
           {step === "info" && (
             <form onSubmit={handleInfoSubmit} className="space-y-3">
               <div>
-                <label className="text-xs font-medium text-foreground mb-1 block">Full Name</label>
+                <label className="text-[11px] font-medium text-foreground mb-1 block">Full Name</label>
                 <div className="relative">
                   <User className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
                   <input placeholder="John Doe" className="w-full bg-secondary rounded-lg pl-9 pr-3 py-2.5 text-xs text-foreground placeholder:text-muted-foreground outline-none border border-border focus:border-primary transition-colors" required />
                 </div>
               </div>
               <div>
-                <label className="text-xs font-medium text-foreground mb-1 block">Email</label>
+                <label className="text-[11px] font-medium text-foreground mb-1 block">Email</label>
                 <div className="relative">
                   <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
                   <input type="email" placeholder="you@example.com" className="w-full bg-secondary rounded-lg pl-9 pr-3 py-2.5 text-xs text-foreground placeholder:text-muted-foreground outline-none border border-border focus:border-primary transition-colors" required />
                 </div>
               </div>
               <div>
-                <label className="text-xs font-medium text-foreground mb-1 block">Phone Number</label>
+                <label className="text-[11px] font-medium text-foreground mb-1 block">Phone Number</label>
                 <div className="relative">
                   <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
                   <input type="tel" placeholder="+91 98765 43210" className="w-full bg-secondary rounded-lg pl-9 pr-3 py-2.5 text-xs text-foreground placeholder:text-muted-foreground outline-none border border-border focus:border-primary transition-colors" required />
                 </div>
               </div>
               <div>
-                <label className="text-xs font-medium text-foreground mb-1 block">Role</label>
+                <label className="text-[11px] font-medium text-foreground mb-1 block">Role</label>
                 <select className="w-full bg-secondary rounded-lg px-3 py-2.5 text-xs text-foreground outline-none border border-border focus:border-primary transition-colors">
                   <option>Student</option>
                   <option>Law Enforcement</option>
@@ -77,7 +81,7 @@ const Register = () => {
                 </select>
               </div>
               <div>
-                <label className="text-xs font-medium text-foreground mb-1 block">Password</label>
+                <label className="text-[11px] font-medium text-foreground mb-1 block">Password</label>
                 <div className="relative">
                   <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
                   <input type="password" placeholder="••••••••" className="w-full bg-secondary rounded-lg pl-9 pr-3 py-2.5 text-xs text-foreground placeholder:text-muted-foreground outline-none border border-border focus:border-primary transition-colors" required />
@@ -91,23 +95,23 @@ const Register = () => {
 
           {step === "otp" && (
             <form onSubmit={handleOtpSubmit} className="space-y-4">
-              <div className="flex items-center gap-2 text-success text-xs">
+              <div className="flex items-center gap-2 text-success text-[11px]">
                 <Shield className="w-3.5 h-3.5" />
                 <span>OTP sent to your registered phone</span>
               </div>
               <div>
-                <label className="text-xs font-medium text-foreground mb-1 block">Enter 6-digit OTP</label>
+                <label className="text-[11px] font-medium text-foreground mb-1 block">Enter 6-digit OTP</label>
                 <input type="text" maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="• • • • • •" className="w-full bg-secondary rounded-lg px-3 py-2.5 text-center text-sm tracking-[0.5em] font-mono text-foreground placeholder:text-muted-foreground outline-none border border-border focus:border-primary" required />
                 <p className="text-[10px] text-muted-foreground mt-1 text-center">Expires in 5:00 minutes</p>
               </div>
               <button type="submit" className="w-full bg-primary text-primary-foreground py-2.5 rounded-lg font-semibold text-xs hover:opacity-90 btn-active">Verify OTP</button>
-              <button type="button" className="w-full text-xs text-muted-foreground hover:text-foreground">Resend OTP</button>
+              <button type="button" className="w-full text-[11px] text-muted-foreground hover:text-foreground">Resend OTP</button>
             </form>
           )}
 
           {step === "upload" && (
             <div className="space-y-4">
-              <p className="text-xs text-muted-foreground">Upload your ID proof for verification.</p>
+              <p className="text-[11px] text-muted-foreground">Upload your ID proof for verification.</p>
               <div className="border-2 border-dashed border-border rounded-xl p-8 text-center hover:border-primary/50 transition-colors cursor-pointer" onClick={handleUpload}>
                 <Upload className="w-8 h-8 text-muted-foreground mx-auto mb-2" />
                 <p className="text-xs text-foreground font-medium">Click to upload or drag & drop</p>
@@ -121,13 +125,13 @@ const Register = () => {
             <div className="text-center py-6">
               <CheckCircle className="w-12 h-12 text-success mx-auto mb-3" />
               <h3 className="text-sm font-semibold text-foreground mb-1">Registration Submitted</h3>
-              <p className="text-xs text-muted-foreground mb-4">Your account is pending admin approval. You'll receive an email and SMS once activated.</p>
-              <Link to="/login" className="text-xs text-primary hover:underline">← Back to Login</Link>
+              <p className="text-[11px] text-muted-foreground mb-4">Your account is pending admin approval. You'll receive an email and SMS once activated.</p>
+              <Link to="/login" className="text-[11px] text-primary hover:underline">← Back to Login</Link>
             </div>
           )}
         </div>
         {step === "info" && (
-          <p className="text-center text-xs text-muted-foreground mt-4">
+          <p className="text-center text-[11px] text-muted-foreground mt-4">
             Already have an account? <Link to="/login" className="text-primary hover:underline">Login</Link>
           </p>
         )}

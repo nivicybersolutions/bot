@@ -47,22 +47,22 @@ export function AppSidebar() {
   return (
     <aside className="fixed left-0 top-0 h-screen w-[60px] bg-sidebar border-r border-sidebar-border flex flex-col z-50 group/sidebar hover:w-[220px] transition-all duration-300 overflow-hidden">
       {/* Logo */}
-      <div className="flex items-center gap-2.5 px-3 py-4 border-b border-sidebar-border h-[60px] flex-shrink-0">
-        <img src={logo} alt="CyberShastra" className="w-8 h-8 object-contain flex-shrink-0" />
-        <span className="text-xs font-bold tracking-wider text-foreground whitespace-nowrap opacity-0 group-hover/sidebar:opacity-100 transition-opacity">
-          CYBERSHASTRA
+      <div className="flex items-center gap-2.5 px-3 py-4 border-b border-sidebar-border h-[56px] flex-shrink-0">
+        <img src={logo} alt="Cyber Chitragupta" className="w-8 h-8 object-contain flex-shrink-0" />
+        <span className="text-[10px] font-bold tracking-widest text-foreground whitespace-nowrap opacity-0 group-hover/sidebar:opacity-100 transition-opacity uppercase">
+          Chitragupta
         </span>
       </div>
 
       {/* Nav */}
-      <nav className="flex-1 py-3 px-1.5 space-y-0.5 overflow-y-auto overflow-x-hidden">
+      <nav className="flex-1 py-2 px-1.5 space-y-0.5 overflow-y-auto overflow-x-hidden">
         {isAdminRoute && (
           <Link
             to="/dashboard"
             className="flex items-center gap-3 px-2.5 py-2 rounded-lg text-xs text-muted-foreground hover:text-foreground hover:bg-sidebar-accent transition-colors mb-2"
           >
-            <Shield className="w-4.5 h-4.5 flex-shrink-0" />
-            <span className="whitespace-nowrap opacity-0 group-hover/sidebar:opacity-100 transition-opacity">
+            <Shield className="w-4 h-4 flex-shrink-0" />
+            <span className="whitespace-nowrap opacity-0 group-hover/sidebar:opacity-100 transition-opacity text-[11px]">
               ← User View
             </span>
           </Link>
@@ -78,14 +78,14 @@ export function AppSidebar() {
               <Link
                 key={item.path}
                 to={item.path}
-                className={`flex items-center gap-3 px-2.5 py-2 rounded-lg text-xs font-medium transition-all duration-200 ${
+                className={`flex items-center gap-3 px-2.5 py-2 rounded-lg text-[11px] font-medium transition-all duration-200 ${
                   isActive
                     ? "bg-primary/15 text-primary"
                     : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
                 }`}
                 title={item.label}
               >
-                <item.icon className={`w-4.5 h-4.5 flex-shrink-0 ${isActive ? "text-primary" : ""}`} />
+                <item.icon className={`w-4 h-4 flex-shrink-0 ${isActive ? "text-primary" : ""}`} />
                 <span className="whitespace-nowrap opacity-0 group-hover/sidebar:opacity-100 transition-opacity">
                   {item.label}
                 </span>
@@ -98,10 +98,10 @@ export function AppSidebar() {
             <div className="border-t border-sidebar-border my-2" />
             <Link
               to="/admin"
-              className="flex items-center gap-3 px-2.5 py-2 rounded-lg text-xs text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground transition-colors"
+              className="flex items-center gap-3 px-2.5 py-2 rounded-lg text-[11px] text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground transition-colors"
               title="Admin Panel"
             >
-              <Shield className="w-4.5 h-4.5 flex-shrink-0" />
+              <Shield className="w-4 h-4 flex-shrink-0" />
               <span className="whitespace-nowrap opacity-0 group-hover/sidebar:opacity-100 transition-opacity">
                 Admin Panel
               </span>
@@ -111,12 +111,12 @@ export function AppSidebar() {
       </nav>
 
       {/* Logout */}
-      <div className="px-1.5 py-3 border-t border-sidebar-border">
+      <div className="px-1.5 py-2 border-t border-sidebar-border">
         <button
           onClick={handleLogout}
-          className="flex items-center gap-3 px-2.5 py-2 rounded-lg text-xs font-medium text-destructive hover:bg-destructive/10 w-full transition-colors"
+          className="flex items-center gap-3 px-2.5 py-2 rounded-lg text-[11px] font-medium text-destructive hover:bg-destructive/10 w-full transition-colors"
         >
-          <LogOut className="w-4.5 h-4.5 flex-shrink-0" />
+          <LogOut className="w-4 h-4 flex-shrink-0" />
           <span className="whitespace-nowrap opacity-0 group-hover/sidebar:opacity-100 transition-opacity">
             Logout
           </span>
