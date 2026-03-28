@@ -31,7 +31,7 @@ const AuthContext = createContext<AuthContextType>({} as AuthContextType);
 const defaultUser: MockUser = {
   id: "usr_001",
   name: "Agent K",
-  email: "agent.k@cybershastra.in",
+  email: "agent.k@chitragupta.in",
   phone: "+91 98765xxxxx",
   role: "law_enforcement",
   level: 3,
