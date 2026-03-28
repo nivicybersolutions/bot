@@ -1,4 +1,5 @@
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { toast } from "sonner";
 import {
   LayoutDashboard, Phone, Mail, Car, Building2, Cpu, Wrench,
   History, User, Wallet, LogOut, Shield, Users, Key, FileText,
@@ -47,13 +48,13 @@ export function LeftPanel() {
   return (
     <div className="w-[200px] flex-shrink-0 flex flex-col gap-2">
       {/* Logo / brand pill */}
-      <div className="bg-card rounded-2xl border border-border px-4 py-3 flex items-center justify-center gap-2">
+      <div className="glass-panel rounded-2xl px-4 py-3 flex items-center justify-center gap-2">
         <img src={logo} alt="Cyber Chitragupta" className="w-6 h-6 object-contain" />
-        <span className="text-[10px] font-bold tracking-widest text-foreground uppercase">Chitragupta</span>
+        <span className="text-[10px] font-bold tracking-widest text-generic-gradient uppercase">Chitragupta</span>
       </div>
 
       {/* Navigation card */}
-      <div className="bg-card rounded-2xl border border-border flex-1 flex flex-col overflow-hidden">
+      <div className="glass-panel rounded-2xl flex-1 flex flex-col overflow-hidden">
         <nav className="flex-1 py-2 px-2 space-y-0.5 overflow-y-auto">
           {isAdminRoute && (
             <Link
@@ -111,14 +112,17 @@ export function LeftPanel() {
       </div>
 
       {/* Bottom info card */}
-      <div className="bg-foreground text-background rounded-2xl p-4">
+      <button 
+        onClick={() => toast.success("Quick launch dialog opened!")}
+        className="bg-generic-gradient text-black rounded-2xl p-4 text-left hover:opacity-90 transition-opacity w-full block cursor-pointer"
+      >
         <div className="flex items-center gap-2 mb-2">
           <Zap className="w-4 h-4" />
           <span className="text-[11px] font-bold">Quick Launch</span>
         </div>
-        <p className="text-[10px] opacity-70 leading-relaxed">Press ⌘K to search any module instantly</p>
-        <p className="text-[10px] opacity-50 mt-1">v2.4.0 • Secure</p>
-      </div>
+        <p className="text-[10px] opacity-80 leading-relaxed font-medium">Press ⌘K to search any module instantly</p>
+        <p className="text-[10px] opacity-70 mt-1 font-semibold">v2.4.0 • Secure</p>
+      </button>
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { Eye, EyeOff, Lock, Mail, Shield } from "lucide-react";
 import logo from "@/assets/logo.png";
+import FloatingLines from "@/components/FloatingLines";
 
 const Login = () => {
   const [email, setEmail] = useState("");
@@ -21,15 +22,30 @@ const Login = () => {
   };
 
   return (
-    <div className="min-h-screen bg-background flex items-center justify-center p-4">
-      <div className="w-full max-w-sm">
-        <div className="flex flex-col items-center mb-8">
-          <img src={logo} alt="Cyber Chitragupta" className="w-16 h-16 object-contain mb-3" />
-          <h1 className="text-base font-bold tracking-wider text-foreground">CYBER CHITRAGUPTA</h1>
-          <p className="text-[11px] text-muted-foreground mt-1">Intelligence Platform • Secure Access</p>
+    <div className="min-h-screen dashboard-bg flex items-center justify-center p-4 relative overflow-hidden">
+      <div className="absolute inset-0 z-0 pointer-events-auto" style={{ height: '100%', width: '100%' }}>
+        <FloatingLines 
+          enabledWaves={["top","middle","bottom"]}
+          lineCount={20}
+          lineDistance={100}
+          bendRadius={30}
+          bendStrength={-10.5}
+          interactive={true}
+          parallax={true}
+          linesGradient={["#040e0f", "#2b5a4b", "#4a8c76", "#b6e6ce"]}
+        />
+      </div>
+
+      <div className="w-full max-w-sm relative z-10">
+        <div className="flex flex-col items-center mb-8 drop-shadow-xl">
+          <div className="glass-panel p-6 rounded-[2rem] mb-4 flex items-center justify-center">
+            <img src={logo} alt="Cyber Chitragupta" className="w-32 h-32 md:w-40 md:h-40 object-contain drop-shadow-lg" />
+          </div>
+          <h1 className="text-lg font-bold tracking-wider text-white drop-shadow-md">CYBER CHITRAGUPTA</h1>
+          <p className="text-xs text-white/80 mt-1 font-medium">Intelligence Platform • Secure Access</p>
         </div>
 
-        <div className="bg-card rounded-xl p-6 border border-border">
+        <div className="glass-panel rounded-2xl p-6 md:p-8">
           <form onSubmit={handleLogin} className="space-y-4">
             {step === "credentials" ? (
               <>

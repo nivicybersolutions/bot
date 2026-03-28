@@ -1,0 +1,645 @@
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+.wrap{padding:16px 0;font-family:var(--font-sans)}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:22px}
+.tab{padding:8px 18px;border-radius:20px;border:0.5px solid var(--color-border-secondary);background:var(--color-background-secondary);color:var(--color-text-secondary);font-size:13px;cursor:pointer;font-weight:500;transition:all .15s}
+.tab:hover{background:var(--color-background-primary)}
+.tab.on.pu{background:#534AB7;border-color:#534AB7;color:#EEEDFE}
+.tab.on.bl{background:#185FA5;border-color:#185FA5;color:#E6F1FB}
+.tab.on.am{background:#854F0B;border-color:#854F0B;color:#FAEEDA}
+.tab.on.co{background:#993C1D;border-color:#993C1D;color:#FAECE7}
+.tab.on.gr{background:#444441;border-color:#444441;color:#F1EFE8}
+.tab.on.te{background:#0F6E56;border-color:#0F6E56;color:#E1F5EE}
+.flow{display:none}.flow.on{display:block}
+.sec{font-size:11px;font-weight:500;letter-spacing:.07em;color:var(--color-text-tertiary);text-transform:uppercase;margin:18px 0 8px}
+.sec:first-child{margin-top:0}
+.dn{text-align:center;color:var(--color-text-tertiary);font-size:16px;margin:4px 0}
+.rt{color:var(--color-text-tertiary);font-size:13px;padding:0 4px;align-self:center;flex-shrink:0}
+.row{display:flex;gap:8px;align-items:stretch;justify-content:center;margin-bottom:4px}
+.node{border-radius:8px;padding:9px 14px;font-size:13px;font-weight:500;border:0.5px solid;text-align:center;flex-shrink:0}
+.node .s{font-size:11px;font-weight:400;display:block;margin-top:3px;opacity:.78;line-height:1.4}
+.node.full{width:100%}.node.w{min-width:200px}.node.exp{flex:1}
+.pu{background:#EEEDFE;border-color:#534AB7;color:#3C3489}
+.bl{background:#E6F1FB;border-color:#185FA5;color:#0C447C}
+.am{background:#FAEEDA;border-color:#854F0B;color:#633806}
+.co{background:#FAECE7;border-color:#993C1D;color:#712B13}
+.gr{background:#F1EFE8;border-color:#5F5E5A;color:#444441}
+.te{background:#E1F5EE;border-color:#0F6E56;color:#085041}
+.gn{background:#EAF3DE;border-color:#3B6D11;color:#27500A}
+.rd{background:#FCEBEB;border-color:#A32D2D;color:#791F1F}
+.nt{background:var(--color-background-secondary);border-color:var(--color-border-secondary);color:var(--color-text-primary)}
+.warn{background:#FFF8E1;border-color:#cc9900;color:#7a5a00}
+.bx{background:var(--color-background-secondary);border:0.5px solid var(--color-border-tertiary);border-radius:10px;padding:12px;margin-bottom:10px}
+.bx-title{font-size:12px;font-weight:500;color:var(--color-text-secondary);margin-bottom:8px}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.g3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.g4{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:6px}
+.pill{background:var(--color-background-primary);border:0.5px solid var(--color-border-tertiary);border-radius:6px;padding:6px 10px;font-size:12px;color:var(--color-text-secondary);text-align:center;margin-bottom:5px}
+.pill:last-child{margin-bottom:0}
+.pill.lk{background:#FCEBEB;border-color:#A32D2D;color:#791F1F}
+.pill.wn{background:#FFF8E1;border-color:#cc9900;color:#7a5a00}
+.pill.gn{background:#EAF3DE;border-color:#3B6D11;color:#27500A}
+.divx{border:none;border-top:0.5px solid var(--color-border-tertiary);margin:18px 0}
+.sb-strip{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.sb{background:var(--color-background-secondary);border:0.5px solid var(--color-border-tertiary);border-radius:16px;padding:4px 12px;font-size:12px;color:var(--color-text-secondary)}
+.tag{font-size:10px;padding:2px 7px;border-radius:6px;font-weight:500;margin-left:5px;vertical-align:middle}
+.tag.new{background:#EAF3DE;color:#27500A;border:0.5px solid #3B6D11}
+.tag.upd{background:#E6F1FB;color:#0C447C;border:0.5px solid #185FA5}
+.tag.rmv{background:#FCEBEB;color:#791F1F;border:0.5px solid #A32D2D}
+.api-card{background:var(--color-background-primary);border:0.5px solid var(--color-border-tertiary);border-radius:8px;padding:8px 12px;display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+.api-name{font-size:12px;font-weight:500;color:var(--color-text-primary);font-family:monospace}
+.api-status{font-size:10px;padding:2px 8px;border-radius:5px;font-weight:500}
+.api-on{background:#EAF3DE;color:#27500A}
+.api-cat{font-size:10px;color:var(--color-text-tertiary);margin-top:1px}
+</style>
+
+<div class="wrap">
+<div class="tabs">
+  <button class="tab on pu" onclick="sw('entry',this,'pu')">Login &amp; entry</button>
+  <button class="tab" onclick="sw('l1',this,'bl')">Level 1</button>
+  <button class="tab" onclick="sw('l2',this,'am')">Level 2</button>
+  <button class="tab" onclick="sw('l3',this,'co')">Level 3</button>
+  <button class="tab" onclick="sw('admin',this,'gr')">Admin</button>
+  <button class="tab" onclick="sw('apis',this,'te')">API management</button>
+</div>
+
+<!-- ══ ENTRY ══ -->
+<div class="flow on" id="entry">
+
+  <div class="sec">New user — registration <span class="tag upd">Updated</span></div>
+  <div class="g2">
+    <div class="bx">
+      <div class="bx-title">Step 1 — fill registration form</div>
+      <div class="node pu full">Enter full name</div>
+      <div class="dn">↓</div>
+      <div class="node pu full">Enter email address <span class="tag upd">Used for login</span><span class="s">Locked permanently after registration</span></div>
+      <div class="dn">↓</div>
+      <div class="node pu full">Enter phone number <span class="tag upd">Used for OTP only</span><span class="s">Locked permanently after registration</span></div>
+      <div class="dn">↓</div>
+      <div class="node pu full">Select role<span class="s">Student · Law enforcement · Digital forensic</span></div>
+      <div class="dn">↓</div>
+      <div class="node pu full">Upload ID / proof<span class="s">Student card · officer ID · org document</span></div>
+    </div>
+    <div class="bx">
+      <div class="bx-title">Step 2 — verify and submit</div>
+      <div class="node pu full">Verify phone via OTP<span class="s">SMS sent to entered phone number</span></div>
+      <div class="dn">↓</div>
+      <div class="node pu full">Set password<span class="s">Used with email to login</span></div>
+      <div class="dn">↓</div>
+      <div class="node pu full">MAC address recorded <span class="tag new">New</span><span class="s">Device fingerprinted on registration</span></div>
+      <div class="dn">↓</div>
+      <div class="node am full">Pending admin approval<span class="s">Admin reviews ID and assigns level</span></div>
+      <div class="dn">↓</div>
+      <div class="node gn full">Account activated<span class="s">Confirmation sent to email + SMS</span></div>
+    </div>
+  </div>
+
+  <div class="divx"></div>
+  <div class="sec">Returning user — login flow <span class="tag upd">Updated</span></div>
+  <div class="row"><div class="node nt w">User goes to login page<span class="s">No landing page — direct redirect</span></div></div>
+  <div class="dn">↓</div>
+  <div class="row"><div class="node pu w">Enter email + password <span class="tag upd">Updated</span><span class="s">Email is the login identifier</span></div></div>
+  <div class="dn">↓</div>
+  <div class="row"><div class="node nt w">Check MAC address of device <span class="tag upd">Updated</span><span class="s">Is this a registered device for this account?</span></div></div>
+  <div class="dn">↓</div>
+  <div class="row">
+    <div class="node gn exp">Known device <span class="tag new">Single device</span><span class="s">MAC matches → send phone OTP</span></div>
+    <div class="rt">or</div>
+    <div class="node rd exp">Unknown device<span class="s">Blocked → contact admin to register device</span></div>
+  </div>
+  <div class="dn">↓ (known device path)</div>
+  <div class="row"><div class="node pu w">Phone OTP sent via SMS<span class="s">6-digit code · expires in 5 min · to registered phone</span></div></div>
+  <div class="dn">↓</div>
+  <div class="row"><div class="node pu w">Enter OTP to verify</div></div>
+  <div class="dn">↓</div>
+  <div class="row"><div class="node nt w">Level check → route to dashboard</div></div>
+  <div class="dn">↓</div>
+  <div class="g4">
+    <div class="node bl">Level 1<span class="s">Student</span></div>
+    <div class="node am">Level 2<span class="s">Advanced</span></div>
+    <div class="node co">Level 3<span class="s">Full access</span></div>
+    <div class="node gr">Admin<span class="s">Management</span></div>
+  </div>
+
+  <div class="divx"></div>
+  <div class="sec">Forgot password flow</div>
+  <div class="row">
+    <div class="node nt w">Click "Forgot password"</div>
+    <div class="rt">→</div>
+    <div class="node nt w">Enter registered email</div>
+    <div class="rt">→</div>
+    <div class="node pu w">Reset link sent to email</div>
+    <div class="rt">→</div>
+    <div class="node pu w">Verify phone OTP too</div>
+    <div class="rt">→</div>
+    <div class="node gn w">Set new password</div>
+  </div>
+
+  <div class="divx"></div>
+  <div class="sec">Inactivity timeout — all levels</div>
+  <div class="row">
+    <div class="node warn exp">5 min no activity<span class="s">Timer runs on every page</span></div>
+    <div class="rt">→</div>
+    <div class="node warn exp">Warning at 4:30<span class="s">"Logging out in 30s"</span></div>
+    <div class="rt">→</div>
+    <div class="node rd exp">Auto logout<span class="s">Session + cookie cleared</span></div>
+    <div class="rt">→</div>
+    <div class="node pu exp">Back to login page</div>
+  </div>
+</div>
+
+<!-- ══ LEVEL 1 ══ -->
+<div class="flow" id="l1">
+  <div class="sec">Sidebar</div>
+  <div class="sb-strip">
+    <div class="sb">Dashboard</div><div class="sb">Phone intel</div><div class="sb">Email intel</div>
+    <div class="sb">Search history</div><div class="sb">Profile (view only)</div>
+    <div class="sb">Wallet</div><div class="sb">Logout</div>
+  </div>
+
+  <div class="bx">
+    <div class="bx-title">Level 1 restrictions — always enforced</div>
+    <div class="g3">
+      <div class="pill lk">No Case ID</div>
+      <div class="pill lk">No download / export</div>
+      <div class="pill lk">Screenshot disabled</div>
+    </div>
+  </div>
+
+  <div class="divx"></div>
+  <div class="sec">Dashboard → pick module</div>
+  <div class="row"><div class="node bl w">Dashboard<span class="s">Module cards · credit balance · recent searches</span></div></div>
+  <div class="dn">↓</div>
+  <div class="g2">
+    <div class="node bl full">Phone intelligence<span class="s">8 sub-modules</span></div>
+    <div class="node pu full">Email intelligence<span class="s">3 sub-modules</span></div>
+  </div>
+  <div class="dn">↓ pick sub-module</div>
+
+  <div class="divx"></div>
+  <div class="sec">Phone intelligence — 8 sub-modules</div>
+  <div class="g2">
+    <div class="bx">
+      <div class="pill">Director phone number</div>
+      <div class="pill">Mobile number to vehicle details</div>
+      <div class="pill">Mobile breach data search</div>
+      <div class="pill">Mobile to bank details</div>
+    </div>
+    <div class="bx">
+      <div class="pill">Mobile to multiple UPI accounts</div>
+      <div class="pill">Mobile identity advanced</div>
+      <div class="pill">Mobile to LPG details</div>
+      <div class="pill">Mobile universal intelligence</div>
+    </div>
+  </div>
+
+  <div class="divx"></div>
+  <div class="sec">Email intelligence — 3 sub-modules</div>
+  <div class="g3">
+    <div class="pill">Email to social profiles</div>
+    <div class="pill">Email breach lookup</div>
+    <div class="pill">Email universal intelligence</div>
+  </div>
+
+  <div class="divx"></div>
+  <div class="sec">Search flow</div>
+  <div class="row">
+    <div class="node bl exp">Pick sub-module<span class="s">Credit cost + avg time shown</span></div>
+    <div class="rt">→</div>
+    <div class="node rd exp">Case ID — disabled<span class="s">Not available for Level 1</span></div>
+    <div class="rt">→</div>
+    <div class="node bl exp">Enter query + launch<span class="s">Credits deducted</span></div>
+    <div class="rt">→</div>
+    <div class="node gn exp">Results page<span class="s">View only · no export</span></div>
+  </div>
+
+  <div class="divx"></div>
+  <div class="sec">Profile — view only</div>
+  <div class="g2">
+    <div class="bx">
+      <div class="bx-title">Locked fields</div>
+      <div class="pill lk">Email — fixed at registration</div>
+      <div class="pill lk">Phone — fixed at registration</div>
+      <div class="pill lk">Role / level — set by admin</div>
+    </div>
+    <div class="bx">
+      <div class="bx-title">Allowed</div>
+      <div class="pill">Change password</div>
+      <div class="pill">View registered device (MAC)</div>
+      <div class="pill">Request new device via admin</div>
+    </div>
+  </div>
+
+  <div class="divx"></div>
+  <div class="sec">Wallet + logout</div>
+  <div class="g2">
+    <div class="bx">
+      <div class="bx-title">Wallet</div>
+      <div class="pill">View balance + usage %</div>
+      <div class="pill">Top up credits</div>
+      <div class="pill lk">No export of transactions</div>
+    </div>
+    <div class="bx">
+      <div class="bx-title">Logout</div>
+      <div class="pill wn">Auto logout at 5 min inactivity</div>
+      <div class="pill">Manual logout → login page</div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ LEVEL 2 ══ -->
+<div class="flow" id="l2">
+  <div class="sec">Sidebar</div>
+  <div class="sb-strip">
+    <div class="sb">Dashboard</div><div class="sb">Phone intel</div><div class="sb">Email intel</div>
+    <div class="sb">Vehicle intel</div><div class="sb">Intel modules</div><div class="sb">Standalone modules</div>
+    <div class="sb">Search history</div><div class="sb">Profile (view only)</div>
+    <div class="sb">Wallet</div><div class="sb">Logout</div>
+  </div>
+
+  <div class="divx"></div>
+  <div class="sec">All Level 1 modules + these additional ones</div>
+  <div class="g3">
+    <div class="bx">
+      <div class="bx-title">Vehicle intelligence</div>
+      <div class="pill">Vehicle details</div>
+      <div class="pill">Vehicle owner history</div>
+      <div class="pill">Vehicle to mobile number</div>
+    </div>
+    <div class="bx">
+      <div class="bx-title">Intel modules</div>
+      <div class="pill">PAN lookup</div>
+      <div class="pill">UPI investigation</div>
+      <div class="pill">Telegram</div>
+      <div class="pill">Crypto investigation</div>
+    </div>
+    <div class="bx">
+      <div class="bx-title">Standalone modules</div>
+      <div class="pill">IFSC code details</div>
+      <div class="pill">IP address geolocation</div>
+      <div class="pill">IMEI number info</div>
+      <div class="pill">Family member details</div>
+    </div>
+  </div>
+
+  <div class="divx"></div>
+  <div class="sec">Search flow</div>
+  <div class="row">
+    <div class="node am exp">Pick module</div>
+    <div class="rt">→</div>
+    <div class="node am exp">Case ID (optional)</div>
+    <div class="rt">→</div>
+    <div class="node am exp">Enter query + launch</div>
+    <div class="rt">→</div>
+    <div class="node gn exp">Results</div>
+    <div class="rt">→</div>
+    <div class="node am exp">Download / export</div>
+  </div>
+
+  <div class="divx"></div>
+  <div class="sec">Profile — view only</div>
+  <div class="g2">
+    <div class="bx">
+      <div class="bx-title">Locked</div>
+      <div class="pill lk">Email — fixed</div>
+      <div class="pill lk">Phone — fixed</div>
+      <div class="pill lk">Role / level — admin only</div>
+    </div>
+    <div class="bx">
+      <div class="bx-title">Allowed</div>
+      <div class="pill">Change password</div>
+      <div class="pill">View MAC-bound device</div>
+      <div class="pill">Request new device via admin</div>
+    </div>
+  </div>
+
+  <div class="divx"></div>
+  <div class="sec">Wallet + logout</div>
+  <div class="g2">
+    <div class="bx">
+      <div class="bx-title">Wallet</div>
+      <div class="pill">View balance + top up</div>
+      <div class="pill">Transaction history</div>
+      <div class="pill">Export transactions</div>
+    </div>
+    <div class="bx">
+      <div class="bx-title">Logout</div>
+      <div class="pill wn">Auto logout at 5 min inactivity</div>
+      <div class="pill">Manual logout → login page</div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ LEVEL 3 ══ -->
+<div class="flow" id="l3">
+  <div class="sec">Sidebar</div>
+  <div class="sb-strip">
+    <div class="sb">Dashboard</div><div class="sb">Phone intel</div><div class="sb">Email intel</div>
+    <div class="sb">Vehicle intel</div><div class="sb">Corporate intel</div><div class="sb">Intel modules</div>
+    <div class="sb">Standalone modules</div><div class="sb">Search history</div>
+    <div class="sb">Profile (view only)</div><div class="sb">Wallet</div><div class="sb">Logout</div>
+  </div>
+
+  <div class="divx"></div>
+  <div class="sec">All L1 + L2 modules included, plus L3 exclusive</div>
+  <div class="g2">
+    <div class="bx">
+      <div class="bx-title">Corporate intelligence — L3 exclusive</div>
+      <div class="pill">GST details advanced</div>
+      <div class="pill">GST from PAN</div>
+      <div class="pill">PAN to DIN</div>
+    </div>
+    <div class="bx">
+      <div class="bx-title">Exclusive standalone — L3 only</div>
+      <div class="pill">Aadhaar card lookup</div>
+      <div class="pill">Check owner mobile number</div>
+      <div class="pill">Mobile number owner info</div>
+      <div class="pill">GST number details</div>
+    </div>
+  </div>
+
+  <div class="divx"></div>
+  <div class="sec">Search flow</div>
+  <div class="row">
+    <div class="node co exp">Pick any module</div>
+    <div class="rt">→</div>
+    <div class="node co exp">Case ID (optional)</div>
+    <div class="rt">→</div>
+    <div class="node co exp">Enter query + launch</div>
+    <div class="rt">→</div>
+    <div class="node gn exp">Results</div>
+    <div class="rt">→</div>
+    <div class="node co exp">Export / download</div>
+  </div>
+
+  <div class="divx"></div>
+  <div class="sec">Profile — view only</div>
+  <div class="g3">
+    <div class="bx">
+      <div class="bx-title">Locked</div>
+      <div class="pill lk">Email — fixed</div>
+      <div class="pill lk">Phone — fixed</div>
+      <div class="pill lk">Level — admin only</div>
+    </div>
+    <div class="bx">
+      <div class="bx-title">Allowed</div>
+      <div class="pill">Change password</div>
+      <div class="pill">View API key</div>
+      <div class="pill">View MAC device</div>
+    </div>
+    <div class="bx">
+      <div class="bx-title">Wallet</div>
+      <div class="pill">Balance + top up</div>
+      <div class="pill">Export transactions</div>
+      <div class="pill wn">Auto logout 5 min</div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ ADMIN ══ -->
+<div class="flow" id="admin">
+  <div class="sec">Sidebar</div>
+  <div class="sb-strip">
+    <div class="sb">Dashboard</div>
+    <div class="sb">User management</div>
+    <div class="sb" style="background:#EAF3DE;border-color:#3B6D11;color:#27500A">Add admin / user</div>
+    <div class="sb">MAC binding</div>
+    <div class="sb">Access control</div>
+    <div class="sb">Credit management</div>
+    <div class="sb">API management</div>
+    <div class="sb">Audit logs</div>
+    <div class="sb">Reports</div>
+    <div class="sb">Profile</div>
+    <div class="sb">Logout</div>
+  </div>
+
+  <div class="divx"></div>
+  <div class="sec">Admin login</div>
+  <div class="row">
+    <div class="node gr w">Email + password</div>
+    <div class="rt">→</div>
+    <div class="node gr w">MAC check<span class="s">Known admin device only</span></div>
+    <div class="rt">→</div>
+    <div class="node gr w">Phone OTP via SMS</div>
+    <div class="rt">→</div>
+    <div class="node gn w">Admin dashboard</div>
+  </div>
+
+  <div class="divx"></div>
+  <div class="sec">Page — add admin or user <span class="tag new">New</span></div>
+  <div class="g2">
+    <div class="bx">
+      <div class="bx-title">Add new user (by admin)</div>
+      <div class="node gn full">Admin fills user form<span class="s">Name · email · phone · role</span></div>
+      <div class="dn">↓</div>
+      <div class="node gn full">Assign level (1 / 2 / 3)</div>
+      <div class="dn">↓</div>
+      <div class="node gn full">Set temporary password</div>
+      <div class="dn">↓</div>
+      <div class="node gn full">Account created instantly<span class="s">Credentials sent via SMS + email</span></div>
+      <div class="dn">↓</div>
+      <div class="node gn full">User logs in + MAC recorded on first login</div>
+    </div>
+    <div class="bx">
+      <div class="bx-title">Add new admin</div>
+      <div class="node gr full">Super admin fills admin form<span class="s">Name · email · phone</span></div>
+      <div class="dn">↓</div>
+      <div class="node gr full">Set admin role + permissions<span class="s">Full admin or limited admin</span></div>
+      <div class="dn">↓</div>
+      <div class="node gr full">Set temporary password</div>
+      <div class="dn">↓</div>
+      <div class="node gr full">Admin account created<span class="s">Credentials sent via SMS + email</span></div>
+      <div class="dn">↓</div>
+      <div class="node gr full">New admin logs in + MAC recorded</div>
+    </div>
+  </div>
+
+  <div class="divx"></div>
+  <div class="sec">Page — user management</div>
+  <div class="g2">
+    <div class="bx">
+      <div class="bx-title">Pending self-registrations</div>
+      <div class="pill">Review ID proof</div>
+      <div class="pill gn">Approve + assign level 1/2/3</div>
+      <div class="pill lk">Reject — SMS sent to user</div>
+    </div>
+    <div class="bx">
+      <div class="bx-title">Existing users</div>
+      <div class="pill">Search by email / phone / name</div>
+      <div class="pill">Change level (1→2→3)</div>
+      <div class="pill">Block / suspend / reactivate</div>
+      <div class="pill lk">Cannot change email or phone</div>
+      <div class="pill">Approve new device (MAC) request</div>
+    </div>
+  </div>
+
+  <div class="divx"></div>
+  <div class="sec">Page — MAC address binding</div>
+  <div class="g2">
+    <div class="bx">
+      <div class="bx-title">Device management</div>
+      <div class="pill">View all registered MAC addresses per user</div>
+      <div class="pill">Approve new device request</div>
+      <div class="pill">Revoke a registered device</div>
+      <div class="pill">View login history per device</div>
+    </div>
+    <div class="bx">
+      <div class="bx-title">Security</div>
+      <div class="pill lk">Unknown device → auto-blocked</div>
+      <div class="pill">Block specific MAC address</div>
+      <div class="pill">Force logout all sessions</div>
+      <div class="pill wn">Flag suspicious device attempts</div>
+    </div>
+  </div>
+
+  <div class="divx"></div>
+  <div class="sec">Page — access control</div>
+  <div class="g3">
+    <div class="bx">
+      <div class="bx-title">Level rules</div>
+      <div class="pill">Set module visibility per level</div>
+      <div class="pill">Enable / disable modules globally</div>
+      <div class="pill">Override level for specific user</div>
+    </div>
+    <div class="bx">
+      <div class="bx-title">Level 1 locks</div>
+      <div class="pill lk">Case ID — always off</div>
+      <div class="pill lk">Download — always off</div>
+      <div class="pill lk">Screenshot — always off</div>
+    </div>
+    <div class="bx">
+      <div class="bx-title">Session rules</div>
+      <div class="pill wn">5 min inactivity — all levels</div>
+      <div class="pill">Force logout any user</div>
+      <div class="pill">View active sessions</div>
+    </div>
+  </div>
+
+  <div class="divx"></div>
+  <div class="sec">Page — credit management</div>
+  <div class="g2">
+    <div class="bx">
+      <div class="bx-title">Per user</div>
+      <div class="pill">View balance</div>
+      <div class="pill">Add credits manually</div>
+      <div class="pill">Deduct / adjust credits</div>
+      <div class="pill">Refund failed query</div>
+    </div>
+    <div class="bx">
+      <div class="bx-title">Overview</div>
+      <div class="pill">All transactions</div>
+      <div class="pill">Revenue by date range</div>
+      <div class="pill">Failed payment logs</div>
+      <div class="pill">Export report</div>
+    </div>
+  </div>
+
+  <div class="divx"></div>
+  <div class="sec">Page — audit logs</div>
+  <div class="g2">
+    <div class="bx">
+      <div class="bx-title">Search logs</div>
+      <div class="pill">User · module · query · time</div>
+      <div class="pill">Credits deducted · case ID</div>
+      <div class="pill">Success / fail</div>
+    </div>
+    <div class="bx">
+      <div class="bx-title">Auth + session logs</div>
+      <div class="pill">All logins with MAC + email</div>
+      <div class="pill">OTP attempts + failures</div>
+      <div class="pill">Auto-logout events (timeout)</div>
+      <div class="pill">Unknown device block events</div>
+    </div>
+  </div>
+
+  <div class="divx"></div>
+  <div class="sec">Inactivity + logout</div>
+  <div class="row">
+    <div class="node warn exp">5 min no activity</div>
+    <div class="rt">→</div>
+    <div class="node rd exp">Auto logout</div>
+    <div class="rt">or</div>
+    <div class="node gr exp">Manual logout</div>
+    <div class="rt">→</div>
+    <div class="node pu exp">Login page</div>
+  </div>
+</div>
+
+<!-- ══ API MANAGEMENT ══ -->
+<div class="flow" id="apis">
+  <div class="sec">Current active APIs — 16 endpoints</div>
+  <div class="g2">
+    <div>
+      <div class="api-card"><div><div class="api-name">PHONE_API_ENDPOINT</div><div class="api-cat">Phone intelligence · 8 sub-modules</div></div><div class="api-status api-on">Active</div></div>
+      <div class="api-card"><div><div class="api-name">AADHAAR_API_ENDPOINT</div><div class="api-cat">Standalone · L3 only</div></div><div class="api-status api-on">Active</div></div>
+      <div class="api-card"><div><div class="api-name">FAMILY_INFO_API_ENDPOINT</div><div class="api-cat">Standalone · L2+</div></div><div class="api-status api-on">Active</div></div>
+      <div class="api-card"><div><div class="api-name">IFSC_API_ENDPOINT</div><div class="api-cat">Standalone · L2+</div></div><div class="api-status api-on">Active</div></div>
+      <div class="api-card"><div><div class="api-name">IP_API_ENDPOINT</div><div class="api-cat">Standalone · L2+</div></div><div class="api-status api-on">Active</div></div>
+      <div class="api-card"><div><div class="api-name">TELEGRAM_INFO_API_ENDPOINT</div><div class="api-cat">Intel modules · L2+</div></div><div class="api-status api-on">Active</div></div>
+      <div class="api-card"><div><div class="api-name">GST_API_ENDPOINT</div><div class="api-cat">Corporate intel · L3 only</div></div><div class="api-status api-on">Active</div></div>
+      <div class="api-card"><div><div class="api-name">PAN_API_ENDPOINT</div><div class="api-cat">Intel modules · L2+</div></div><div class="api-status api-on">Active</div></div>
+    </div>
+    <div>
+      <div class="api-card"><div><div class="api-name">PAN_GST_API_ENDPOINT</div><div class="api-cat">Corporate intel · L3 only</div></div><div class="api-status api-on">Active</div></div>
+      <div class="api-card"><div><div class="api-name">VNUM_API_ENDPOINT</div><div class="api-cat">Vehicle intelligence · L2+</div></div><div class="api-status api-on">Active</div></div>
+      <div class="api-card"><div><div class="api-name">PINCODE_API_ENDPOINT</div><div class="api-cat">Standalone · all levels</div></div><div class="api-status api-on">Active</div></div>
+      <div class="api-card"><div><div class="api-name">CNIC_API_ENDPOINT</div><div class="api-cat">Standalone · L2+</div></div><div class="api-status api-on">Active</div></div>
+      <div class="api-card"><div><div class="api-name">UPI_API_ENDPOINT</div><div class="api-cat">Intel modules · L2+</div></div><div class="api-status api-on">Active</div></div>
+      <div class="api-card"><div><div class="api-name">CHALLAN_API_ENDPOINT</div><div class="api-cat">Vehicle intel · L2+</div></div><div class="api-status api-on">Active</div></div>
+      <div class="api-card"><div><div class="api-name">SMS_BOMBER_API_ENDPOINT</div><div class="api-cat">Admin only · restricted</div></div><div class="api-status" style="background:#FFF8E1;color:#7a5a00">Restricted</div></div>
+      <div class="api-card"><div><div class="api-name">VEHICLE_API_ENDPOINT</div><div class="api-cat">Vehicle intelligence · L2+</div></div><div class="api-status api-on">Active</div></div>
+    </div>
+  </div>
+
+  <div class="divx"></div>
+  <div class="sec">Admin — API management actions <span class="tag new">New</span></div>
+  <div class="g3">
+    <div class="bx">
+      <div class="bx-title">Add new API</div>
+      <div class="pill gn">Enter API name / key</div>
+      <div class="pill gn">Set endpoint URL</div>
+      <div class="pill gn">Assign to module / level</div>
+      <div class="pill gn">Set credit cost per call</div>
+      <div class="pill gn">Test endpoint before activating</div>
+      <div class="pill gn">Activate → live immediately</div>
+    </div>
+    <div class="bx">
+      <div class="bx-title">Edit existing API</div>
+      <div class="pill">Select API from list</div>
+      <div class="pill">Update endpoint URL / key</div>
+      <div class="pill">Change assigned level</div>
+      <div class="pill">Change credit cost</div>
+      <div class="pill wn">Toggle active / inactive</div>
+      <div class="pill">Re-test endpoint</div>
+    </div>
+    <div class="bx">
+      <div class="bx-title">Remove API</div>
+      <div class="pill">Select API to remove</div>
+      <div class="pill wn">Check which modules use it</div>
+      <div class="pill lk">Unassign from all modules first</div>
+      <div class="pill lk">Confirm removal</div>
+      <div class="pill lk">API deactivated + logged in audit</div>
+    </div>
+  </div>
+
+  <div class="divx"></div>
+  <div class="sec">API health monitoring</div>
+  <div class="g3">
+    <div class="pill gn">Live status per endpoint</div>
+    <div class="pill">Avg response time per API</div>
+    <div class="pill">Success / fail rate per API</div>
+    <div class="pill">Total calls today / this month</div>
+    <div class="pill wn">Alert if API goes down</div>
+    <div class="pill">API call logs in audit trail</div>
+  </div>
+</div>
+</div>
+
+<script>
+function sw(id,btn,cls){
+  document.querySelectorAll('.flow').forEach(f=>f.classList.remove('on'));
+  document.querySelectorAll('.tab').forEach(t=>{t.classList.remove('on','pu','bl','am','co','gr','te')});
+  document.getElementById(id).classList.add('on');
+  btn.classList.add('on',cls);
+}
+</script>
