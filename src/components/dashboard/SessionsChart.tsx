@@ -13,15 +13,15 @@ const data = [
 
 export function SessionsChart() {
   return (
-    <div className="bg-card rounded-xl p-5 border border-border">
-      <div className="flex items-center justify-between mb-4">
-        <h3 className="text-sm font-semibold text-foreground">Search Activity</h3>
-        <div className="flex items-center gap-4 text-[10px] text-muted-foreground">
-          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-primary" /> Searches</span>
-          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{ backgroundColor: "#00bcd4" }} /> Credits</span>
+    <div className="bg-secondary rounded-xl p-4">
+      <div className="flex items-center justify-between mb-3">
+        <h3 className="text-[11px] font-semibold text-foreground">Search Activity</h3>
+        <div className="flex items-center gap-3 text-[9px] text-muted-foreground">
+          <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-primary" /> Searches</span>
+          <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: "#00bcd4" }} /> Credits</span>
         </div>
       </div>
-      <ResponsiveContainer width="100%" height={220}>
+      <ResponsiveContainer width="100%" height={180}>
         <AreaChart data={data}>
           <defs>
             <linearGradient id="gradP" x1="0" y1="0" x2="0" y2="1">
@@ -33,11 +33,11 @@ export function SessionsChart() {
               <stop offset="100%" stopColor="#00bcd4" stopOpacity={0} />
             </linearGradient>
           </defs>
-          <XAxis dataKey="date" axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: "#555" }} />
-          <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: "#555" }} />
-          <Tooltip contentStyle={{ background: "#141414", border: "1px solid #1e1e1e", borderRadius: "8px", fontSize: "11px" }} />
-          <Area type="monotone" dataKey="searches" stroke="#6c63ff" fill="url(#gradP)" strokeWidth={2} />
-          <Area type="monotone" dataKey="credits" stroke="#00bcd4" fill="url(#gradT)" strokeWidth={2} />
+          <XAxis dataKey="date" axisLine={false} tickLine={false} tick={{ fontSize: 9, fill: "#555" }} />
+          <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 9, fill: "#555" }} width={30} />
+          <Tooltip contentStyle={{ background: "#141414", border: "1px solid #1e1e1e", borderRadius: "8px", fontSize: "10px" }} />
+          <Area type="monotone" dataKey="searches" stroke="#6c63ff" fill="url(#gradP)" strokeWidth={1.5} />
+          <Area type="monotone" dataKey="credits" stroke="#00bcd4" fill="url(#gradT)" strokeWidth={1.5} />
         </AreaChart>
       </ResponsiveContainer>
     </div>
