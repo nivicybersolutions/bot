@@ -9,20 +9,20 @@ const actions = [
 
 export function QuickActions() {
   return (
-    <div className="bg-card rounded-xl p-5 border border-border h-full">
-      <div className="flex items-center gap-2 mb-4">
-        <Zap className="w-3.5 h-3.5 text-warning" />
-        <h3 className="text-sm font-semibold text-foreground">Quick Actions</h3>
+    <div className="bg-secondary rounded-xl p-4">
+      <div className="flex items-center gap-1.5 mb-3">
+        <Zap className="w-3 h-3 text-warning" />
+        <h3 className="text-[11px] font-semibold text-foreground">Quick Actions</h3>
       </div>
-      <div className="space-y-2">
+      <div className="space-y-1.5">
         {actions.map((a) => (
-          <button key={a.label} className="flex items-center gap-3 w-full p-2.5 rounded-lg bg-secondary/50 hover:bg-secondary transition-colors text-left btn-active">
-            <div className={`w-8 h-8 rounded-lg ${a.color} flex items-center justify-center`}>
-              <a.icon className="w-3.5 h-3.5" />
+          <button key={a.label} className="flex items-center gap-2.5 w-full p-2.5 rounded-lg bg-card hover:bg-muted transition-colors text-left btn-active">
+            <div className={`w-7 h-7 rounded-lg ${a.color} flex items-center justify-center`}>
+              <a.icon className="w-3 h-3" />
             </div>
             <div>
-              <p className="text-xs font-medium text-foreground">{a.label}</p>
-              <p className="text-[10px] text-muted-foreground">{a.desc}</p>
+              <p className="text-[11px] font-medium text-foreground">{a.label}</p>
+              <p className="text-[9px] text-muted-foreground">{a.desc}</p>
             </div>
           </button>
         ))}

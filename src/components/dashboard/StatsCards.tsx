@@ -10,21 +10,21 @@ const stats = [
 
 export function StatsCards() {
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
       {stats.map((stat) => (
-        <div key={stat.label} className="bg-card rounded-xl p-4 border border-border card-hover">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-[10px] text-muted-foreground">{stat.label}</span>
-            <stat.icon className="w-3.5 h-3.5 text-primary" />
+        <div key={stat.label} className="bg-secondary rounded-xl p-3 card-hover">
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-[9px] text-muted-foreground uppercase tracking-wider">{stat.label}</span>
+            <stat.icon className="w-3 h-3 text-primary" />
           </div>
           <div className="flex items-end justify-between">
             <div>
-              <p className="text-xl font-bold text-foreground">{stat.value}</p>
-              <p className={`text-[10px] mt-0.5 font-medium ${stat.up ? "text-success" : "text-destructive"}`}>{stat.change}</p>
+              <p className="text-lg font-bold text-foreground leading-tight">{stat.value}</p>
+              <p className={`text-[9px] mt-0.5 font-medium ${stat.up ? "text-success" : "text-destructive"}`}>{stat.change}</p>
             </div>
-            <div className="w-16 h-8">
+            <div className="w-14 h-7">
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={stat.sparkline.map((v, i) => ({ v }))}>
+                <AreaChart data={stat.sparkline.map((v) => ({ v }))}>
                   <defs>
                     <linearGradient id={`spark-${stat.label}`} x1="0" y1="0" x2="0" y2="1">
                       <stop offset="0%" stopColor="#6c63ff" stopOpacity={0.3} />

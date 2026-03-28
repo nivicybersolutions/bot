@@ -7,7 +7,7 @@ import { RecentSearches } from "@/components/dashboard/RecentSearches";
 const Dashboard = () => {
   return (
     <DashboardLayout title="Dashboard">
-      <div className="space-y-5 animate-slide-in">
+      <div className="space-y-4 animate-slide-in">
         <StatsCards />
         <SessionsChart />
         <ModuleCards />

@@ -14,21 +14,21 @@ export function ModuleCards() {
   const navigate = useNavigate();
   return (
     <div>
-      <h3 className="text-sm font-semibold text-foreground mb-3">Intelligence Modules</h3>
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      <h3 className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-2.5">Intelligence Modules</h3>
+      <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5">
         {modules.map((mod) => (
-          <button key={mod.label} onClick={() => navigate(mod.path)} className="bg-card rounded-xl p-4 border border-border text-left card-hover group">
+          <button key={mod.label} onClick={() => navigate(mod.path)} className="bg-secondary rounded-xl p-3 text-left card-hover group">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className={`w-9 h-9 rounded-lg ${mod.bg} flex items-center justify-center`}>
-                  <mod.icon className={`w-4 h-4 ${mod.color}`} />
+              <div className="flex items-center gap-2.5">
+                <div className={`w-8 h-8 rounded-lg ${mod.bg} flex items-center justify-center`}>
+                  <mod.icon className={`w-3.5 h-3.5 ${mod.color}`} />
                 </div>
                 <div>
-                  <p className="text-xs font-medium text-foreground">{mod.label}</p>
-                  <p className="text-[10px] text-muted-foreground">{mod.count} sub-modules</p>
+                  <p className="text-[11px] font-medium text-foreground">{mod.label}</p>
+                  <p className="text-[9px] text-muted-foreground">{mod.count} sub-modules</p>
                 </div>
               </div>
-              <ChevronRight className="w-3.5 h-3.5 text-muted-foreground group-hover:text-primary transition-colors" />
+              <ChevronRight className="w-3 h-3 text-muted-foreground group-hover:text-primary transition-colors" />
             </div>
           </button>
         ))}
