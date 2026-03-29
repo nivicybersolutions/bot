@@ -4,7 +4,7 @@ import { RightPanel } from "./RightPanel";
 import { Search, Menu, Bell } from "lucide-react";
 import { useLocation, Link } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { StarsBackground } from '@/components/animate-ui/components/backgrounds/stars';
+import FloatingLines from "./FloatingLines";
 
 interface DashboardLayoutProps {
   children: ReactNode;
@@ -44,11 +44,19 @@ export function DashboardLayout({ children, title }: DashboardLayoutProps) {
 
   return (
     <div className="flex min-h-screen dashboard-bg p-2 gap-2 relative overflow-hidden">
-      {/* Animated Stars Background */}
-      <StarsBackground
-        starColor="#FFF"
-        className="absolute inset-0 z-0 opacity-50 mix-blend-screen pointer-events-auto bg-transparent"
-      />
+      {/* Floating background from user */}
+      <div className="absolute inset-0 z-0 pointer-events-auto" style={{ height: '100%', width: '100%' }}>
+        <FloatingLines 
+          enabledWaves={["top","middle","bottom"]}
+          lineCount={20}
+          lineDistance={100}
+          bendRadius={30}
+          bendStrength={-10.5}
+          interactive={true}
+          parallax={true}
+          linesGradient={["#040e0f", "#2b5a4b", "#4a8c76", "#b6e6ce"]}
+        />
+      </div>
       {/* Mobile Overlay - Left */}
       <AnimatePresence>
         {isLeftOpen && (

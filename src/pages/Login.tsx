@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { Eye, EyeOff, Lock, Mail, Shield } from "lucide-react";
 import logo from "@/assets/logo.png";
-import { StarsBackground } from "@/components/animate-ui/components/backgrounds/stars";
+import FloatingLines from "@/components/FloatingLines";
 
 const Login = () => {
   const [email, setEmail] = useState("");
@@ -23,10 +23,18 @@ const Login = () => {
 
   return (
     <div className="min-h-screen dashboard-bg flex items-center justify-center p-4 relative overflow-hidden">
-      <StarsBackground
-        starColor="#FFF"
-        className="absolute inset-0 z-0 opacity-50 mix-blend-screen pointer-events-auto bg-transparent"
-      />
+      <div className="absolute inset-0 z-0 pointer-events-auto" style={{ height: '100%', width: '100%' }}>
+        <FloatingLines 
+          enabledWaves={["top","middle","bottom"]}
+          lineCount={20}
+          lineDistance={100}
+          bendRadius={30}
+          bendStrength={-10.5}
+          interactive={true}
+          parallax={true}
+          linesGradient={["#040e0f", "#2b5a4b", "#4a8c76", "#b6e6ce"]}
+        />
+      </div>
 
       <div className="w-full max-w-sm relative z-10">
         <div className="flex flex-col items-center mb-8 drop-shadow-xl">
