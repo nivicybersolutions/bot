@@ -1,4 +1,3 @@
-import { DashboardLayout } from "@/components/DashboardLayout";
 import { Search, Wallet, Plus, Minus, RefreshCw } from "lucide-react";
 
 const users = [
@@ -10,7 +9,7 @@ const users = [
 
 const CreditManagement = () => {
   return (
-    <DashboardLayout title="Credit Management">
+    <div className="space-y-4 w-full h-full">
       <div className="animate-slide-in">
         <div className="flex items-center gap-2 mb-4">
           <div className="flex items-center gap-2 bg-card rounded-lg px-3 py-1.5 border border-border">
@@ -46,7 +45,7 @@ const CreditManagement = () => {
           </table>
         </div>
       </div>
-    </DashboardLayout>
+    </div>
   );
 };
 

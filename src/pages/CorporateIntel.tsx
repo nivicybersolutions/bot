@@ -1,4 +1,3 @@
-import { DashboardLayout } from "@/components/DashboardLayout";
 import { useNavigate } from "react-router-dom";
 import { Building2, ChevronRight } from "lucide-react";
 
@@ -11,7 +10,7 @@ const subModules = [
 const CorporateIntel = () => {
   const navigate = useNavigate();
   return (
-    <DashboardLayout title="Corporate Intelligence">
+    <div className="space-y-4 w-full h-full">
       <p className="text-xs text-muted-foreground mb-4">Level 3 access required</p>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 animate-slide-in">
         {subModules.map((mod) => (
@@ -32,7 +31,7 @@ const CorporateIntel = () => {
           </button>
         ))}
       </div>
-    </DashboardLayout>
+    </div>
   );
 };
 

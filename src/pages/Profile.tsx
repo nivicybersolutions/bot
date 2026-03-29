@@ -1,4 +1,3 @@
-import { DashboardLayout } from "@/components/DashboardLayout";
 import { useAuth } from "@/contexts/AuthContext";
 import { User, Mail, Phone, Shield, MonitorSmartphone, Lock } from "lucide-react";
 
@@ -15,7 +14,7 @@ const Profile = () => {
   ];
 
   return (
-    <DashboardLayout title="Profile">
+    <div className="space-y-4 w-full h-full">
       <div className="max-w-lg animate-slide-in">
         <div className="bg-card rounded-xl p-6 border border-border space-y-4">
           <div className="flex items-center gap-3 pb-4 border-b border-border">
@@ -51,7 +50,7 @@ const Profile = () => {
           </form>
         </div>
       </div>
-    </DashboardLayout>
+    </div>
   );
 };
 

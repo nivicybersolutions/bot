@@ -1,5 +1,4 @@
 import { useState, useEffect } from "react";
-import { DashboardLayout } from "@/components/DashboardLayout";
 import { Users, Clock, Wallet, Activity, AlertTriangle, CheckCircle, XCircle } from "lucide-react";
 import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -39,8 +38,8 @@ const AdminDashboard = () => {
   }, []);
 
   return (
-    <DashboardLayout title="Admin Dashboard">
-      <div className="space-y-5 animate-slide-in">
+    <div className="space-y-4 w-full h-full">
+      <div className="space-y-4 w-full">
         {isLoading ? (
           <div className="space-y-5">
             {/* Top Stats Skeleton */}
@@ -116,7 +115,7 @@ const AdminDashboard = () => {
           </>
         )}
       </div>
-    </DashboardLayout>
+    </div>
   );
 };
 

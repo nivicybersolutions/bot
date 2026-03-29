@@ -84,9 +84,8 @@ export function LeftPanel() {
   return (
     <div className="w-[200px] flex-shrink-0 flex flex-col gap-3 h-full">
       {/* Logo / brand pill */}
-      <div className="glass-panel rounded-2xl px-4 py-3 flex items-center justify-center gap-2">
-        <img src={logo} alt="Cyber Chitragupta" className="w-6 h-6 object-contain" />
-        <span className="text-[10px] font-bold tracking-widest text-generic-gradient uppercase">Chitragupta</span>
+      <div className="glass-panel rounded-2xl px-2 py-1 flex items-center justify-center overflow-visible">
+        <img src={logo} alt="Cyber Chitragupta" className="w-[88px] h-[88px] object-contain drop-shadow-[0_0_15px_rgba(255,255,255,0.2)]" />
       </div>
 
       {/* Navigation card */}

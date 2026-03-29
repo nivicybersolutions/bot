@@ -1,4 +1,3 @@
-import { DashboardLayout } from "@/components/DashboardLayout";
 import { useAuth } from "@/contexts/AuthContext";
 import { Wallet as WalletIcon, Plus, ArrowDown, ArrowUp, RefreshCw } from "lucide-react";
 
@@ -14,7 +13,7 @@ const WalletPage = () => {
   const { user } = useAuth();
 
   return (
-    <DashboardLayout title="Wallet">
+    <div className="space-y-4 w-full h-full">
       <div className="max-w-2xl animate-slide-in">
         <div className="bg-card rounded-xl p-6 border border-border mb-4">
           <div className="flex items-center justify-between">
@@ -52,7 +51,7 @@ const WalletPage = () => {
           </div>
         </div>
       </div>
-    </DashboardLayout>
+    </div>
   );
 };
 

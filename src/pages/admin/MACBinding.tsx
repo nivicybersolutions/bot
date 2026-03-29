@@ -1,4 +1,3 @@
-import { DashboardLayout } from "@/components/DashboardLayout";
 import { MonitorSmartphone, CheckCircle, XCircle, AlertTriangle } from "lucide-react";
 
 const devices = [
@@ -11,7 +10,7 @@ const devices = [
 
 const MACBinding = () => {
   return (
-    <DashboardLayout title="MAC Address Binding">
+    <div className="space-y-4 w-full h-full">
       <div className="animate-slide-in">
         <div className="bg-card rounded-xl border border-border overflow-hidden">
           <table className="w-full">
@@ -50,7 +49,7 @@ const MACBinding = () => {
           </table>
         </div>
       </div>
-    </DashboardLayout>
+    </div>
   );
 };
 

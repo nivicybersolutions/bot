@@ -1,4 +1,3 @@
-import { DashboardLayout } from "@/components/DashboardLayout";
 import { useNavigate } from "react-router-dom";
 import { Phone, ChevronRight } from "lucide-react";
 
@@ -16,7 +15,7 @@ const subModules = [
 const PhoneIntel = () => {
   const navigate = useNavigate();
   return (
-    <DashboardLayout title="Phone Intelligence">
+    <div className="space-y-4 w-full h-full">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 animate-slide-in">
         {subModules.map((mod) => (
           <button
@@ -42,7 +41,7 @@ const PhoneIntel = () => {
           </button>
         ))}
       </div>
-    </DashboardLayout>
+    </div>
   );
 };
 

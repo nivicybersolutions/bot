@@ -1,4 +1,3 @@
-import { DashboardLayout } from "@/components/DashboardLayout";
 import { Search, MoreVertical, CheckCircle, XCircle, Shield } from "lucide-react";
 
 const users = [
@@ -11,7 +10,7 @@ const users = [
 
 const UserManagement = () => {
   return (
-    <DashboardLayout title="User Management">
+    <div className="space-y-4 w-full h-full">
       <div className="animate-slide-in">
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2 bg-card rounded-lg px-3 py-1.5 border border-border">
@@ -50,7 +49,7 @@ const UserManagement = () => {
           </table>
         </div>
       </div>
-    </DashboardLayout>
+    </div>
   );
 };
 

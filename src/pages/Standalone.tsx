@@ -1,4 +1,3 @@
-import { DashboardLayout } from "@/components/DashboardLayout";
 import { useNavigate } from "react-router-dom";
 import { Wrench, ChevronRight, Lock } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
@@ -22,7 +21,7 @@ const Standalone = () => {
   const level = user?.level ?? 1;
 
   return (
-    <DashboardLayout title="Standalone Modules">
+    <div className="space-y-4 w-full h-full">
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 animate-slide-in">
         {modules.map((mod) => {
           const locked = level < mod.minLevel;
@@ -50,7 +49,7 @@ const Standalone = () => {
           );
         })}
       </div>
-    </DashboardLayout>
+    </div>
   );
 };
 

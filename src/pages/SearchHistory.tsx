@@ -1,4 +1,3 @@
-import { DashboardLayout } from "@/components/DashboardLayout";
 import { Clock, CheckCircle, XCircle, Filter } from "lucide-react";
 
 const history = [
@@ -12,7 +11,7 @@ const history = [
 
 const SearchHistory = () => {
   return (
-    <DashboardLayout title="Search History">
+    <div className="space-y-4 w-full h-full">
       <div className="animate-slide-in">
         <div className="flex items-center justify-between mb-4">
           <p className="text-xs text-muted-foreground">{history.length} searches</p>
@@ -47,7 +46,7 @@ const SearchHistory = () => {
           </table>
         </div>
       </div>
-    </DashboardLayout>
+    </div>
   );
 };
 

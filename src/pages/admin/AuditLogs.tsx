@@ -1,4 +1,3 @@
-import { DashboardLayout } from "@/components/DashboardLayout";
 import { FileText, Search, Filter, User, LogIn, AlertTriangle, Key } from "lucide-react";
 
 const logs = [
@@ -14,7 +13,7 @@ const iconMap = { search: Search, login: LogIn, alert: AlertTriangle, api: Key }
 
 const AuditLogs = () => {
   return (
-    <DashboardLayout title="Audit Logs">
+    <div className="space-y-4 w-full h-full">
       <div className="animate-slide-in">
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2 bg-card rounded-lg px-3 py-1.5 border border-border">
@@ -52,7 +51,7 @@ const AuditLogs = () => {
           </table>
         </div>
       </div>
-    </DashboardLayout>
+    </div>
   );
 };
 

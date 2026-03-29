@@ -1,4 +1,3 @@
-import { DashboardLayout } from "@/components/DashboardLayout";
 import { Shield, ToggleLeft, ToggleRight } from "lucide-react";
 import { useState } from "react";
 
@@ -24,7 +23,7 @@ const AccessControl = () => {
   const [rules, setRules] = useState(restrictions);
 
   return (
-    <DashboardLayout title="Access Control">
+    <div className="space-y-4 w-full h-full">
       <div className="max-w-2xl space-y-5 animate-slide-in">
         <div className="bg-card rounded-xl p-5 border border-border">
           <h3 className="text-sm font-semibold text-foreground mb-4">Module Visibility by Level</h3>
@@ -57,7 +56,7 @@ const AccessControl = () => {
           </div>
         </div>
       </div>
-    </DashboardLayout>
+    </div>
   );
 };
 
