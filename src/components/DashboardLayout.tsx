@@ -16,12 +16,20 @@ export function DashboardLayout({ children, title }: DashboardLayoutProps) {
   const isAdminRoute = location.pathname.startsWith("/admin");
   const [isLeftOpen, setIsLeftOpen] = useState(false);
   const [isRightOpen, setIsRightOpen] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
 
   // Close panels on route change (mobile)
   useEffect(() => {
     setIsLeftOpen(false);
     setIsRightOpen(false);
   }, [location.pathname]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setIsLoading(false);
+    }, 1800);
+    return () => clearTimeout(timer);
+  }, []);
 
   const navPills = isAdminRoute
     ? [
@@ -43,7 +51,7 @@ export function DashboardLayout({ children, title }: DashboardLayoutProps) {
       ];
 
   return (
-    <div className="flex min-h-screen dashboard-bg p-2 gap-2 relative overflow-hidden">
+    <div className="flex min-h-screen w-full dashboard-bg relative overflow-hidden items-center justify-center p-2 md:p-4 lg:p-6">
       {/* Floating background from user */}
       <div className="absolute inset-0 z-0 pointer-events-auto" style={{ height: '100%', width: '100%' }}>
         <FloatingLines 
@@ -57,131 +65,145 @@ export function DashboardLayout({ children, title }: DashboardLayoutProps) {
           linesGradient={["#040e0f", "#2b5a4b", "#4a8c76", "#b6e6ce"]}
         />
       </div>
-      {/* Mobile Overlay - Left */}
-      <AnimatePresence>
-        {isLeftOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setIsLeftOpen(false)}
-            className="fixed inset-0 bg-black/50 z-40 md:hidden"
-          />
-        )}
-      </AnimatePresence>
 
-      {/* Left Panel - Responsive */}
-      <div className={`
-        fixed inset-y-0 left-0 z-50 p-2 transform transition-transform duration-300 ease-in-out md:relative md:transform-none md:p-0 md:flex
-        ${isLeftOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}
-      `}>
-        <LeftPanel />
-      </div>
-
-      {/* Center Content */}
-      <div className="flex-1 flex flex-col min-w-0 glass-panel rounded-2xl overflow-hidden relative z-10 w-full">
-        {/* Top nav pills */}
-        <header className="flex items-center justify-between px-3 md:px-4 py-3 border-b border-border">
-          <div className="flex items-center gap-1 md:gap-2 overflow-x-auto no-scrollbar">
-            <button 
-              onClick={() => setIsLeftOpen(true)}
-              className="md:hidden p-1.5 rounded-md hover:bg-secondary text-foreground flex-shrink-0"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
-            <div className="hidden md:block w-2 h-2 rounded-full bg-muted-foreground mr-1" />
-            {navPills.map((pill) => {
-              const isActive = "paths" in pill
-                ? (pill as any).paths.some((p: string) => location.pathname.startsWith(p))
-                : location.pathname === pill.path || (pill.path !== "/dashboard" && pill.path !== "/admin" && location.pathname.startsWith(pill.path));
-              return (
-                <Link
-                  key={pill.label}
-                  to={pill.path}
-                  className={`px-3 md:px-4 py-1.5 rounded-full text-[11px] font-medium transition-all whitespace-nowrap flex-shrink-0 ${
-                    isActive
-                      ? "bg-foreground text-background"
-                      : "bg-secondary text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  {pill.label}
-                </Link>
-              );
-            })}
-          </div>
-          <div className="flex items-center gap-2 pl-2">
-            <div className="hidden lg:flex items-center gap-2 bg-secondary rounded-full px-3 py-1.5">
-              <Search className="w-3 h-3 text-muted-foreground" />
-              <input
-                placeholder="Search..."
-                className="bg-transparent text-[11px] text-foreground placeholder:text-muted-foreground outline-none w-20 xl:w-28"
-              />
-            </div>
-            <button 
-              onClick={() => setIsRightOpen(true)}
-              className="lg:hidden p-1.5 rounded-md hover:bg-secondary text-foreground relative flex-shrink-0"
-            >
-              <Bell className="w-5 h-5" />
-            </button>
-          </div>
-        </header>
-
-        {/* Page title */}
-        {title && (
-          <div className="px-5 pt-4 pb-1">
-            <h1 className="text-sm font-semibold text-foreground">{title}</h1>
-          </div>
-        )}
-
-        {/* Content */}
-        <div className="flex-1 p-3 md:p-5 overflow-y-auto">
-          <AnimatePresence mode="wait">
+      {/* Main App Container (The DOMIO Glass Window) */}
+      <div className="max-w-[1600px] w-full h-[94vh] glass-panel-subtle rounded-[2rem] md:rounded-[2.5rem] flex p-3 md:p-5 gap-3 md:gap-5 relative z-10 overflow-hidden shadow-2xl border border-white/10">
+        
+        {/* Mobile Overlay - Left */}
+        <AnimatePresence>
+          {isLeftOpen && (
             <motion.div
-              key={location.pathname}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              transition={{ duration: 0.2 }}
-              className="h-full"
-            >
-              {children}
-            </motion.div>
-          </AnimatePresence>
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setIsLeftOpen(false)}
+              className="absolute inset-0 bg-black/50 z-40 md:hidden rounded-[2rem]"
+            />
+          )}
+        </AnimatePresence>
+
+        {/* Left Column (Pillar) */}
+        <div className={`
+          absolute inset-y-0 left-0 z-50 p-3 md:p-0 transform transition-transform duration-300 ease-in-out bg-background/90 backdrop-blur-xl md:bg-transparent md:backdrop-blur-none
+          md:relative md:transform-none md:flex h-full
+          ${isLeftOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}
+        `}>
+          <LeftPanel />
         </div>
 
-        {/* Bottom bar */}
-        <div className="flex items-center justify-between px-4 md:px-5 py-3 border-t border-border">
-          <div className="flex items-center gap-1.5">
-            <div className="w-2 h-2 rounded-full bg-foreground" />
-            <div className="w-2 h-2 rounded-full bg-muted-foreground/50" />
-            <div className="w-2 h-2 rounded-full bg-muted-foreground/50" />
-            <div className="w-6 h-px bg-border ml-1" />
+        {/* Center Column */}
+        <div className="flex-1 flex flex-col min-w-0 h-full gap-3 md:gap-5">
+          
+          {/* Top Nav Pill Bar */}
+          <header className={`glass-panel rounded-full flex items-center justify-between px-2 md:px-3 py-2 flex-shrink-0 border border-white/5 ${isLoading ? 'opacity-90' : ''}`}>
+            {isLoading ? (
+               <div className="flex items-center gap-2 w-full px-2">
+                 <div className="flex gap-2">
+                    {[1, 2, 3, 4, 5].map(i => (
+                      <div key={i} className="animate-pulse h-8 w-20 rounded-full bg-white/10" />
+                    ))}
+                 </div>
+                 <div className="ml-auto w-32 h-8 rounded-full bg-white/10 animate-pulse" />
+               </div>
+            ) : (
+              <>
+                <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                  <button 
+                    onClick={() => setIsLeftOpen(true)}
+                    className="md:hidden p-2 rounded-full hover:bg-white/10 text-foreground flex-shrink-0"
+                  >
+                    <Menu className="w-5 h-5" />
+                  </button>
+                  
+                  <div className="flex items-center gap-1 pl-1">
+                    {navPills.map((pill) => {
+                      const isActive = "paths" in pill
+                        ? (pill as any).paths.some((p: string) => location.pathname.startsWith(p))
+                        : location.pathname === pill.path || (pill.path !== "/dashboard" && pill.path !== "/admin" && location.pathname.startsWith(pill.path));
+                      return (
+                        <Link
+                          key={pill.label}
+                          to={pill.path}
+                          className={`px-4 py-2 rounded-full text-[12px] font-bold transition-all whitespace-nowrap flex-shrink-0 ${
+                            isActive
+                              ? "bg-foreground text-background shadow-lg scale-105"
+                              : "text-muted-foreground hover:text-foreground hover:bg-white/5"
+                          }`}
+                        >
+                          {pill.label}
+                        </Link>
+                      );
+                    })}
+                  </div>
+                </div>
+                
+                {/* Search and Notif */}
+                <div className="flex items-center gap-2 pr-1">
+                  <div className="hidden lg:flex items-center gap-2 bg-black/40 rounded-full px-4 py-2 border border-white/5">
+                    <Search className="w-3.5 h-3.5 text-muted-foreground" />
+                    <input
+                      placeholder="Search modules..."
+                      className="bg-transparent text-[11px] font-medium text-foreground placeholder:text-muted-foreground outline-none w-24 xl:w-32"
+                    />
+                  </div>
+                  <button 
+                    onClick={() => setIsRightOpen(true)}
+                    className="lg:hidden p-2 rounded-full hover:bg-white/10 text-foreground relative flex-shrink-0"
+                  >
+                    <Bell className="w-5 h-5" />
+                  </button>
+                </div>
+              </>
+            )}
+          </header>
+
+          {/* Main Content Card (The massive inner box) */}
+          <div className="glass-panel rounded-[2rem] flex-1 overflow-hidden flex flex-col relative w-full shadow-inner border border-white/5">
+            {title && (
+              <div className="px-6 pt-6 pb-2 flex items-center justify-between">
+                <h1 className="text-xl font-bold tracking-tight text-foreground">{title}</h1>
+              </div>
+            )}
+            <div className="flex-1 px-4 md:px-6 pb-6 pt-4 overflow-y-auto no-scrollbar">
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={location.pathname}
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -10 }}
+                  transition={{ duration: 0.2 }}
+                  className="h-full"
+                >
+                  {children}
+                </motion.div>
+              </AnimatePresence>
+            </div>
           </div>
-          <div className="w-14 h-7 rounded-full bg-secondary border border-border flex items-center px-1">
-            <div className="w-5 h-5 rounded-full bg-generic-gradient ml-auto shadow-sm" />
-          </div>
+          
         </div>
-      </div>
 
-      {/* Mobile Overlay - Right */}
-      <AnimatePresence>
-        {isRightOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setIsRightOpen(false)}
-            className="fixed inset-0 bg-black/50 z-40 lg:hidden"
-          />
-        )}
-      </AnimatePresence>
+        {/* Mobile Overlay - Right */}
+        <AnimatePresence>
+          {isRightOpen && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setIsRightOpen(false)}
+              className="absolute inset-0 bg-black/50 z-40 lg:hidden rounded-[2rem]"
+            />
+          )}
+        </AnimatePresence>
 
-      {/* Right Panel - Responsive */}
-      <div className={`
-        fixed inset-y-0 right-0 z-50 p-2 transform transition-transform duration-300 ease-in-out lg:relative lg:transform-none lg:p-0 lg:flex
-        ${isRightOpen ? 'translate-x-0' : 'translate-x-full lg:translate-x-0'}
-      `}>
-        <RightPanel />
+        {/* Right Column (Pillar) */}
+        <div className={`
+          absolute inset-y-0 right-0 z-50 p-3 lg:p-0 transform transition-transform duration-300 ease-in-out bg-background/90 backdrop-blur-xl lg:bg-transparent lg:backdrop-blur-none
+          lg:relative lg:transform-none lg:flex h-full
+          ${isRightOpen ? 'translate-x-0' : 'translate-x-full lg:translate-x-0'}
+        `}>
+          <RightPanel />
+        </div>
+        
       </div>
     </div>
   );

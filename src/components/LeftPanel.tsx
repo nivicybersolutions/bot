@@ -1,3 +1,4 @@
+import { useState, useEffect } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import {
@@ -7,6 +8,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import logo from "@/assets/logo.png";
+import { Skeleton } from "@/components/ui/skeleton";
 
 const userNav = [
   { icon: LayoutDashboard, label: "Dashboard", path: "/dashboard" },
@@ -40,13 +42,47 @@ export function LeftPanel() {
   const navItems = isAdminRoute ? adminNav : userNav;
   const level = user?.level ?? 1;
 
+  const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    // Synchronize skeleton timing with dashboard
+    const timer = setTimeout(() => {
+      setIsLoading(false);
+    }, 1800);
+    return () => clearTimeout(timer);
+  }, []);
+
   const handleLogout = () => {
     logout();
     navigate("/login");
   };
 
+  if (isLoading) {
+    return (
+      <div className="w-[200px] flex-shrink-0 flex flex-col gap-3 h-full">
+        {/* Logo Skeleton */}
+        <Skeleton className="glass-panel flex-shrink-0 rounded-[1rem] px-4 py-3 h-[48px] w-full bg-white/5" />
+        
+        {/* Nav list Skeleton */}
+        <div className="glass-panel rounded-2xl flex-1 flex flex-col p-3 overflow-hidden">
+          <div className="space-y-2 mt-2">
+            {[1, 2, 3, 4, 5, 6, 7, 8].map(i => (
+              <Skeleton key={i} className="h-8 w-full rounded-xl bg-white/10" />
+            ))}
+          </div>
+          <div className="mt-auto">
+            <Skeleton className="h-8 w-full rounded-xl bg-white/10" />
+          </div>
+        </div>
+
+        {/* Quick Launch Skeleton */}
+        <Skeleton className="glass-panel flex-shrink-0 rounded-[1.5rem] h-[90px] w-full bg-white/5" />
+      </div>
+    );
+  }
+
   return (
-    <div className="w-[200px] flex-shrink-0 flex flex-col gap-2">
+    <div className="w-[200px] flex-shrink-0 flex flex-col gap-3 h-full">
       {/* Logo / brand pill */}
       <div className="glass-panel rounded-2xl px-4 py-3 flex items-center justify-center gap-2">
         <img src={logo} alt="Cyber Chitragupta" className="w-6 h-6 object-contain" />

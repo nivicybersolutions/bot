@@ -1,7 +1,9 @@
+import { useState, useEffect } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { Activity, CheckCircle, XCircle, Wallet, TrendingUp, Bell, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { motion } from "framer-motion";
+import { Skeleton } from "@/components/ui/skeleton";
 
 const recentActivity = [
   { label: "Phone Intel query", status: "success", time: "2m" },
@@ -14,9 +16,55 @@ const recentActivity = [
 
 export function RightPanel() {
   const { user } = useAuth();
+  const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    // Synchronize skeleton timing with dashboard
+    const timer = setTimeout(() => {
+      setIsLoading(false);
+    }, 1800);
+    return () => clearTimeout(timer);
+  }, []);
+
+  if (isLoading) {
+    return (
+      <div className="w-[220px] flex-shrink-0 flex flex-col gap-3 h-full">
+        {/* User Card Skeleton */}
+        <div className="glass-panel flex-shrink-0 rounded-[1.5rem] p-3 flex flex-col gap-3">
+          <div className="flex gap-2.5">
+            <Skeleton className="w-8 h-8 rounded-full bg-white/10" />
+            <div className="space-y-1.5 flex-1">
+              <Skeleton className="h-3 w-3/4 bg-white/10" />
+              <Skeleton className="h-2 w-1/2 bg-white/10" />
+            </div>
+          </div>
+          <Skeleton className="h-8 w-full rounded-xl bg-white/10" />
+        </div>
+
+        {/* Activity Card Skeleton */}
+        <div className="glass-panel rounded-[1.5rem] flex-1 flex flex-col p-3 overflow-hidden">
+          <Skeleton className="h-3 w-1/3 mb-4 bg-white/10" />
+          <div className="flex-1 space-y-3">
+            {[1, 2, 3, 4, 5, 6].map(i => (
+               <Skeleton key={i} className="h-6 w-full rounded-md bg-white/10" />
+            ))}
+          </div>
+          <div className="space-y-2 mt-auto pt-3">
+             <Skeleton className="h-7 w-full rounded-lg bg-white/5" />
+             <Skeleton className="h-7 w-full rounded-lg bg-white/5" />
+             <Skeleton className="h-7 w-full rounded-lg bg-white/5" />
+          </div>
+        </div>
+
+        {/* Alerts & Bottom Skeletons */}
+        <Skeleton className="glass-panel flex-shrink-0 rounded-[1.5rem] h-[75px] w-full bg-white/5" />
+        <Skeleton className="glass-panel flex-shrink-0 rounded-[1.5rem] h-[55px] w-full bg-white/5" />
+      </div>
+    );
+  }
 
   return (
-    <div className="w-[220px] flex-shrink-0 flex flex-col gap-2">
+    <div className="w-[220px] flex-shrink-0 flex flex-col gap-3 h-full">
       {/* User / credits card */}
       <div className="glass-panel rounded-2xl p-3">
         <div className="flex items-center gap-2.5 mb-3">
