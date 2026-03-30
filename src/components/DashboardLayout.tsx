@@ -4,7 +4,7 @@ import { RightPanel } from "./RightPanel";
 import { Search, Menu, Bell } from "lucide-react";
 import { useLocation, Outlet } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import FloatingLines from "./FloatingLines";
+import { ReactNebula } from "@flodlc/nebula";
 
 export function DashboardLayout() {
   const location = useLocation();
@@ -55,17 +55,21 @@ export function DashboardLayout() {
 
   return (
     <div className="flex min-h-screen w-full dashboard-bg relative overflow-hidden items-center justify-center p-2 md:p-4 lg:p-6">
-      {/* Floating background from user */}
-      <div className="absolute inset-0 z-0 pointer-events-auto" style={{ height: '100%', width: '100%' }}>
-        <FloatingLines 
-          enabledWaves={["top","middle","bottom"]}
-          lineCount={20}
-          lineDistance={100}
-          bendRadius={30}
-          bendStrength={-10.5}
-          interactive={true}
-          parallax={true}
-          linesGradient={["#040e0f", "#2b5a4b", "#4a8c76", "#b6e6ce"]}
+      {/* Premium Nebula Background */}
+      <div className="absolute inset-0 z-0 pointer-events-none overflow-hidden">
+        <ReactNebula 
+          config={{
+            starsCount: 1000,
+            starsColor: "#FFFFFF",
+            starsRotationSpeed: 10.4,
+            cometFrequence: 22,
+            nebulasIntensity: 30,
+            bgColor: "rgb(0,0,0)",
+            sunScale: 2.9,
+            planetsScale: 1,
+            solarSystemOrbite: 63,
+            solarSystemSpeedOrbit: 230
+          }}
         />
       </div>
 

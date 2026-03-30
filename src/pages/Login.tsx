@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { Eye, EyeOff, Lock, Mail, Shield } from "lucide-react";
 import logo from "@/assets/logo.png";
-import FloatingLines from "@/components/FloatingLines";
+import { ReactNebula } from "@flodlc/nebula";
 
 const Login = () => {
   const [email, setEmail] = useState("");
@@ -23,16 +23,21 @@ const Login = () => {
 
   return (
     <div className="min-h-screen dashboard-bg flex items-center justify-center p-4 relative overflow-hidden">
-      <div className="absolute inset-0 z-0 pointer-events-auto" style={{ height: '100%', width: '100%' }}>
-        <FloatingLines 
-          enabledWaves={["top","middle","bottom"]}
-          lineCount={20}
-          lineDistance={100}
-          bendRadius={30}
-          bendStrength={-10.5}
-          interactive={true}
-          parallax={true}
-          linesGradient={["#040e0f", "#2b5a4b", "#4a8c76", "#b6e6ce"]}
+      {/* Premium Nebula Background */}
+      <div className="absolute inset-0 z-0 pointer-events-none overflow-hidden">
+        <ReactNebula 
+          config={{
+            starsCount: 1000,
+            starsColor: "#FFFFFF",
+            starsRotationSpeed: 10.4,
+            cometFrequence: 22,
+            nebulasIntensity: 30,
+            bgColor: "rgb(0,0,0)",
+            sunScale: 2.9,
+            planetsScale: 1,
+            solarSystemOrbite: 63,
+            solarSystemSpeedOrbit: 230
+          }}
         />
       </div>
 
@@ -58,7 +63,7 @@ const Login = () => {
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="agent@chitragupta.in"
-                      className="w-full bg-secondary rounded-lg pl-9 pr-3 py-2.5 text-xs text-foreground placeholder:text-muted-foreground outline-none border border-border focus:border-primary transition-colors"
+                      className="w-full bg-secondary/50 rounded-lg pl-9 pr-3 py-2.5 text-xs text-foreground placeholder:text-muted-foreground outline-none border border-white/10 focus:border-primary focus:ring-1 focus:ring-primary/50 focus:shadow-[0_0_15px_rgba(182,230,206,0.2)] transition-all duration-300"
                       required
                     />
                   </div>
@@ -72,7 +77,7 @@ const Login = () => {
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="••••••••"
-                      className="w-full bg-secondary rounded-lg pl-9 pr-10 py-2.5 text-xs text-foreground placeholder:text-muted-foreground outline-none border border-border focus:border-primary transition-colors"
+                      className="w-full bg-secondary/50 rounded-lg pl-9 pr-10 py-2.5 text-xs text-foreground placeholder:text-muted-foreground outline-none border border-white/10 focus:border-primary focus:ring-1 focus:ring-primary/50 focus:shadow-[0_0_15px_rgba(182,230,206,0.2)] transition-all duration-300"
                       required
                     />
                     <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">

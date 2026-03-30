@@ -8,15 +8,15 @@
   :root {
     --font-sans: 'Inter', system-ui, sans-serif;
 
-    /* Green Moonlight Palette */
-    --color-1: #040e0f; /* Very dark */
-    --color-2: #2b5a4b; /* Dark green */
-    --color-3: #4a8c76; /* Medium green */
-    --color-4: #b6e6ce; /* Light green */
+    /* Ultra Dark Black Palette */
+    --color-1: #000000; /* Pure Black */
+    --color-2: #050505; /* Black-Grey */
+    --color-3: #0a0a0a; /* Dark Grey */
+    --color-4: #111111; /* Soft Black */
 
-    /* Ultra Dark Night Background */
-    --background: 175 38% 4%; 
-    --foreground: 152 46% 90%; /* Crisp moonlight text */
+    /* Pure Black Background */
+    --background: 0 0% 0%; 
+    --foreground: 152 46% 90%; /* Keeping the moonlight mint text for contrast */
 
     --card: 175 38% 6%; /* Very subtle card difference */
     --card-foreground: 152 46% 90%;
@@ -149,32 +149,46 @@
   }
 
   .glass-panel {
-    background: rgba(25, 25, 25, 0.4);
-    backdrop-filter: blur(12px) saturate(140%);
-    -webkit-backdrop-filter: blur(12px) saturate(140%);
+    background: rgba(255, 255, 255, 0.03);
+    backdrop-filter: blur(25px) saturate(180%);
+    -webkit-backdrop-filter: blur(25px) saturate(180%);
     border-radius: 24px;
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    box-shadow: 0 16px 40px -10px rgba(0, 0, 0, 0.5);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: 
+      0 8px 32px 0 rgba(0, 0, 0, 0.8),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+    position: relative;
+    overflow: hidden;
+  }
+
+  /* Highlighting effect */
+  .glass-panel::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 40%;
+    background: linear-gradient(
+      180deg, 
+      rgba(255, 255, 255, 0.05) 0%, 
+      rgba(255, 255, 255, 0) 100%
+    );
+    pointer-events: none;
   }
   
   .glass-panel-subtle {
-    background: rgba(30, 30, 30, 0.4);
-    backdrop-filter: blur(8px) saturate(120%);
-    -webkit-backdrop-filter: blur(8px) saturate(120%);
+    background: rgba(255, 255, 255, 0.02);
+    backdrop-filter: blur(15px) saturate(140%);
+    -webkit-backdrop-filter: blur(15px) saturate(140%);
     border-radius: 16px;
     border: 1px solid rgba(255, 255, 255, 0.05);
-    box-shadow: 0 8px 25px -5px rgba(0, 0, 0, 0.3);
   }
 
   @media (min-width: 768px) {
     .glass-panel {
-      backdrop-filter: blur(32px) saturate(150%);
-      -webkit-backdrop-filter: blur(32px) saturate(150%);
-    }
-    .glass-panel-subtle {
-      background: rgba(35, 35, 35, 0.3);
-      backdrop-filter: blur(20px) saturate(130%);
-      -webkit-backdrop-filter: blur(20px) saturate(130%);
+      backdrop-filter: blur(40px) saturate(200%);
+      -webkit-backdrop-filter: blur(40px) saturate(200%);
     }
   }
 
