@@ -7,7 +7,6 @@ export interface APIDefinition {
   name: string;
   envKey: string;
   module: string;
-  level: string;
   cost: number;
   status: "active" | "inactive" | "restricted";
   calls: number;
@@ -62,10 +61,11 @@ export const moduleEndpoints: Record<string, string[]> = {
 };
 
 export const initialApis: APIDefinition[] = [
-  { name: "Phone API", envKey: "PHONE_API_ENDPOINT", module: "Phone Intelligence", level: "L1+", cost: 3, status: "active", calls: 12430, successRate: 98.5, mode: "Mobile Universal Intelligence" },
-  { name: "Aadhaar API", envKey: "AADHAAR_API_ENDPOINT", module: "Standalone", level: "L3", cost: 10, status: "active", calls: 2340, successRate: 99.1, mode: "Verification" },
-  { name: "Vehicle API", envKey: "VEHICLE_API_ENDPOINT", module: "Vehicle Intelligence", level: "L2+", cost: 5, status: "active", calls: 5670, successRate: 97.2, mode: "Vehicle Details" },
-  { name: "GST API", envKey: "GST_API_ENDPOINT", module: "Corporate Intelligence", level: "L3", cost: 8, status: "active", calls: 1890, successRate: 96.8, mode: "GST Details Advanced" },
-  { name: "SMS Bomber API", envKey: "SMS_BOMBER_API_ENDPOINT", module: "Admin Only", level: "Admin", cost: 0, status: "restricted", calls: 45, successRate: 100, mode: "Execution" },
-  { name: "Telegram API", envKey: "TELEGRAM_INFO_API_ENDPOINT", module: "Intel Modules", level: "L2+", cost: 6, status: "inactive", calls: 890, successRate: 94.5, mode: "Telegram Investigation" },
+  { name: "Phone API (Primary)", envKey: "PHONE_API_ENDPOINT", module: "Phone Intelligence", cost: 3, status: "active", calls: 12430, successRate: 98.5, mode: "Mobile Universal Intelligence" },
+  { name: "Phone API (Backup)", envKey: "PHONE_BACKUP_ENDPOINT", module: "Phone Intelligence", cost: 3, status: "active", calls: 120, successRate: 99.8, mode: "Mobile Universal Intelligence" },
+  { name: "Aadhaar API", envKey: "AADHAAR_API_ENDPOINT", module: "Standalone", cost: 10, status: "active", calls: 2340, successRate: 99.1, mode: "Verification" },
+  { name: "Vehicle API", envKey: "VEHICLE_API_ENDPOINT", module: "Vehicle Intelligence", cost: 5, status: "active", calls: 5670, successRate: 97.2, mode: "Vehicle Details" },
+  { name: "GST API", envKey: "GST_API_ENDPOINT", module: "Corporate Intelligence", cost: 8, status: "active", calls: 1890, successRate: 96.8, mode: "GST Details Advanced" },
+  { name: "SMS Bomber API", envKey: "SMS_BOMBER_API_ENDPOINT", module: "Admin Only", cost: 0, status: "restricted", calls: 45, successRate: 100, mode: "Execution" },
+  { name: "Telegram API", envKey: "TELEGRAM_INFO_API_ENDPOINT", module: "Intel Modules", cost: 6, status: "inactive", calls: 890, successRate: 94.5, mode: "Telegram Investigation" },
 ];
