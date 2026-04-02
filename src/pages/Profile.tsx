@@ -1,5 +1,6 @@
 import { useAuth } from "@/contexts/AuthContext";
 import { User, Mail, Phone, Shield, MonitorSmartphone, Lock } from "lucide-react";
+import avatar from "@/assets/avatar.png";
 
 const Profile = () => {
   const { user } = useAuth();
@@ -18,8 +19,12 @@ const Profile = () => {
       <div className="max-w-lg animate-slide-in">
         <div className="bg-card rounded-xl p-6 border border-border space-y-4">
           <div className="flex items-center gap-3 pb-4 border-b border-border">
-            <div className="w-12 h-12 rounded-full bg-primary/20 flex items-center justify-center">
-              <User className="w-6 h-6 text-primary" />
+            <div className="w-12 h-12 rounded-full overflow-hidden border-2 border-primary/20 shadow-[0_0_15px_rgba(182,230,206,0.3)] bg-primary/10 flex items-center justify-center">
+              {avatar ? (
+                <img src={avatar} alt={user?.name || "User"} className="w-full h-full object-cover" />
+              ) : (
+                <User className="w-6 h-6 text-primary" />
+              )}
             </div>
             <div>
               <p className="text-sm font-semibold text-foreground">{user?.name}</p>

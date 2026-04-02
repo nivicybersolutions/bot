@@ -4,7 +4,6 @@ import { RightPanel } from "./RightPanel";
 import { Search, Menu, Bell } from "lucide-react";
 import { useLocation, Outlet } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { ReactNebula } from "@flodlc/nebula";
 
 export function DashboardLayout() {
   const location = useLocation();
@@ -54,27 +53,18 @@ export function DashboardLayout() {
   const currentTitle = getPageTitle();
 
   return (
-    <div className="flex min-h-screen w-full dashboard-bg relative overflow-hidden items-center justify-center p-2 md:p-4 lg:p-6">
-      {/* Premium Nebula Background */}
-      <div className="absolute inset-0 z-0 pointer-events-none overflow-hidden">
-        <ReactNebula 
-          config={{
-            starsCount: 1000,
-            starsColor: "#FFFFFF",
-            starsRotationSpeed: 10.4,
-            cometFrequence: 22,
-            nebulasIntensity: 30,
-            bgColor: "rgb(0,0,0)",
-            sunScale: 2.9,
-            planetsScale: 1,
-            solarSystemOrbite: 63,
-            solarSystemSpeedOrbit: 230
-          }}
-        />
-      </div>
-
+    <div className="flex min-h-screen w-full relative overflow-hidden items-center justify-center p-2 md:p-4 lg:p-6">
       {/* Main App Container (The DOMIO Glass Window) */}
-      <div className="max-w-[1600px] w-full h-[94vh] glass-panel-subtle rounded-[2rem] md:rounded-[2.5rem] flex p-3 md:p-5 gap-3 md:gap-5 relative z-10 overflow-hidden shadow-2xl border border-white/10">
+      <motion.div 
+        initial={{ opacity: 0, scale: 0.95, y: 30 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={{ 
+          duration: 1.2, 
+          ease: [0.22, 1, 0.36, 1], // Custom cubic-bezier for a more premium entrance
+          delay: 0.3
+        }}
+        className="max-w-[1600px] w-full h-[94vh] glass-panel-subtle rounded-[2rem] md:rounded-[2.5rem] flex p-3 md:p-5 gap-3 md:gap-5 relative z-10 overflow-hidden highlight-dashboard"
+      >
         
         {/* Mobile Overlay - Left */}
         <AnimatePresence>
@@ -130,12 +120,15 @@ export function DashboardLayout() {
                 {/* Search and Notif */}
                 <div className="flex items-center gap-2 pr-1 ml-auto flex-1 max-w-md xl:max-w-xl justify-end">
                   <div className="hidden sm:flex flex-1 items-center gap-3 bg-black/60 rounded-full px-4 py-2 border border-white/10 focus-within:border-primary/50 transition-colors shadow-inner w-full max-w-sm xl:max-w-md">
-                    <Search className="w-3.5 h-3.5 text-primary" />
+                    <label htmlFor="global-search" className="sr-only">Global Omni-Search</label>
+                    <Search className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
                     <input
+                      id="global-search"
+                      name="global-search"
                       placeholder="Global Omni-Search: Enter any target..."
                       className="bg-transparent text-xs font-mono w-full text-foreground placeholder:text-muted-foreground outline-none tracking-widest line-clamp-1 truncate"
                     />
-                    <div className="hidden md:flex gap-1 text-[9px] font-bold text-muted-foreground flex-shrink-0">
+                    <div className="hidden md:flex gap-1 text-[9px] font-bold text-muted-foreground flex-shrink-0" aria-hidden="true">
                       <span className="bg-white/10 px-1.5 py-0.5 rounded border border-white/5">⌘</span>
                       <span className="bg-white/10 px-1.5 py-0.5 rounded border border-white/5">K</span>
                     </div>
@@ -157,8 +150,8 @@ export function DashboardLayout() {
             <div className="flex-1 px-4 md:px-6 pb-6 pt-4 overflow-y-auto no-scrollbar relative z-10 w-full h-full">
               <motion.div
                 key={location.pathname}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
+                initial={{ opacity: 0, scale: 0.98 }}
+                animate={{ opacity: 1, scale: 1 }}
                 transition={{ duration: 0.25, ease: "easeOut" }}
                 className="h-full w-full"
               >
@@ -191,7 +184,7 @@ export function DashboardLayout() {
           <RightPanel />
         </div>
         
-      </div>
+      </motion.div>
     </div>
   );
 }

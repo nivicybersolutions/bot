@@ -146,18 +146,25 @@ export function LeftPanel() {
         </div>
       </div>
 
-      {/* Bottom info card */}
-      <button 
-        onClick={() => toast.success("Quick launch dialog opened!")}
-        className="bg-generic-gradient text-black rounded-2xl p-4 text-left hover:opacity-90 transition-opacity w-full block cursor-pointer"
-      >
-        <div className="flex items-center gap-2 mb-2">
-          <Zap className="w-4 h-4" />
-          <span className="text-[11px] font-bold">Quick Launch</span>
+      {/* Bottom info card - Useful Wallet Widget */}
+      <div className="glass-panel-subtle rounded-2xl p-4 border border-primary/20 shadow-[0_0_20px_rgba(182,230,206,0.05)]">
+        <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center gap-2">
+            <div className="w-7 h-7 rounded-lg bg-primary/10 flex items-center justify-center border border-primary/20">
+              <Wallet className="w-3.5 h-3.5 text-primary" />
+            </div>
+            <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Credits</span>
+          </div>
+          <Link to="/wallet" className="text-[9px] font-bold text-primary hover:underline uppercase tracking-tighter">Top Up</Link>
         </div>
-        <p className="text-[10px] opacity-80 leading-relaxed font-medium">Press ⌘K to search any module instantly</p>
-        <p className="text-[10px] opacity-70 mt-1 font-semibold">v2.4.0 • Secure</p>
-      </button>
+        <div className="space-y-1">
+          <p className="text-xl font-mono font-bold text-foreground">₹ {user?.credits?.toLocaleString() ?? "4,230"}</p>
+          <div className="flex items-center gap-1.5">
+            <div className="w-1.5 h-1.5 rounded-full bg-success animate-pulse" />
+            <p className="text-[9px] text-muted-foreground font-medium uppercase tracking-tight">System Operational</p>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

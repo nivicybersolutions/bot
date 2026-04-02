@@ -4,6 +4,7 @@ import { Activity, CheckCircle, XCircle, Wallet, TrendingUp, Bell, Zap } from "l
 import { toast } from "sonner";
 import { motion } from "framer-motion";
 import { Skeleton } from "@/components/ui/skeleton";
+import avatar from "@/assets/avatar.png";
 
 const recentActivity = [
   { label: "Phone Intel query", status: "success", time: "2m" },
@@ -68,8 +69,12 @@ export function RightPanel() {
       {/* User / credits card */}
       <div className="glass-panel rounded-2xl p-3">
         <div className="flex items-center gap-2.5 mb-3">
-          <div className="w-8 h-8 rounded-full bg-generic-gradient flex items-center justify-center">
-            <span className="text-[10px] font-bold text-black">{user?.name?.charAt(0) || "U"}</span>
+          <div className="w-8 h-8 rounded-full overflow-hidden border border-primary/30 shadow-[0_0_10px_rgba(182,230,206,0.2)] bg-generic-gradient flex items-center justify-center">
+            {avatar ? (
+              <img src={avatar} alt={user?.name || "User"} className="w-full h-full object-cover" />
+            ) : (
+              <span className="text-[10px] font-bold text-black">{user?.name?.charAt(0) || "U"}</span>
+            )}
           </div>
           <div className="min-w-0">
             <p className="text-[11px] font-semibold text-foreground truncate">{user?.name || "Premium User"}</p>

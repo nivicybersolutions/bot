@@ -1,0 +1,145 @@
+-- Cyber Chitragupta - Advanced Backend Core (Supabase)
+-- Updated: Admin Bypass for MAC Binding + Full Module Support
+
+--------------------------------------------------------------------------------
+-- 1. Profiles Table (Extends auth.users)
+--------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.profiles (
+  id UUID REFERENCES auth.users(id) PRIMARY KEY,
+  full_name TEXT,
+  phone TEXT,                     -- Links to auth.users phone
+  role TEXT DEFAULT 'student',    -- student, law_enforcement, digital_forensic
+  level INTEGER DEFAULT 1,        -- 1, 2, 3
+  credits BIGINT DEFAULT 100,
+  status TEXT DEFAULT 'pending',  -- pending, active, blocked
+  is_admin BOOLEAN DEFAULT false, -- Bypasses MAC binding
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+-- Enable RLS
+ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+
+-- Policies
+CREATE POLICY "Users can view their own profile" ON public.profiles FOR SELECT USING (auth.uid() = id);
+CREATE POLICY "Users can update their own profile" ON public.profiles FOR UPDATE USING (auth.uid() = id);
+CREATE POLICY "Admins have full access to profiles" ON public.profiles FOR ALL USING (
+  (SELECT is_admin FROM public.profiles WHERE id = auth.uid()) = true
+);
+
+--------------------------------------------------------------------------------
+-- 2. Devices Table (MAC Binding)
+--------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.devices (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  user_id UUID REFERENCES auth.users(id) NOT NULL,
+  mac_address TEXT NOT NULL,
+  device_name TEXT,
+  status TEXT DEFAULT 'active', -- active, blocked
+  last_login TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()),
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
+  UNIQUE(user_id, mac_address)
+);
+
+ALTER TABLE public.devices ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Users can view their own devices" ON public.devices FOR SELECT USING (auth.uid() = user_id);
+CREATE POLICY "Admins have full access to devices" ON public.devices FOR ALL USING (
+  (SELECT is_admin FROM public.profiles WHERE id = auth.uid()) = true
+);
+
+--------------------------------------------------------------------------------
+-- 3. Search History (Multi-Module Support)
+--------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.search_history (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  user_id UUID REFERENCES auth.users(id) NOT NULL,
+  module TEXT NOT NULL,          -- phone, email, vehicle, corporate, upi, ip, etc.
+  query TEXT NOT NULL,
+  result_summary JSONB,          -- Stores a snippet of the result
+  status TEXT DEFAULT 'success', -- success, failed, no_result
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+ALTER TABLE public.search_history ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Users can view their own history" ON public.search_history FOR SELECT USING (auth.uid() = user_id);
+CREATE POLICY "Users can log history" ON public.search_history FOR INSERT WITH CHECK (auth.uid() = user_id);
+CREATE POLICY "Admins can view all history" ON public.search_history FOR SELECT USING (
+  (SELECT is_admin FROM public.profiles WHERE id = auth.uid()) = true
+);
+
+--------------------------------------------------------------------------------
+-- 4. Admin Security Functions
+--------------------------------------------------------------------------------
+
+-- Function to check device access (Enforcing MAC binding)
+-- Admin accounts return 'true' regardless of MAC.
+CREATE OR REPLACE FUNCTION public.check_device_access(input_mac TEXT)
+RETURNS BOOLEAN AS $$
+DECLARE
+  is_admin_user BOOLEAN;
+  device_exists BOOLEAN;
+BEGIN
+  -- 1. Check if user is admin
+  SELECT is_admin INTO is_admin_user FROM public.profiles WHERE id = auth.uid();
+  IF is_admin_user THEN
+    RETURN TRUE;
+  END IF;
+
+  -- 2. Check if MAC is bound to this user
+  SELECT EXISTS (
+    SELECT 1 FROM public.devices 
+    WHERE user_id = auth.uid() AND mac_address = input_mac AND status = 'active'
+  ) INTO device_exists;
+
+  RETURN device_exists;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+--------------------------------------------------------------------------------
+-- 5. API Keys (Admin Only storage)
+--------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.api_config (
+  id SERIAL PRIMARY KEY,
+  service_name TEXT NOT NULL UNIQUE, -- Zephrex, Vahan, etc.
+  api_key TEXT NOT NULL,
+  base_url TEXT,
+  is_active BOOLEAN DEFAULT true,
+  quota_limit INTEGER DEFAULT 1000,
+  quota_used INTEGER DEFAULT 0,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now())
+);
+
+ALTER TABLE public.api_config ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Only admins can see API keys" ON public.api_config FOR ALL USING (
+  (SELECT is_admin FROM public.profiles WHERE id = auth.uid()) = true
+);
+
+--------------------------------------------------------------------------------
+-- 6. Signup Trigger
+--------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.handle_new_user()
+RETURNS trigger AS $$
+BEGIN
+  INSERT INTO public.profiles (id, full_name, phone, is_admin)
+  VALUES (
+    new.id, 
+    new.raw_user_meta_data->>'full_name',
+    new.phone,
+    COALESCE((new.raw_user_meta_data->>'is_admin')::boolean, false)
+  );
+  RETURN new;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- Drop trigger if exists and recreate
+DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
+CREATE TRIGGER on_auth_user_created
+  AFTER INSERT ON auth.users
+  FOR EACH ROW EXECUTE PROCEDURE public.handle_new_user();
+
+--------------------------------------------------------------------------------
+-- 7. Initial Seed (First Admin)
+--------------------------------------------------------------------------------
+-- To make yourself an admin, run this in SQL Editor after signing up:
+-- UPDATE public.profiles SET is_admin = true WHERE email = 'your-email@example.com';

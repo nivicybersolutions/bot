@@ -29,16 +29,18 @@ import APIManagement from "./pages/admin/APIManagement";
 import AuditLogs from "./pages/admin/AuditLogs";
 import Reports from "./pages/admin/Reports";
 
+import GlobalBackground from "@/components/GlobalBackground";
+
 const queryClient = new QueryClient();
 
 const App = () => (
   <QueryClientProvider client={queryClient}>
     <TooltipProvider>
       <AuthProvider>
+        <GlobalBackground />
         <Toaster />
         <Sonner />
-        <BrowserRouter>
-
+        <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
           <Routes>
             <Route path="/" element={<Navigate to="/login" replace />} />
             <Route path="/login" element={<Login />} />

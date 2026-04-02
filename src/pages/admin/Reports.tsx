@@ -109,7 +109,7 @@ export default function Reports() {
         {/* ROW 2: Financials & Hit Rates */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           
-          {/* Credit Burn Area Chart */}
+          {/* Credit Burn Bar Chart */}
           <div className="lg:col-span-2 glass-panel-subtle p-5 flex flex-col">
             <h3 className="text-xs font-bold tracking-widest text-foreground uppercase mb-4 flex items-center gap-2">
               <Zap className="w-4 h-4 text-primary" />
@@ -117,23 +117,16 @@ export default function Reports() {
             </h3>
             <div className="flex-1 min-h-[220px]">
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={revenueData} margin={{ top: 10, right: 10, left: -25, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="costGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#6c63ff" stopOpacity={0.4} />
-                      <stop offset="100%" stopColor="#6c63ff" stopOpacity={0} />
-                    </linearGradient>
-                    <linearGradient id="issueGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#ef4444" stopOpacity={0.4} />
-                      <stop offset="100%" stopColor="#ef4444" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
+                <BarChart data={revenueData} margin={{ top: 10, right: 10, left: -25, bottom: 0 }}>
                   <XAxis dataKey="time" axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: "#555" }} />
                   <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: "#555" }} />
-                  <Tooltip contentStyle={{ background: "#0a0a0a", border: "1px solid #1e1e1e", borderRadius: "8px", fontSize: "11px" }} />
-                  <Area type="monotone" dataKey="cost" stroke="#6c63ff" fill="url(#costGrad)" strokeWidth={2} name="Credits (₹)" />
-                  <Area type="monotone" dataKey="issues" stroke="#ef4444" fill="url(#issueGrad)" strokeWidth={2} name="API Errors" />
-                </AreaChart>
+                  <Tooltip 
+                    cursor={{ fill: 'rgba(255, 255, 255, 0.05)' }}
+                    contentStyle={{ background: "#0a0a0a", border: "1px solid #1e1e1e", borderRadius: "8px", fontSize: "11px" }} 
+                  />
+                  <Bar dataKey="cost" fill="#6c63ff" radius={[4, 4, 0, 0]} barSize={40} name="Credits (₹)" />
+                  <Bar dataKey="issues" fill="#ef4444" radius={[4, 4, 0, 0]} barSize={10} name="API Errors" />
+                </BarChart>
               </ResponsiveContainer>
             </div>
           </div>
