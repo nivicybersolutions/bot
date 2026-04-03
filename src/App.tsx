@@ -6,7 +6,8 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { DashboardLayout } from "@/components/DashboardLayout";
-import { AnimatePresence } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
+import { ExternalLink } from "lucide-react";
 
 import Login from "./pages/Login";
 import Register from "./pages/Register";
@@ -36,8 +37,58 @@ import GlobalLoader from "@/components/GlobalLoader";
 
 const queryClient = new QueryClient();
 
+import { isSupabaseConnected } from "./lib/supabase";
+import { AlertCircle, Terminal, HelpCircle } from "lucide-react";
+
 const App = () => {
   const [isAppVisible, setIsAppVisible] = useState(false);
+
+  // Vercel Handshake Guard: Stop the blank screen, show high-clearance diagnostics
+  if (!isSupabaseConnected) {
+    return (
+      <div className="min-h-screen bg-[#050505] flex items-center justify-center p-8 font-sans selection:bg-primary/30">
+        <GlobalBackground />
+        <motion.div 
+          initial={{ opacity: 0, scale: 0.95 }} 
+          animate={{ opacity: 1, scale: 1 }} 
+          className="max-w-xl w-full glass-panel-subtle p-12 border border-white/10 rounded-[3rem] bg-card/20 backdrop-blur-3xl relative overflow-hidden"
+        >
+          <div className="absolute top-0 right-0 p-8 opacity-5"><Terminal className="w-48 h-48" /></div>
+          <div className="relative z-10">
+            <div className="w-16 h-16 rounded-3xl bg-destructive/10 border border-destructive/20 flex items-center justify-center mb-8">
+              <AlertCircle className="w-8 h-8 text-destructive animate-pulse" />
+            </div>
+            <h1 className="text-2xl font-black text-foreground uppercase tracking-tight mb-4">Action Required: Environment Handshake Needed</h1>
+            <p className="text-[13px] text-muted-foreground uppercase font-black tracking-widest leading-relaxed mb-10 opacity-60">
+              The platform is standing in a disconnected state. your Vercel Node is missing the critical Supabase Handshake credentials. 
+            </p>
+            
+            <div className="space-y-4 mb-10">
+              {[
+                "Login to Vercel Dashboard",
+                "Navigate to Project Settings > Environment Variables",
+                "Add 'VITE_SUPABASE_URL' and 'VITE_SUPABASE_ANON_KEY'",
+                "Redeploy the node to finalize the link."
+              ].map((step, i) => (
+                <div key={i} className="flex items-center gap-4 text-[10px] uppercase font-black tracking-widest text-white/40">
+                  <div className="w-5 h-5 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center text-[8px]">{i + 1}</div>
+                  {step}
+                </div>
+              ))}
+            </div>
+
+            <a 
+              href="https://vercel.com/dashboard" 
+              target="_blank" 
+              className="w-full py-5 bg-white text-black rounded-[2rem] text-[11px] font-black uppercase tracking-[0.3em] flex items-center justify-center gap-3 hover:bg-primary transition-all active:scale-95"
+            >
+              <ExternalLink className="w-4 h-4" /> Open Vercel Terminal
+            </a>
+          </div>
+        </motion.div>
+      </div>
+    );
+  }
 
   return (
     <QueryClientProvider client={queryClient}>
