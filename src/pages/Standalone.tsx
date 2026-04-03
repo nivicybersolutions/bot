@@ -1,6 +1,7 @@
 import { useNavigate } from "react-router-dom";
 import { Wrench, ChevronRight, Lock } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
+import { motion } from "framer-motion";
 
 const modules = [
   { id: "aadhaar", name: "Aadhaar Card Lookup", cost: 10, minLevel: 3 },
@@ -17,17 +18,20 @@ const modules = [
 
 const Standalone = () => {
   const navigate = useNavigate();
-  const { user } = useAuth();
-  const level = user?.level ?? 1;
+  const { user, profile } = useAuth();
+  const level = profile?.level ?? 1;
 
   return (
     <div className="space-y-4 w-full h-full">
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 animate-slide-in">
-        {modules.map((mod) => {
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        {modules.map((mod, index) => {
           const locked = level < mod.minLevel;
           return (
-            <button
+            <motion.button
               key={mod.id}
+              initial={{ opacity: 0, y: 15 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: index * 0.03 }}
               onClick={() => !locked && navigate(`/standalone/${mod.id}`)}
               disabled={locked}
               className={`bg-card rounded-xl p-5 border border-border text-left card-hover group relative ${locked ? "opacity-50 cursor-not-allowed" : ""}`}
@@ -45,7 +49,7 @@ const Standalone = () => {
                   </div>
                 </div>
               </div>
-            </button>
+            </motion.button>
           );
         })}
       </div>

@@ -1,125 +1,184 @@
-import { useState } from "react";
-import { MonitorSmartphone, CheckCircle, XCircle, AlertTriangle, Link2Off, RefreshCw } from "lucide-react";
-
-const initialDevices = [
-  { id: 1, user: "Priya Sharma", mac: "A4:83:E7:2B:1F:01", status: "approved", registered: "Jan 15, 2025" },
-  { id: 2, user: "Raj Kumar", mac: "A4:83:E7:2B:1F:02", status: "approved", registered: "Feb 20, 2025" },
-  { id: 3, user: "Anita Singh", mac: "A4:83:E7:2B:1F:03", status: "approved", registered: "Mar 01, 2025" },
-  { id: 4, user: "Vikram Patel", mac: "B2:45:F8:1A:3C:09", status: "pending", registered: "Mar 24, 2025" },
-  { id: 5, user: "Unknown", mac: "C7:12:D9:4E:8B:22", status: "blocked", registered: "Mar 25, 2025" },
-];
+import { useState, useEffect } from "react";
+import { MonitorSmartphone, CheckCircle, XCircle, AlertTriangle, Link2Off, RefreshCw, Loader2, User, Cpu, ShieldAlert } from "lucide-react";
+import { supabase } from "@/lib/supabase";
+import { toast } from "sonner";
+import { motion, AnimatePresence } from "framer-motion";
 
 const MACBinding = () => {
-  const [deviceList, setDeviceList] = useState(initialDevices);
+  const [deviceList, setDeviceList] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  const handleAction = (id: number, newStatus: string, clearMac: boolean = false) => {
-    setDeviceList(deviceList.map(d => 
-      d.id === id ? { ...d, status: newStatus, mac: clearMac ? "—" : d.mac } : d
-    ));
+  const fetchDevices = async () => {
+    try {
+      setLoading(true);
+      // RECTIFIED: Explicitly fetching devices and mapping identities to avoid join-matrix failures
+      const { data: devices, error: deviceError } = await supabase
+        .from('devices')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (deviceError) throw deviceError;
+
+      if (devices && devices.length > 0) {
+        // Fetch matching profiles in bulk for neatness
+        const userIds = devices.map(d => d.user_id);
+        const { data: profiles } = await supabase
+          .from('profiles')
+          .select('id, full_name, role, department')
+          .in('id', userIds);
+
+        // Merge logic
+        const merged = devices.map(d => ({
+          ...d,
+          profile: profiles?.find(p => p.id === d.user_id)
+        }));
+        setDeviceList(merged);
+      } else {
+        setDeviceList([]);
+      }
+    } catch (err: any) {
+      console.error("Hardware Matrix Failure:", err);
+      toast.error("Handshake Failed: Resource not synchronized.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchDevices();
+  }, []);
+
+  const handleAction = async (id: string, newStatus: string, clearMac: boolean = false) => {
+    try {
+      const updates: any = { status: newStatus };
+      if (clearMac) {
+          updates.mac_address = 'UNBOUND';
+          updates.status = 'pending';
+      }
+
+      const { error } = await supabase
+        .from('devices')
+        .update(updates)
+        .eq('id', id);
+
+      if (error) throw error;
+      
+      toast.success(`NODE STATUS: Device matrix updated to ${newStatus.toUpperCase()}`);
+      fetchDevices();
+    } catch (err: any) {
+      toast.error(err.message || "Hardware command rejected.");
+    }
   };
 
   return (
-    <div className="space-y-4 w-full h-full">
+    <div className="space-y-6 w-full h-full pb-20 no-scrollbar">
       <div className="animate-slide-in">
-        <div className="flex items-center justify-between mb-4">
-          <div className="space-y-1">
-            <h1 className="text-xl font-bold flex items-center gap-2">
-              <MonitorSmartphone className="w-5 h-5 text-primary" /> Device MAC Binding
-            </h1>
-            <p className="text-xs text-muted-foreground">Manage hardware locks and unbind requests</p>
+        <div className="flex items-center justify-between mb-8">
+          <div className="flex items-center gap-4">
+             <div className="w-12 h-12 rounded-2xl bg-primary/10 flex items-center justify-center border border-primary/20 shadow-[0_0_20px_rgba(182,230,206,0.1)]">
+                <MonitorSmartphone className="w-6 h-6 text-primary" />
+             </div>
+             <div>
+                <h1 className="text-xl font-black text-foreground uppercase tracking-tight">Hardware Node Binding</h1>
+                <p className="text-[10px] text-muted-foreground uppercase font-black tracking-[0.3em] mt-1 opacity-60">Managing Managed Device Integrity Matrix</p>
+             </div>
           </div>
+          <button onClick={fetchDevices} className="p-3 bg-secondary/50 hover:bg-secondary rounded-2xl text-muted-foreground transition-all border border-white/5">
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+          </button>
         </div>
 
-        <div className="bg-card rounded-xl border border-border overflow-hidden">
+        <div className="bg-card/40 rounded-[2.5rem] border border-white/5 overflow-hidden shadow-2xl backdrop-blur-md">
           <div className="overflow-x-auto">
-            <table className="w-full">
+            <table className="w-full text-left">
               <thead>
-                <tr className="border-b border-border bg-secondary/20">
-                  {["User", "MAC Address", "Status", "Registered", "Actions"].map((h) => (
-                    <th key={h} className="text-[10px] text-muted-foreground font-bold uppercase tracking-wider text-left px-4 py-3">{h}</th>
+                <tr className="border-b border-white/5 bg-secondary/20">
+                  {["Agent Identity", "MAC Address Vector", "Security Status", "Registered On", "Command Actions"].map((h) => (
+                    <th key={h} className="text-[10px] text-muted-foreground font-black uppercase tracking-[0.2em] px-8 py-5">{h}</th>
                   ))}
                 </tr>
               </thead>
-              <tbody>
-                {deviceList.map((d) => (
-                  <tr key={d.id} className="border-b border-border last:border-0 hover:bg-secondary/50 transition-colors">
-                    <td className="px-4 py-3">
-                      <p className="text-xs text-foreground font-semibold">{d.user}</p>
+              <tbody className="divide-y divide-white/5">
+                {loading ? (
+                  <tr>
+                    <td colSpan={5} className="py-32 text-center">
+                       <div className="relative inline-block mb-4">
+                          <Cpu className="w-10 h-10 animate-pulse text-primary opacity-20" />
+                          <div className="absolute inset-0 flex items-center justify-center">
+                             <div className="w-1.5 h-1.5 rounded-full bg-primary animate-ping" />
+                          </div>
+                       </div>
+                       <p className="text-[10px] font-black uppercase tracking-[0.4em] text-muted-foreground">Synchronizing Hardware Spectrum...</p>
                     </td>
-                    <td className="px-4 py-3">
-                      <code className={`text-[10px] font-mono px-2 py-1 rounded bg-background/50 border border-border/50 ${d.mac === "—" ? "text-muted-foreground/30" : "text-muted-foreground"}`}>
-                        {d.mac}
+                  </tr>
+                ) : deviceList.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-32 text-center">
+                         <div className="mb-4 opacity-20"><ShieldAlert className="w-10 h-10 mx-auto" /></div>
+                         <p className="text-[10px] font-black uppercase tracking-[0.4em] text-muted-foreground opacity-50">Zero hardware nodes detected in mainframe</p>
+                      </td>
+                    </tr>
+                ) : deviceList.map((d, i) => (
+                  <motion.tr 
+                    key={d.id} 
+                    initial={{ opacity: 0, y: 10 }} 
+                    animate={{ opacity: 1, y: 0 }} 
+                    transition={{ delay: i * 0.05 }}
+                    className="hover:bg-white/5 transition-colors group"
+                  >
+                    <td className="px-8 py-5">
+                      <div className="flex items-center gap-4">
+                         <div className="w-10 h-10 rounded-xl bg-secondary flex items-center justify-center border border-white/5">
+                            <User className="w-4 h-4 text-muted-foreground group-hover:text-primary transition-colors" />
+                         </div>
+                         <div>
+                            <p className="text-xs text-foreground font-black uppercase tracking-tight">{d.profile?.full_name || 'Matrix Identity Lost'}</p>
+                            <p className="text-[9px] text-muted-foreground font-black uppercase tracking-widest opacity-50">{d.profile?.department || 'UNIT UNKNOWN'}</p>
+                         </div>
+                      </div>
+                    </td>
+                    <td className="px-8 py-5">
+                      <code className="text-[11px] font-mono px-4 py-2 rounded-xl bg-black border border-white/5 text-primary tracking-widest shadow-inner">
+                        {d.mac_address || '— (UNBOUND)'}
                       </code>
                     </td>
-                    <td className="px-4 py-3">
-                      <span className={`text-[10px] px-2 py-0.5 rounded-full inline-flex items-center gap-1 border ${
-                        d.status === "approved" ? "bg-success/5 text-success border-success/20" : 
-                        d.status === "pending" ? "bg-warning/5 text-warning border-warning/20" : 
-                        d.status === "unbound" ? "bg-primary/5 text-primary border-primary/20" :
-                        "bg-destructive/5 text-destructive border-destructive/20"
+                    <td className="px-8 py-5">
+                      <span className={`text-[10px] px-4 py-1.5 rounded-full font-black uppercase tracking-[0.15em] border flex items-center gap-2 w-fit ${
+                        d.status === "active" || d.status === "approved" ? "bg-success/10 text-success border-success/20" : 
+                        d.status === "pending" ? "bg-warning/10 text-warning border-warning/20" : 
+                        "bg-destructive/10 text-destructive border-destructive/20"
                       }`}>
-                        {d.status === "approved" ? <CheckCircle className="w-2.5 h-2.5" /> : 
-                         d.status === "pending" ? <AlertTriangle className="w-2.5 h-2.5" /> : 
-                         d.status === "unbound" ? <RefreshCw className="w-2.5 h-2.5 animate-spin-slow" /> :
-                         <XCircle className="w-2.5 h-2.5" />}
+                        <div className={`w-1.5 h-1.5 rounded-full ${
+                             d.status === 'active' || d.status === 'approved' ? 'bg-success animate-pulse' : 
+                             d.status === 'pending' ? 'bg-warning' : 'bg-destructive'
+                        }`} />
                         {d.status}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-[10px] text-muted-foreground">{d.registered}</td>
-                    <td className="px-4 py-3">
-                      <div className="flex gap-2">
-                        {d.status === "pending" && (
-                          <>
-                            <button 
-                              onClick={() => handleAction(d.id, "approved")}
-                              className="px-2.5 py-1 rounded bg-success text-success-foreground text-[10px] font-bold hover:opacity-90 btn-active"
-                            >
-                              Approve
-                            </button>
-                            <button 
-                              onClick={() => handleAction(d.id, "blocked")}
-                              className="px-2.5 py-1 rounded border border-destructive/30 text-destructive text-[10px] font-bold hover:bg-destructive/5"
-                            >
-                              Block
-                            </button>
-                          </>
+                    <td className="px-8 py-5 text-[10px] text-muted-foreground font-black uppercase opacity-60">
+                        {new Date(d.created_at).toLocaleDateString()}
+                    </td>
+                    <td className="px-8 py-5">
+                      <div className="flex gap-2.5">
+                        {(d.status === "pending" || d.status === "inactive") && (
+                          <button onClick={() => handleAction(d.id, "active")} className="px-5 py-2 rounded-xl bg-primary text-black text-[10px] font-black uppercase tracking-widest hover:brightness-110 shadow-lg transition-all">Establish Link</button>
                         )}
                         
-                        {d.status === "approved" && (
+                        {(d.status === "active" || d.status === "approved") && (
                           <>
-                            <button 
-                              onClick={() => handleAction(d.id, "unbound", true)}
-                              className="flex items-center gap-1 px-2.5 py-1 rounded bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 text-[10px] font-bold transition-all shadow-[0_0_10px_rgba(0,255,163,0.05)]"
-                              title="Unbind MAC - Allow new device login"
-                            >
-                              <Link2Off className="w-3 h-3" /> Unbind
+                            <button onClick={() => handleAction(d.id, "pending", true)} className="flex items-center gap-2 px-5 py-2 rounded-xl bg-white/5 border border-white/10 text-muted-foreground hover:text-white hover:bg-white/10 text-[10px] font-black uppercase tracking-widest transition-all">
+                              <Link2Off className="w-4 h-4" /> Unbind Node
                             </button>
-                            <button 
-                              onClick={() => handleAction(d.id, "blocked")}
-                              className="px-2.5 py-1 rounded border border-destructive/30 text-destructive text-[10px] font-bold hover:bg-destructive/5"
-                            >
-                              Revoke
-                            </button>
+                            <button onClick={() => handleAction(d.id, "blocked")} className="px-5 py-2 rounded-xl border border-destructive/30 text-destructive text-[10px] font-black uppercase tracking-widest hover:bg-destructive hover:text-white transition-all shadow-sm">Sever Node</button>
                           </>
-                        )}
-
-                        {d.status === "unbound" && (
-                          <div className="text-[9px] text-muted-foreground italic flex items-center gap-1">
-                            <MonitorSmartphone className="w-3 h-3" /> Awaiting new device...
-                          </div>
                         )}
 
                         {d.status === "blocked" && (
-                          <button 
-                            onClick={() => handleAction(d.id, "approved")}
-                            className="px-2.5 py-1 rounded bg-success/10 text-success border border-success/20 text-[10px] font-bold hover:bg-success/20"
-                          >
-                            Unblock
-                          </button>
+                          <button onClick={() => handleAction(d.id, "active")} className="px-5 py-2 rounded-xl bg-success/10 text-success border border-success/20 text-[10px] font-black uppercase tracking-widest hover:bg-success hover:text-black transition-all">Restore Node</button>
                         )}
                       </div>
                     </td>
-                  </tr>
+                  </motion.tr>
                 ))}
               </tbody>
             </table>

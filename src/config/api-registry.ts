@@ -12,6 +12,12 @@ export interface APIDefinition {
   calls: number;
   successRate: number;
   mode?: string;
+  // NEW TECHNICAL PROTOCOL FIELDS
+  method?: string;
+  hostname?: string;
+  port?: number | string;
+  path?: string;
+  headers?: string; // JSON String
 }
 
 export const apiModules: APIModule[] = [
@@ -61,11 +67,25 @@ export const moduleEndpoints: Record<string, string[]> = {
 };
 
 export const initialApis: APIDefinition[] = [
-  { name: "Phone API (Primary)", envKey: "PHONE_API_ENDPOINT", module: "Phone Intelligence", cost: 3, status: "active", calls: 12430, successRate: 98.5, mode: "Mobile Universal Intelligence" },
+  { 
+    name: "RapidAPI (Primary)", 
+    envKey: "RAPIDAPI_IP_LOCATION", 
+    module: "Standalone", 
+    cost: 5, 
+    status: "active", 
+    calls: 12430, 
+    successRate: 98.5, 
+    mode: "Lookup",
+    method: "GET",
+    hostname: "ip-to-location4.p.rapidapi.com",
+    path: "/iplocation",
+    headers: JSON.stringify({
+      "x-rapidapi-key": "e604a532...1966237",
+      "x-rapidapi-host": "ip-to-location4.p.rapidapi.com"
+    }, null, 2)
+  },
   { name: "Phone API (Backup)", envKey: "PHONE_BACKUP_ENDPOINT", module: "Phone Intelligence", cost: 3, status: "active", calls: 120, successRate: 99.8, mode: "Mobile Universal Intelligence" },
   { name: "Aadhaar API", envKey: "AADHAAR_API_ENDPOINT", module: "Standalone", cost: 10, status: "active", calls: 2340, successRate: 99.1, mode: "Verification" },
   { name: "Vehicle API", envKey: "VEHICLE_API_ENDPOINT", module: "Vehicle Intelligence", cost: 5, status: "active", calls: 5670, successRate: 97.2, mode: "Vehicle Details" },
   { name: "GST API", envKey: "GST_API_ENDPOINT", module: "Corporate Intelligence", cost: 8, status: "active", calls: 1890, successRate: 96.8, mode: "GST Details Advanced" },
-  { name: "SMS Bomber API", envKey: "SMS_BOMBER_API_ENDPOINT", module: "Admin Only", cost: 0, status: "restricted", calls: 45, successRate: 100, mode: "Execution" },
-  { name: "Telegram API", envKey: "TELEGRAM_INFO_API_ENDPOINT", module: "Intel Modules", cost: 6, status: "inactive", calls: 890, successRate: 94.5, mode: "Telegram Investigation" },
 ];

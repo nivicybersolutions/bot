@@ -1,270 +1,197 @@
-import { useState, useEffect } from "react";
-import { 
-  ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, 
-  PieChart, Pie, Cell, RadarChart, PolarGrid, PolarAngleAxis, Radar, 
-  BarChart, Bar, CartesianGrid 
-} from "recharts";
-import { Activity, Users, ShieldAlert, Cpu, Server, Network, CreditCard, ChevronRight, Zap, Search } from "lucide-react";
-import { Skeleton } from "@/components/ui/skeleton";
+import { useState } from "react";
+import { FileText, Download, TrendingUp, AlertCircle, ShieldCheck, Activity, Search, Calendar, Database, Layers, ExternalLink, Filter, LucideIcon, Loader2, BarChart3, LineChart as LineIcon, PieChart as PieIcon, Radar, Timer, Users, Zap, ShieldAlert } from "lucide-react";
+import { motion } from "framer-motion";
+import { toast } from "sonner";
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, Legend } from "recharts";
 
-// --- MOCK DATA ---
-const revenueData = [
-  { time: "00:00", cost: 120, issues: 0 }, { time: "04:00", cost: 340, issues: 1 }, 
-  { time: "08:00", cost: 890, issues: 2 }, { time: "12:00", cost: 1450, issues: 5 }, 
-  { time: "16:00", cost: 2300, issues: 1 }, { time: "20:00", cost: 1800, issues: 0 },
+// 📊 HIGH-DENSITY BAR ANALYTICS DATA
+const queryData = [
+  { time: '00:00', active: 2400, error: 400 }, { time: '04:00', active: 1398, error: 210 },
+  { time: '08:00', active: 9800, error: 2290 }, { time: '12:00', active: 3908, error: 2000 },
+  { time: '16:00', active: 4800, error: 181 }, { time: '20:00', active: 3800, error: 250 },
+  { time: '23:00', active: 4300, error: 210 },
 ];
 
-const moduleUsageData = [
-  { module: "Phone", usage: 850 }, { module: "Email", usage: 650 }, { module: "Vehicle", usage: 450 },
-  { module: "Corporate", usage: 300 }, { module: "UPI/Fin", usage: 550 }, { module: "IP/Geo", usage: 400 },
+const latencyData = [
+  { time: '00:00', ms: 120 }, { time: '04:00', ms: 140 }, { time: '08:00', ms: 450 },
+  { time: '12:00', ms: 310 }, { time: '16:00', ms: 180 }, { time: '20:00', ms: 150 },
+  { time: '23:00', ms: 130 },
 ];
 
-const hitRateData = [
-  { name: 'Successful Hits', value: 8432, color: '#3ecf70' },
-  { name: 'Dead Ends', value: 1239, color: '#e05252' },
-  { name: 'Rate Limited', value: 445, color: '#e09052' },
+const allocationData = [
+  { module: 'Phone', credits: 400, color: '#B0E4CC' }, { module: 'Vehicle', credits: 300, color: '#6c63ff' },
+  { module: 'Corp', credits: 200, color: '#B0E4CC' }, { module: 'Email', credits: 278, color: '#6c63ff' },
+  { module: 'Standalone', credits: 189, color: '#B0E4CC' },
 ];
 
-const topUsers = [
-  { id: "A1X-992", name: "Priya Sharma", level: "L3", queries: 1240, favorite: "Phone", status: "Active" },
-  { id: "B4-411", name: "Rahul Singh", level: "L2", queries: 890, favorite: "UPI/Fin", status: "Active" },
-  { id: "C9-002", name: "Amit Verma", level: "L1", queries: 45, favorite: "Vehicle", status: "Inactive" },
-  { id: "X1-999", name: "Nexus Admin", level: "God", queries: 5400, favorite: "All", status: "Active" },
+const reliabilityData = [
+  { subject: 'Uptime', value: 92, color: '#B0E4CC' }, { subject: 'Accuracy', value: 88, color: '#6c63ff' },
+  { subject: 'Speed', value: 76, color: '#B0E4CC' }, { subject: 'Security', value: 99, color: '#6c63ff' },
+  { subject: 'Stability', value: 85, color: '#B0E4CC' },
 ];
 
-const healthData = [
-  { name: "Zephrex API", uptime: "99.9%", latency: "140ms", status: "Operational" },
-  { name: "Supabase DB", uptime: "100%", latency: "42ms", status: "Optimal" },
-  { name: "Vahan DB (Gov)", uptime: "94.2%", latency: "850ms", status: "Degraded" },
-  { name: "Mail-Trace", uptime: "99.1%", latency: "210ms", status: "Operational" },
+const agentData = [
+  { name: 'Subject', value: 400, color: '#ffffff30' },
+  { name: 'Officer', value: 300, color: '#B0E4CC' },
+  { name: 'Forensic', value: 100, color: '#6c63ff' },
 ];
 
-export default function Reports() {
-  const [isLoading, setIsLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState("Overview");
+const ReportCard = ({ title, value, change, icon: Icon, color, delay }: { title: string, value: string, change: string, icon: LucideIcon, color: string, delay: number }) => (
+  <motion.div initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} transition={{ delay }} className="glass-panel-subtle p-5 border border-white/5 bg-black/10 group relative overflow-hidden rounded-[1.5rem]">
+     <div className="flex items-center justify-between mb-4">
+        <div className={`w-8 h-8 rounded-lg bg-white/5 flex items-center justify-center border border-white/10 ${color}`}><Icon className="w-4 h-4" /></div>
+        <div className="text-[9px] font-black text-success uppercase tracking-widest">{change}</div>
+     </div>
+     <div className="space-y-1">
+        <div className="text-[10px] uppercase font-bold text-muted-foreground tracking-widest opacity-40">{title}</div>
+        <div className="text-2xl font-black text-foreground tracking-tighter">{value}</div>
+     </div>
+  </motion.div>
+);
 
-  useEffect(() => {
-    const timer = setTimeout(() => setIsLoading(false), 1500);
-    return () => clearTimeout(timer);
-  }, []);
+const Reports = () => {
+  const [isExporting, setIsExporting] = useState(false);
 
-  if (isLoading) {
-    return (
-      <div className="space-y-4 w-full h-full animate-in fade-in duration-500">
-        <div className="flex gap-4">
-          {[1,2,3,4].map(i => <Skeleton key={i} className="h-24 w-full rounded-2xl bg-white/5 border border-white/5" />)}
-        </div>
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          <Skeleton className="lg:col-span-2 h-[300px] rounded-2xl bg-white/5 border border-white/5" />
-          <Skeleton className="h-[300px] rounded-2xl bg-white/5 border border-white/5" />
-        </div>
-        <Skeleton className="h-[400px] w-full rounded-2xl bg-white/5 border border-white/5" />
-      </div>
-    );
-  }
+  const handleExport = (format: string) => {
+    setIsExporting(true);
+    setTimeout(() => {
+        setIsExporting(false);
+        toast.success(`Dossier Synced: .${format} Ready.`);
+    }, 1500);
+  };
 
   return (
-    <div className="space-y-4 w-full h-full pb-10 xl:overflow-hidden animate-in fade-in zoom-in-95 duration-300">
-      
-      {/* KPI STRIP */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 lg:gap-4 shrink-0">
-        <div className="glass-panel-subtle p-4 border border-success/20">
-          <div className="flex justify-between items-center mb-2">
-            <span className="text-[10px] uppercase text-muted-foreground font-bold tracking-widest">Global Uptime</span>
-            <Activity className="w-4 h-4 text-success animate-pulse" />
-          </div>
-          <p className="text-2xl font-bold">99.98%</p>
-          <p className="text-[10px] text-success mt-1">All core nodes operational</p>
-        </div>
+    <div className="space-y-6 w-full h-full pb-20 no-scrollbar animate-fade-in overflow-y-auto pr-1">
+       
+       {/* 🏙️ TOP HUD SUMMARY */}
+       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+          <ReportCard title="Intel Queries" value="48.2k" change="+12%" icon={Search} color="text-primary" delay={0} />
+          <ReportCard title="Active Nodes" value="124" change="+5%" icon={Activity} color="text-indigo-400" delay={0.05} />
+          <ReportCard title="Security Flags" value="09" change="-22%" icon={ShieldAlert} color="text-success" delay={0.1} />
+          <ReportCard title="Credits Used" value="642k" change="+8%" icon={Database} color="text-amber-400" delay={0.15} />
+       </div>
 
-        <div className="glass-panel-subtle p-4 border border-primary/20">
-          <div className="flex justify-between items-center mb-2">
-            <span className="text-[10px] uppercase text-muted-foreground font-bold tracking-widest">Queries (24H)</span>
-            <Network className="w-4 h-4 text-primary" />
-          </div>
-          <p className="text-2xl font-bold">14,289</p>
-          <p className="text-[10px] text-primary mt-1">+12% from previous day</p>
-        </div>
-
-        <div className="glass-panel-subtle p-4 border border-destructive/20">
-          <div className="flex justify-between items-center mb-2">
-            <span className="text-[10px] uppercase text-muted-foreground font-bold tracking-widest">Security Blocks</span>
-            <ShieldAlert className="w-4 h-4 text-destructive" />
-          </div>
-          <p className="text-2xl font-bold">42</p>
-          <p className="text-[10px] text-destructive mt-1">Failed MAC / PW Attempts</p>
-        </div>
-
-        <div className="glass-panel-subtle p-4 border border-orange-500/20">
-          <div className="flex justify-between items-center mb-2">
-            <span className="text-[10px] uppercase text-muted-foreground font-bold tracking-widest">Credits Burned</span>
-            <CreditCard className="w-4 h-4 text-orange-400" />
-          </div>
-          <p className="text-2xl font-bold">₹8,450</p>
-          <p className="text-[10px] text-orange-400 mt-1">High consumption detected</p>
-        </div>
-      </div>
-
-      <div className="flex-1 xl:overflow-y-auto w-full no-scrollbar space-y-4 pb-20">
-        {/* ROW 2: Financials & Hit Rates */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+       {/* 📈 BAR GRAPH OVERDRIVE GRID */}
+       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 pt-2">
           
-          {/* Credit Burn Bar Chart */}
-          <div className="lg:col-span-2 glass-panel-subtle p-5 flex flex-col">
-            <h3 className="text-xs font-bold tracking-widest text-foreground uppercase mb-4 flex items-center gap-2">
-              <Zap className="w-4 h-4 text-primary" />
-              API Credit Consumption (Live Load)
-            </h3>
-            <div className="flex-1 min-h-[220px]">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={revenueData} margin={{ top: 10, right: 10, left: -25, bottom: 0 }}>
-                  <XAxis dataKey="time" axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: "#555" }} />
-                  <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: "#555" }} />
-                  <Tooltip 
-                    cursor={{ fill: 'rgba(255, 255, 255, 0.05)' }}
-                    contentStyle={{ background: "#0a0a0a", border: "1px solid #1e1e1e", borderRadius: "8px", fontSize: "11px" }} 
-                  />
-                  <Bar dataKey="cost" fill="#6c63ff" radius={[4, 4, 0, 0]} barSize={40} name="Credits (₹)" />
-                  <Bar dataKey="issues" fill="#ef4444" radius={[4, 4, 0, 0]} barSize={10} name="API Errors" />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-
-          {/* Query Hit Rate Donut */}
-          <div className="glass-panel-subtle p-5 flex flex-col">
-            <h3 className="text-xs font-bold tracking-widest text-foreground uppercase mb-4 flex items-center gap-2">
-              <Search className="w-4 h-4 text-success" />
-              Global Query Quality
-            </h3>
-            <div className="flex-1 min-h-[200px]">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie data={hitRateData} cx="50%" cy="50%" innerRadius={50} outerRadius={70} paddingAngle={4} dataKey="value">
-                    {hitRateData.map((entry, index) => <Cell key={`cell-${index}`} fill={entry.color} />)}
-                  </Pie>
-                  <Tooltip contentStyle={{ background: "#0a0a0a", border: "1px solid #1e1e1e", borderRadius: "8px", fontSize: "11px" }} />
-                </PieChart>
-              </ResponsiveContainer>
-            </div>
-            <div className="flex-shrink-0 flex justify-center gap-3">
-              {hitRateData.map(entry => (
-                 <div key={entry.name} className="flex items-center gap-1.5 text-[9px] text-muted-foreground uppercase tracking-widest">
-                    <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: entry.color }} />
-                    {entry.name}
-                 </div>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* ROW 3: Module Radar & 3rd Party APIs */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          
-          <div className="glass-panel-subtle p-5 flex flex-col">
-            <h3 className="text-xs font-bold tracking-widest text-foreground uppercase mb-4 flex items-center gap-2">
-              <Cpu className="w-4 h-4 text-primary" />
-              Module Strain Distribution
-            </h3>
-            <div className="flex-1 min-h-[220px]">
-              <ResponsiveContainer width="100%" height="100%">
-                <RadarChart cx="50%" cy="50%" outerRadius="60%" data={moduleUsageData}>
-                  <PolarGrid stroke="#222" />
-                  <PolarAngleAxis dataKey="module" tick={{ fill: "#666", fontSize: 10 }} />
-                  <Radar name="Total Queries" dataKey="usage" stroke="#6c63ff" fill="#6c63ff" fillOpacity={0.3} />
-                  <Tooltip contentStyle={{ background: "#0a0a0a", border: "1px solid #1e1e1e", borderRadius: "8px", fontSize: "11px" }} />
-                </RadarChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-
-          {/* Third Party API Health */}
-          <div className="lg:col-span-2 glass-panel-subtle p-5">
-            <h3 className="text-xs font-bold tracking-widest text-foreground uppercase mb-4 flex items-center gap-2">
-              <Server className="w-4 h-4 text-primary" />
-              External Intelligence Providers
-            </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
-              {healthData.map(api => (
-                <div key={api.name} className="p-3 bg-black/40 border border-white/5 rounded-xl flex items-center justify-between group hover:border-white/10 transition-colors">
-                  <div>
-                    <p className="text-xs font-bold text-white mb-0.5">{api.name}</p>
-                    <div className="flex items-center gap-2 text-[10px] text-muted-foreground uppercase tracking-wider">
-                       <span>Up: {api.uptime}</span>
-                       <span>•</span>
-                       <span>Lat: {api.latency}</span>
-                    </div>
-                  </div>
-                  <div className={`px-2 py-1 rounded text-[9px] font-bold uppercase tracking-widest border ${
-                    api.status === 'Operational' || api.status === 'Optimal' 
-                      ? 'bg-success/10 text-success border-success/20' 
-                      : 'bg-orange-500/10 text-orange-400 border-orange-500/20 animate-pulse'
-                  }`}>
-                    {api.status}
-                  </div>
+          {/* 1. QUERY SPECTRUM (Grouped Bar Chart) */}
+          <motion.div initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} className="lg:col-span-2 glass-panel-subtle p-7 border border-white/5 bg-black/10 rounded-[2rem] h-[340px]">
+             <div className="flex items-center justify-between mb-8">
+                <div className="flex items-center gap-3">
+                   <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center border border-primary/20"><BarChart3 className="w-4 h-4 text-primary" /></div>
+                   <h3 className="text-[10px] font-black uppercase text-foreground tracking-[0.3em]">Protocol Interaction Matrix</h3>
                 </div>
-              ))}
-            </div>
-          </div>
-        </div>
+                <div className="flex gap-4 text-[8px] font-black uppercase tracking-widest opacity-40">
+                   <span className="flex items-center gap-2"><div className="w-2 h-2 rounded-lg bg-primary" /> Active</span>
+                   <span className="flex items-center gap-2"><div className="w-2 h-2 rounded-lg bg-destructive" /> Error</span>
+                </div>
+             </div>
+             <div className="w-full h-52">
+                <ResponsiveContainer width="100%" height="100%">
+                   <BarChart data={queryData}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#ffffff03" vertical={false} />
+                      <XAxis dataKey="time" axisLine={false} tickLine={false} tick={{fill: '#ffffff20', fontSize: 8}} />
+                      <YAxis hide />
+                      <Tooltip cursor={{fill: 'rgba(255,255,255,0.02)'}} contentStyle={{backgroundColor: '#0c0c0c', border: '1px solid #ffffff10', borderRadius: '12px', fontSize: '8px'}} />
+                      <Bar dataKey="active" fill="#B0E4CC" radius={[4, 4, 0, 0]} barSize={12} />
+                      <Bar dataKey="error" fill="#ef4444" radius={[4, 4, 0, 0]} barSize={12} />
+                   </BarChart>
+                </ResponsiveContainer>
+             </div>
+          </motion.div>
 
-        {/* ROW 4: Consumer / Agent Analytics Table */}
-        <div className="glass-panel-subtle p-5">
-          <h3 className="text-xs font-bold tracking-widest text-foreground uppercase mb-4 flex items-center gap-2">
-            <Users className="w-4 h-4 text-primary" />
-            Top Consumers (Agent Metrics)
-          </h3>
+          {/* 2. LATENCY BARS (Bar Chart) */}
+          <motion.div initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} className="glass-panel-subtle p-7 border border-white/5 bg-black/10 rounded-[2rem] h-[340px]">
+             <div className="flex items-center gap-3 mb-8">
+                <div className="w-8 h-8 rounded-lg bg-indigo-500/10 flex items-center justify-center border border-indigo-500/20"><Zap className="w-4 h-4 text-indigo-400" /></div>
+                <h3 className="text-[10px] font-black uppercase text-foreground tracking-[0.3em]">Latency Handshake (ms)</h3>
+             </div>
+             <div className="w-full h-52">
+                <ResponsiveContainer width="100%" height="100%">
+                   <BarChart data={latencyData}>
+                      <XAxis dataKey="time" axisLine={false} tickLine={false} tick={{fill: '#ffffff20', fontSize: 8}} />
+                      <YAxis hide />
+                      <Tooltip cursor={{fill: 'rgba(255,255,255,0.02)'}} contentStyle={{backgroundColor: '#0c0c0c', border: '1px solid #ffffff10', borderRadius: '12px', fontSize: '8px'}} />
+                      <Bar dataKey="ms" fill="#6c63ff" radius={[4, 4, 0, 0]} barSize={20} />
+                   </BarChart>
+                </ResponsiveContainer>
+             </div>
+          </motion.div>
+
+          {/* 3. RELIABILITY MATRIX (Surgical Bar Grid) */}
+          <motion.div initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} className="glass-panel-subtle p-7 border border-white/5 bg-black/10 rounded-[2rem] h-[350px]">
+             <div className="flex items-center gap-3 mb-10">
+                <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center border border-primary/20"><ShieldCheck className="w-4 h-4 text-primary" /></div>
+                <h3 className="text-[10px] font-black uppercase text-foreground tracking-[0.3em]">Stability Benchmarks</h3>
+             </div>
+             <div className="w-full h-52">
+                <ResponsiveContainer width="100%" height="100%">
+                   <BarChart data={reliabilityData} layout="vertical">
+                      <XAxis type="number" hide domain={[0, 100]} />
+                      <YAxis dataKey="subject" type="category" axisLine={false} tickLine={false} tick={{fill: '#ffffff60', fontSize: 8}} width={70} />
+                      <Tooltip cursor={{fill: 'transparent'}} contentStyle={{backgroundColor: '#0c0c0c', border: '1px solid #ffffff10', borderRadius: '12px', fontSize: '8px'}} />
+                      <Bar dataKey="value" radius={[0, 4, 4, 0]} barSize={10}>
+                         {reliabilityData.map((entry, index) => (<Cell key={`cell-${index}`} fill={entry.color} />))}
+                      </Bar>
+                   </BarChart>
+                </ResponsiveContainer>
+             </div>
+          </motion.div>
+
+          {/* 4. CREDIT ALLOCATION (Tactic Bars) */}
+          <motion.div initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} className="glass-panel-subtle p-7 border border-white/5 bg-black/10 rounded-[2rem] h-[350px]">
+             <div className="flex items-center gap-3 mb-10">
+                <div className="w-8 h-8 rounded-lg bg-indigo-500/10 flex items-center justify-center border border-indigo-500/20"><Database className="w-4 h-4 text-indigo-400" /></div>
+                <h3 className="text-[10px] font-black uppercase text-foreground tracking-[0.3em]">Credit Vectors</h3>
+             </div>
+             <div className="w-full h-52">
+                <ResponsiveContainer width="100%" height="100%">
+                   <BarChart data={allocationData} layout="vertical">
+                      <YAxis dataKey="module" type="category" axisLine={false} tickLine={false} tick={{fill: '#ffffff60', fontSize: 8}} width={60} />
+                      <Bar dataKey="credits" radius={[0, 4, 4, 0]} barSize={10}>
+                         {allocationData.map((entry, index) => (<Cell key={`cell-${index}`} fill={entry.color} />))}
+                      </Bar>
+                   </BarChart>
+                </ResponsiveContainer>
+             </div>
+          </motion.div>
           
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-white/5 text-[10px] uppercase tracking-widest text-muted-foreground">
-                  <th className="font-medium p-3">Agent ID / Name</th>
-                  <th className="font-medium p-3">Clearance Level</th>
-                  <th className="font-medium p-3">Queries (24H)</th>
-                  <th className="font-medium p-3">Most Used Module</th>
-                  <th className="font-medium p-3 text-right">Status</th>
-                </tr>
-              </thead>
-              <tbody className="text-sm">
-                {topUsers.map((user, idx) => (
-                  <tr key={idx} className="border-b border-white/5 hover:bg-white/5 transition-colors group">
-                    <td className="p-3">
-                      <div className="flex flex-col">
-                        <span className="font-bold text-white">{user.name}</span>
-                        <span className="text-[10px] text-muted-foreground font-mono">{user.id}</span>
-                      </div>
-                    </td>
-                    <td className="p-3">
-                      <span className="bg-primary/10 text-primary border border-primary/20 px-2 py-0.5 rounded text-[10px] font-bold tracking-widest uppercase">
-                        {user.level}
-                      </span>
-                    </td>
-                    <td className="p-3 font-mono font-bold text-white group-hover:text-primary transition-colors">
-                      {user.queries.toLocaleString()}
-                    </td>
-                    <td className="p-3 text-muted-foreground font-medium text-xs">
-                      {user.favorite}
-                    </td>
-                    <td className="p-3 text-right">
-                      {user.status === 'Active' ? (
-                        <span className="text-success text-[10px] tracking-widest uppercase font-bold flex items-center justify-end gap-1.5">
-                          <span className="w-1.5 h-1.5 rounded-full bg-success animate-pulse"/> Online
-                        </span>
-                      ) : (
-                        <span className="text-muted-foreground text-[10px] tracking-widest uppercase font-bold flex items-center justify-end gap-1.5">
-                          <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground"/> Offline
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+          {/* 5. AGENT BAR MATRIX (Vertical Bars) */}
+          <motion.div initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} className="glass-panel-subtle p-7 border border-white/5 bg-black/10 rounded-[2rem] h-[350px]">
+             <div className="flex items-center gap-3 mb-10">
+                <div className="w-8 h-8 rounded-lg bg-white/5 flex items-center justify-center border border-white/10"><Users className="w-4 h-4 text-muted-foreground" /></div>
+                <h3 className="text-[10px] font-black uppercase text-foreground tracking-[0.3em]">Agent Clearance Profile</h3>
+             </div>
+             <div className="w-full h-52">
+                <ResponsiveContainer width="100%" height="100%">
+                   <BarChart data={agentData}>
+                      <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fill: '#ffffff30', fontSize: 8}} />
+                      <Bar dataKey="value" radius={[4, 4, 0, 0]} barSize={25}>
+                         {agentData.map((entry, index) => (<Cell key={`cell-${index}`} fill={entry.color} />))}
+                      </Bar>
+                   </BarChart>
+                </ResponsiveContainer>
+             </div>
+          </motion.div>
+       </div>
 
-      </div>
+       {/* 📉 EXPORT HUD */}
+       <div className="glass-panel-subtle p-8 border border-white/10 bg-black/30 backdrop-blur-3xl rounded-[2rem] flex flex-col md:flex-row items-center justify-between gap-10">
+           <div className="flex items-center gap-6">
+              <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center border border-primary/20"><FileText className="w-6 h-6 text-primary" /></div>
+              <div>
+                 <h3 className="text-[13px] font-black uppercase text-foreground tracking-[0.2em]">Generate Global Dossier</h3>
+                 <p className="text-[9px] text-muted-foreground uppercase font-bold tracking-widest mt-1 opacity-50">Full node utilization and credit flow matrix sync.</p>
+              </div>
+           </div>
+           <div className="flex gap-4 w-full md:w-auto">
+              <button onClick={() => handleExport('CSV')} disabled={isExporting} className="flex-1 md:flex-none px-10 py-5 bg-white text-black rounded-2xl text-[10px] font-black uppercase tracking-[0.4em] flex items-center justify-center gap-3 hover:bg-primary transition-all active:scale-95 shadow-xl shadow-white/5">
+                 {isExporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />} Master Sync
+              </button>
+           </div>
+       </div>
     </div>
   );
-}
+};
+
+export default Reports;

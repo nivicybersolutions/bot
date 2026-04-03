@@ -1,5 +1,6 @@
 import { useNavigate } from "react-router-dom";
 import { Phone, ChevronRight } from "lucide-react";
+import { motion } from "framer-motion";
 
 const subModules = [
   { id: "director-phone", name: "Director Phone Number", cost: 3, avgTime: "1.2s" },
@@ -16,9 +17,12 @@ const PhoneIntel = () => {
   const navigate = useNavigate();
   return (
     <div className="space-y-4 w-full h-full">
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 animate-slide-in">
-        {subModules.map((mod) => (
-          <button
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {subModules.map((mod, index) => (
+          <motion.button
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: index * 0.05 }}
             key={mod.id}
             onClick={() => navigate(`/phone-intel/${mod.id}`)}
             className="bg-card rounded-xl p-5 border border-border text-left card-hover group"
@@ -38,7 +42,7 @@ const PhoneIntel = () => {
               </div>
               <ChevronRight className="w-4 h-4 text-muted-foreground group-hover:text-primary transition-colors" />
             </div>
-          </button>
+          </motion.button>
         ))}
       </div>
     </div>

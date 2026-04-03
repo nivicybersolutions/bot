@@ -1,5 +1,6 @@
 import { useNavigate } from "react-router-dom";
 import { Mail, ChevronRight } from "lucide-react";
+import { motion } from "framer-motion";
 
 const subModules = [
   { id: "social-profiles", name: "Email to Social Profiles", cost: 3, avgTime: "1.5s" },
@@ -11,9 +12,16 @@ const EmailIntel = () => {
   const navigate = useNavigate();
   return (
     <div className="space-y-4 w-full h-full">
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 animate-slide-in">
-        {subModules.map((mod) => (
-          <button key={mod.id} onClick={() => navigate(`/email-intel/${mod.id}`)} className="bg-card rounded-xl p-5 border border-border text-left card-hover group">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {subModules.map((mod, index) => (
+          <motion.button 
+            key={mod.id} 
+            initial={{ opacity: 0, y: 15 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: index * 0.05 }}
+            onClick={() => navigate(`/email-intel/${mod.id}`)} 
+            className="bg-card rounded-xl p-5 border border-border text-left card-hover group"
+          >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center"><Mail className="w-4 h-4 text-primary" /></div>
@@ -27,7 +35,7 @@ const EmailIntel = () => {
               </div>
               <ChevronRight className="w-4 h-4 text-muted-foreground group-hover:text-primary transition-colors" />
             </div>
-          </button>
+          </motion.button>
         ))}
       </div>
     </div>

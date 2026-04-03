@@ -1,5 +1,6 @@
 import { useNavigate } from "react-router-dom";
 import { Building2, ChevronRight } from "lucide-react";
+import { motion } from "framer-motion";
 
 const subModules = [
   { id: "gst-advanced", name: "GST Details Advanced", cost: 8, avgTime: "2.5s" },
@@ -11,10 +12,17 @@ const CorporateIntel = () => {
   const navigate = useNavigate();
   return (
     <div className="space-y-4 w-full h-full">
-      <p className="text-xs text-muted-foreground mb-4">Level 3 access required</p>
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 animate-slide-in">
-        {subModules.map((mod) => (
-          <button key={mod.id} onClick={() => navigate(`/corporate-intel/${mod.id}`)} className="bg-card rounded-xl p-5 border border-border text-left card-hover group">
+      <p className="text-[10px] uppercase font-bold tracking-widest text-warning/60 mb-2 drop-shadow-[0_0_8px_rgba(251,191,36,0.2)] ml-1">Level 3 Clearance Required</p>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {subModules.map((mod, index) => (
+          <motion.button 
+            key={mod.id} 
+            initial={{ opacity: 0, x: -15 }}
+            animate={{ opacity: 1, x: 0 }}
+            transition={{ delay: index * 0.05 }}
+            onClick={() => navigate(`/corporate-intel/${mod.id}`)} 
+            className="bg-card rounded-xl p-5 border border-border text-left card-hover group"
+          >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-lg bg-warning/10 flex items-center justify-center"><Building2 className="w-4 h-4 text-warning" /></div>
@@ -28,7 +36,7 @@ const CorporateIntel = () => {
               </div>
               <ChevronRight className="w-4 h-4 text-muted-foreground group-hover:text-primary transition-colors" />
             </div>
-          </button>
+          </motion.button>
         ))}
       </div>
     </div>

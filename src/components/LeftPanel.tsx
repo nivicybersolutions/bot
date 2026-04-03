@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
+import { motion } from "framer-motion";
 import {
   LayoutDashboard, Phone, Mail, Car, Building2, Cpu, Wrench,
   History, User, Wallet, LogOut, Shield, Users, Key, FileText,
@@ -37,10 +38,10 @@ const adminNav = [
 export function LeftPanel() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { user, logout } = useAuth();
+  const { user, profile, logout, isLoading: authLoading } = useAuth();
   const isAdminRoute = location.pathname.startsWith("/admin");
   const navItems = isAdminRoute ? adminNav : userNav;
-  const level = user?.level ?? 1;
+  const level = profile?.level ?? 1;
 
   const [isLoading, setIsLoading] = useState(true);
 
@@ -57,7 +58,7 @@ export function LeftPanel() {
     navigate("/login");
   };
 
-  if (isLoading) {
+  if (isLoading || authLoading) {
     return (
       <div className="w-[200px] flex-shrink-0 flex flex-col gap-3 h-full">
         {/* Logo Skeleton */}
@@ -102,25 +103,31 @@ export function LeftPanel() {
           )}
           {navItems
             .filter((item) => !("minLevel" in item) || level >= (item as any).minLevel)
-            .map((item) => {
+            .map((item, index) => {
               const isActive = location.pathname === item.path || (item.path !== "/dashboard" && item.path !== "/admin" && location.pathname.startsWith(item.path));
               return (
-                <Link
+                <motion.div
                   key={item.path}
-                  to={item.path}
-                  className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] font-medium transition-all ${
-                    isActive
-                      ? "bg-foreground text-background"
-                      : "text-secondary-foreground hover:bg-secondary hover:text-foreground"
-                  }`}
+                  initial={{ opacity: 0, x: -15 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ delay: index * 0.04 + 0.3 }}
                 >
-                  <item.icon className={`w-3.5 h-3.5 flex-shrink-0 ${isActive ? "text-background" : ""}`} />
-                  <span>{item.label}</span>
-                </Link>
+                  <Link
+                    to={item.path}
+                    className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] font-medium transition-all ${
+                      isActive
+                        ? "bg-foreground text-background shadow-[0_0_15px_rgba(255,255,255,0.1)]"
+                        : "text-secondary-foreground hover:bg-secondary hover:text-foreground"
+                    }`}
+                  >
+                    <item.icon className={`w-3.5 h-3.5 flex-shrink-0 ${isActive ? "text-background" : ""}`} />
+                    <span>{item.label}</span>
+                  </Link>
+                </motion.div>
               );
             })}
 
-          {!isAdminRoute && (
+          {!isAdminRoute && profile?.is_admin && (
             <>
               <div className="border-t border-border my-1.5 mx-2" />
               <Link
@@ -158,9 +165,9 @@ export function LeftPanel() {
           <Link to="/wallet" className="text-[9px] font-bold text-primary hover:underline uppercase tracking-tighter">Top Up</Link>
         </div>
         <div className="space-y-1">
-          <p className="text-xl font-mono font-bold text-foreground">₹ {user?.credits?.toLocaleString() ?? "4,230"}</p>
+          <p className="text-xl font-mono font-bold text-foreground">₹ {profile?.credits?.toLocaleString() ?? "0"}</p>
           <div className="flex items-center gap-1.5">
-            <div className="w-1.5 h-1.5 rounded-full bg-success animate-pulse" />
+            <div className="w-1.5 h-1.5 rounded-full bg-success animate-pulse shadow-[0_0_8px_#10b981]" />
             <p className="text-[9px] text-muted-foreground font-medium uppercase tracking-tight">System Operational</p>
           </div>
         </div>

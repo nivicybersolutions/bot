@@ -1,189 +1,246 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { LeftPanel } from "./LeftPanel";
 import { RightPanel } from "./RightPanel";
-import { Search, Menu, Bell } from "lucide-react";
-import { useLocation, Outlet } from "react-router-dom";
+import { Search, Menu, Bell, User, Shield, Wallet, FileText, Zap, ChevronRight, Loader2, Phone, Mail, Hash } from "lucide-react";
+import { useLocation, Outlet, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
+import { supabase } from "@/lib/supabase";
+
+const NAV_ITEMS = [
+  { name: "Phone Intelligence", path: "/phone-intel", category: "Engine", icon: Phone },
+  { name: "Email Intelligence", path: "/email-intel", category: "Engine", icon: Mail },
+  { name: "Vehicle Intelligence", path: "/vehicle-intel", category: "Engine", icon: Hash },
+  { name: "Corporate Intelligence", path: "/corporate-intel", category: "Engine", icon: Zap },
+  { name: "Admin Dashboard", path: "/admin", category: "Admin", icon: Shield },
+  { name: "User Management", path: "/admin/users", category: "Admin", icon: Shield },
+  { name: "Audit Logs", path: "/admin/audit", category: "Admin", icon: FileText },
+  { name: "Reports", path: "/admin/reports", category: "Admin", icon: FileText },
+  { name: "Wallet/Credits", path: "/wallet", category: "System", icon: Wallet },
+  { name: "Profile Settings", path: "/profile", category: "System", icon: User },
+];
 
 export function DashboardLayout() {
   const location = useLocation();
-  const isAdminRoute = location.pathname.startsWith("/admin");
+  const navigate = useNavigate();
   const [isLeftOpen, setIsLeftOpen] = useState(false);
   const [isRightOpen, setIsRightOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const [currentTime, setCurrentTime] = useState(new Date());
 
-  // Close panels on route change (mobile)
+  // Search State
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<{ type: string; name: string; path?: string; id?: string; icon?: any }[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
+  const searchRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const clockTimer = setInterval(() => setCurrentTime(new Date()), 1000);
+    return () => clearInterval(clockTimer);
+  }, []);
+
   useEffect(() => {
     setIsLeftOpen(false);
     setIsRightOpen(false);
   }, [location.pathname]);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setIsLoading(false);
-    }, 1800);
+    const timer = setTimeout(() => setIsLoading(false), 1800);
     return () => clearTimeout(timer);
   }, []);
 
+  // Omni-Search Logic
+  useEffect(() => {
+    const performSearch = async () => {
+      if (!searchQuery.trim()) {
+        setSearchResults([]);
+        return;
+      }
 
-  const getPageTitle = () => {
-    if (location.pathname === "/dashboard") return "Dashboard";
-    if (location.pathname.startsWith("/phone-intel")) return "Phone Intelligence";
-    if (location.pathname.startsWith("/email-intel")) return "Email Intelligence";
-    if (location.pathname.startsWith("/vehicle-intel")) return "Vehicle Intelligence";
-    if (location.pathname.startsWith("/corporate-intel")) return "Corporate Intelligence";
-    if (location.pathname.startsWith("/intel-modules")) return "Intelligence Modules";
-    if (location.pathname.startsWith("/standalone")) return "Standalone Tools";
-    if (location.pathname.startsWith("/search-history")) return "Search History";
-    if (location.pathname.startsWith("/profile")) return "Profile Settings";
-    if (location.pathname.startsWith("/wallet")) return "Wallet & Credits";
-    
-    if (location.pathname === "/admin") return "Admin Dashboard";
-    if (location.pathname.startsWith("/admin/users")) return "User Management";
-    if (location.pathname.startsWith("/admin/mac-binding")) return "MAC Binding Config";
-    if (location.pathname.startsWith("/admin/access-control")) return "Access Roles";
-    if (location.pathname.startsWith("/admin/credits")) return "Credit Distribution";
-    if (location.pathname.startsWith("/admin/api")) return "API Gateway Mgmt";
-    if (location.pathname.startsWith("/admin/audit")) return "System Audit Logs";
-    if (location.pathname.startsWith("/admin/reports")) return "Intelligence Reports";
-    
-    return "Cyber OSINT Platform";
-  };
+      setIsSearching(true);
+      const query = searchQuery.toLowerCase();
+      const results: any[] = [];
 
-  const currentTitle = getPageTitle();
+      // A. Intelligent Routing Detection
+      const isPhone = /^\d+$/.test(query) && query.length > 5;
+      const isEmail = query.includes('@');
+
+      if (isPhone) {
+        results.push({ type: "Directive", name: `Analyze Phone: ${query}`, path: "/phone-intel", icon: Phone });
+      }
+      if (isEmail) {
+        results.push({ type: "Directive", name: `Trace Email: ${query}`, path: "/email-intel", icon: Mail });
+      }
+
+      // B. Static Nav Search
+      const navMatches = NAV_ITEMS.filter(item => 
+        item.name.toLowerCase().includes(query) || 
+        item.category.toLowerCase().includes(query)
+      ).map(item => ({ type: "Engine", name: item.name, path: item.path, icon: item.icon }));
+
+      // C. Database Subject Query
+      try {
+        const { data: userMatches } = await supabase
+          .from('profiles')
+          .select('id, full_name')
+          .or(`full_name.ilike.%${query}%,id.ilike.%${query}%`)
+          .limit(3);
+
+        const profiles = (userMatches || []).map(u => ({
+          type: "Subject",
+          name: u.full_name,
+          id: u.id,
+          path: `/admin/users`,
+          icon: User
+        }));
+
+        setSearchResults([...results, ...navMatches, ...profiles]);
+      } catch (err) {
+        setSearchResults([...results, ...navMatches]);
+      } finally {
+        setIsSearching(false);
+      }
+    };
+
+    const delayDebounceFn = setTimeout(() => {
+      performSearch();
+    }, 200);
+
+    return () => clearTimeout(delayDebounceFn);
+  }, [searchQuery]);
+
+  // Click outside listener for search dropdown
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (searchRef.current && !searchRef.current.contains(event.target as Node)) {
+        setSearchQuery("");
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
 
   return (
     <div className="flex min-h-screen w-full relative overflow-hidden items-center justify-center p-2 md:p-4 lg:p-6">
-      {/* Main App Container (The DOMIO Glass Window) */}
       <motion.div 
         initial={{ opacity: 0, scale: 0.95, y: 30 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ 
-          duration: 1.2, 
-          ease: [0.22, 1, 0.36, 1], // Custom cubic-bezier for a more premium entrance
-          delay: 0.3
-        }}
-        className="max-w-[1600px] w-full h-[94vh] glass-panel-subtle rounded-[2rem] md:rounded-[2.5rem] flex p-3 md:p-5 gap-3 md:gap-5 relative z-10 overflow-hidden highlight-dashboard"
+        transition={{ duration: 1.2, ease: [0.22, 1, 0.36, 1], delay: 0.3 }}
+        className="max-w-[1600px] w-full h-[94vh] glass-panel-subtle rounded-[2rem] md:rounded-[2.5rem] flex p-3 md:p-5 gap-3 md:gap-5 relative z-10 highlight-dashboard"
       >
-        
-        {/* Mobile Overlay - Left */}
         <AnimatePresence>
           {isLeftOpen && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setIsLeftOpen(false)}
-              className="absolute inset-0 bg-black/50 z-40 md:hidden rounded-[2rem]"
-            />
+            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setIsLeftOpen(false)} className="absolute inset-0 bg-black/50 z-40 md:hidden rounded-[2rem]" />
           )}
         </AnimatePresence>
 
-        {/* Left Column (Pillar) */}
-        <div className={`
-          absolute inset-y-0 left-0 z-50 p-3 md:p-0 transform transition-transform duration-300 ease-in-out bg-background/90 backdrop-blur-xl md:bg-transparent md:backdrop-blur-none
-          md:relative md:transform-none md:flex h-full
-          ${isLeftOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}
-        `}>
+        <div className={`absolute inset-y-0 left-0 z-50 p-3 md:p-0 transform transition-transform duration-300 ease-in-out bg-background/90 backdrop-blur-xl md:bg-transparent md:backdrop-blur-none md:relative md:transform-none md:flex h-full ${isLeftOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}`}>
           <LeftPanel />
         </div>
 
-        {/* Center Column */}
-        <div className="flex-1 flex flex-col min-w-0 h-full gap-3 md:gap-5">
-          
-          {/* Top Nav Pill Bar */}
-          <header className={`glass-panel rounded-full flex items-center justify-between px-2 md:px-3 py-2 flex-shrink-0 border border-white/5 ${isLoading ? 'opacity-90' : ''}`}>
+        <div className="flex-1 flex flex-col min-w-0 h-full gap-3 md:gap-5 relative">
+          <header className={`glass-panel rounded-full flex items-center justify-between px-2 md:px-3 py-2 flex-shrink-0 border border-white/5 relative z-[100] ${isLoading ? 'opacity-90' : ''}`}>
             {isLoading ? (
                <div className="flex items-center gap-2 w-full px-2">
-                 <div className="flex gap-2">
-                    <div className="animate-pulse h-8 w-48 rounded-full bg-white/10" />
-                 </div>
+                 <div className="flex gap-2"><div className="animate-pulse h-8 w-48 rounded-full bg-white/10" /></div>
                  <div className="ml-auto w-32 md:w-64 h-8 rounded-full bg-white/10 animate-pulse" />
                </div>
             ) : (
               <>
                 <div className="flex items-center gap-2 pl-2 overflow-x-auto no-scrollbar">
-                  <button 
-                    onClick={() => setIsLeftOpen(true)}
-                    className="md:hidden p-2 rounded-full hover:bg-white/10 text-foreground flex-shrink-0 mr-1"
-                  >
-                    <Menu className="w-5 h-5" />
-                  </button>
-                  
-                  {/* Cyber Chitragupta Logo/Title */}
+                  <button onClick={() => setIsLeftOpen(true)} className="md:hidden p-2 rounded-full hover:bg-white/10 text-foreground flex-shrink-0 mr-1"><Menu className="w-5 h-5" /></button>
                   <div className="flex items-center gap-3 font-bold tracking-widest uppercase">
                      <span className="shadow-[0_0_15px_currentColor] w-2 h-2 rounded-full inline-block bg-success animate-pulse" />
-                     <span className="text-[15px] sm:text-[16px] text-generic-gradient drop-shadow-[0_0_15px_rgba(182,230,206,0.5)] tracking-[0.2em] font-mono">CYBER CHITRAGUPTA</span>
+                     <span className="text-[15px] sm:text-[16px] text-generic-gradient drop-shadow-[0_0_15px_rgba(182,230,206,0.5)] tracking-[0.2em] font-mono whitespace-nowrap">CYBER CHITRAGUPTA</span>
                   </div>
                 </div>
                 
-                {/* Search and Notif */}
-                <div className="flex items-center gap-2 pr-1 ml-auto flex-1 max-w-md xl:max-w-xl justify-end">
-                  <div className="hidden sm:flex flex-1 items-center gap-3 bg-black/60 rounded-full px-4 py-2 border border-white/10 focus-within:border-primary/50 transition-colors shadow-inner w-full max-w-sm xl:max-w-md">
-                    <label htmlFor="global-search" className="sr-only">Global Omni-Search</label>
-                    <Search className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
+                <div className="flex items-center gap-2 pr-1 ml-auto flex-1 max-w-md xl:max-w-xl justify-end relative" ref={searchRef}>
+                  <div className="hidden sm:flex flex-1 items-center gap-3 bg-black/60 rounded-full px-4 py-2 border border-white/10 focus-within:border-primary/50 transition-colors shadow-inner w-full">
+                    <Search className="w-3.5 h-3.5 text-primary" />
                     <input
-                      id="global-search"
-                      name="global-search"
-                      placeholder="Global Omni-Search: Enter any target..."
-                      className="bg-transparent text-xs font-mono w-full text-foreground placeholder:text-muted-foreground outline-none tracking-widest line-clamp-1 truncate"
+                      placeholder="Omni-Search Targets, Engines, Admins..."
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      className="bg-transparent text-xs font-mono w-full text-foreground placeholder:text-muted-foreground outline-none tracking-widest"
                     />
-                    <div className="hidden md:flex gap-1 text-[9px] font-bold text-muted-foreground flex-shrink-0" aria-hidden="true">
-                      <span className="bg-white/10 px-1.5 py-0.5 rounded border border-white/5">⌘</span>
-                      <span className="bg-white/10 px-1.5 py-0.5 rounded border border-white/5">K</span>
-                    </div>
                   </div>
-                  <button 
-                    onClick={() => setIsRightOpen(true)}
-                    className="lg:hidden p-2 rounded-full hover:bg-white/10 text-foreground relative flex-shrink-0 ml-1"
-                  >
-                    <div className="absolute top-2 right-2 w-1.5 h-1.5 bg-destructive rounded-full" />
+
+                  {/* HIGH-Z SEARCH DROPWDOWN */}
+                  <AnimatePresence>
+                    {searchQuery && (
+                      <motion.div 
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: 10 }}
+                        className="absolute top-[120%] left-0 right-0 bg-[#0a0a0a] border border-white/10 rounded-[1.5rem] shadow-[0_20px_50px_rgba(0,0,0,0.5)] overflow-hidden z-[999] backdrop-blur-3xl min-w-[320px]"
+                      >
+                         <div className="p-2">
+                           <div className="flex items-center justify-between px-3 py-2 border-b border-white/5 mb-1">
+                              <p className="text-[9px] uppercase font-black text-primary tracking-[0.2em]">Omni-Search Hub</p>
+                              {isSearching && <Loader2 className="w-3 h-3 animate-spin text-primary" />}
+                           </div>
+                           <div className="max-h-[350px] overflow-y-auto no-scrollbar space-y-1 p-1">
+                             {searchResults.length === 0 && !isSearching ? (
+                               <div className="px-4 py-6 text-center">
+                                 <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-widest">No mainframe matches</p>
+                               </div>
+                             ) : (
+                               searchResults.map((res, i) => (
+                                 <button 
+                                  key={`${res.name}-${i}`} 
+                                  onClick={() => { navigate(res.path || "/"); setSearchQuery(""); }}
+                                  className="w-full flex items-center justify-between px-4 py-3 hover:bg-white/5 rounded-xl transition-all group border border-transparent hover:border-white/5"
+                                 >
+                                   <div className="flex items-center gap-3">
+                                     <div className={`p-2 rounded-lg ${res.type === 'Directive' ? 'bg-success/10 text-success' : res.type === 'Engine' ? 'bg-primary/10 text-primary' : 'bg-orange-500/10 text-orange-400'}`}>
+                                       {res.icon ? <res.icon className="w-3.5 h-3.5" /> : <Zap className="w-3.5 h-3.5" />}
+                                     </div>
+                                     <div className="text-left">
+                                       <p className="text-xs font-bold text-foreground group-hover:text-primary transition-colors">{res.name}</p>
+                                       <p className="text-[8px] text-muted-foreground uppercase tracking-widest font-black mt-0.5">{res.type} {res.id && `• ${res.id.slice(0,8)}`}</p>
+                                     </div>
+                                   </div>
+                                   <ChevronRight className="w-3 h-3 text-muted-foreground group-hover:translate-x-1 transition-transform" />
+                                 </button>
+                               ))
+                             )}
+                           </div>
+                         </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+
+                  <button onClick={() => setIsRightOpen(true)} className="lg:hidden p-2 rounded-full hover:bg-white/10 text-foreground relative flex-shrink-0 ml-1">
+                    <div className="absolute top-2 right-2 w-1.5 h-1.5 bg-destructive rounded-full animate-pulse shadow-[0_0_8px_#ef4444]" />
                     <Bell className="w-5 h-5" />
                   </button>
+                  <div className="hidden lg:flex flex-col items-end pr-3 border-l border-white/10 ml-2 h-8 justify-center min-w-[100px]">
+                    <span className="text-[11px] font-mono font-bold text-white tracking-widest leading-none">{currentTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })}</span>
+                    <span className="text-[8px] font-bold text-primary/60 tracking-tighter uppercase mt-0.5">NODE_STATUS: ONLINE</span>
+                  </div>
                 </div>
               </>
             )}
           </header>
 
-          {/* Main Content Card (The massive inner box) */}
-          <div className="glass-panel rounded-[2rem] flex-1 overflow-hidden flex flex-col relative w-full shadow-inner border border-white/5">
+          <div className="glass-panel rounded-[2rem] flex-1 overflow-hidden flex flex-col relative w-full shadow-inner border border-white/5 no-scrollbar">
             <div className="flex-1 px-4 md:px-6 pb-6 pt-4 overflow-y-auto no-scrollbar relative z-10 w-full h-full">
-              <motion.div
-                key={location.pathname}
-                initial={{ opacity: 0, scale: 0.98 }}
-                animate={{ opacity: 1, scale: 1 }}
-                transition={{ duration: 0.25, ease: "easeOut" }}
-                className="h-full w-full"
-              >
+              <motion.div key={location.pathname} initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.25, ease: "easeOut" }} className="h-full w-full">
                 <Outlet />
               </motion.div>
             </div>
           </div>
-          
         </div>
 
-        {/* Mobile Overlay - Right */}
         <AnimatePresence>
           {isRightOpen && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setIsRightOpen(false)}
-              className="absolute inset-0 bg-black/50 z-40 lg:hidden rounded-[2rem]"
-            />
+            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setIsRightOpen(false)} className="absolute inset-0 bg-black/50 z-40 lg:hidden rounded-[2rem]" />
           )}
         </AnimatePresence>
 
-        {/* Right Column (Pillar) */}
-        <div className={`
-          absolute inset-y-0 right-0 z-50 p-3 lg:p-0 transform transition-transform duration-300 ease-in-out bg-background/90 backdrop-blur-xl lg:bg-transparent lg:backdrop-blur-none
-          lg:relative lg:transform-none lg:flex h-full
-          ${isRightOpen ? 'translate-x-0' : 'translate-x-full lg:translate-x-0'}
-        `}>
+        <div className={`absolute inset-y-0 right-0 z-50 p-3 lg:p-0 transform transition-transform duration-300 ease-in-out bg-background/90 backdrop-blur-xl lg:bg-transparent lg:backdrop-blur-none lg:relative lg:transform-none lg:flex h-full ${isRightOpen ? 'translate-x-0' : 'translate-x-full lg:translate-x-0'}`}>
           <RightPanel />
         </div>
-        
       </motion.div>
     </div>
   );

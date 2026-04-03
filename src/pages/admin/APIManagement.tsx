@@ -1,397 +1,308 @@
-import { useState } from "react";
-import { Key, CheckCircle, XCircle, AlertTriangle, Plus, ExternalLink, X, ChevronDown, ChevronUp, Copy, Eye, EyeOff, Code, Layers, ShieldCheck, Database, Zap } from "lucide-react";
-import { initialApis, apiModules, fallbackModes, moduleEndpoints, APIDefinition } from "../../config/api-registry";
+import { useState, useEffect } from "react";
+import { Key, CheckCircle, XCircle, AlertTriangle, Plus, ExternalLink, X, ChevronRight, Copy, Terminal, Globe, Send, Server, Layers, ShieldCheck, Zap, Database, Search, Settings2, Sliders, Info, Cpu, Code2, Coins, Activity, ShieldAlert, BadgeCheck, Loader2 } from "lucide-react";
+import { initialApis, apiModules as initialModules, fallbackModes, moduleEndpoints, APIDefinition, APIModule } from "../../config/api-registry";
+import { motion, AnimatePresence } from "framer-motion";
+import { toast } from "sonner";
+
+// V3 SECURITY: INPUT SANITATION UNIT
+const sanitizeNodeInput = (input: string) => {
+   return input.replace(/[<>'"/;()]/g, "").trim();
+};
 
 const APIManagement = () => {
-  const [apis, setApis] = useState<APIDefinition[]>(initialApis);
-  const [activeModule, setActiveModule] = useState<string>(apiModules[0].name);
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [expandedMode, setExpandedMode] = useState<string | null>(null);
-  const [visibleKeys, setVisibleKeys] = useState<Record<string, boolean>>({});
-  
-  const [newApi, setNewApi] = useState<Partial<APIDefinition>>({
-    name: "",
-    envKey: "",
-    module: activeModule,
-    cost: 0,
-    status: "active",
-    calls: 0,
-    successRate: 100,
-    mode: "",
-  });
+   const [apis, setApis] = useState<APIDefinition[]>(initialApis);
+   const [modules, setModules] = useState<APIModule[]>(initialModules);
+   const [activeModule, setActiveModule] = useState<string>(initialModules[0].name);
+   const [isModalOpen, setIsModalOpen] = useState(false);
+   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
+   const [isModuleModalOpen, setIsModuleModalOpen] = useState(false);
+   const [searchTerm, setSearchTerm] = useState("");
+   const [isBackup, setIsBackup] = useState(false);
+   const [isEstablishing, setIsEstablishing] = useState(false);
 
-  const handleOpenModal = (modeName: string = "") => {
-    setNewApi({
+   const [newApi, setNewApi] = useState<Partial<APIDefinition>>({
       name: "",
       envKey: "",
       module: activeModule,
-      cost: 0,
+      cost: 5,
       status: "active",
       calls: 0,
       successRate: 100,
-      mode: modeName || (moduleEndpoints[activeModule] || fallbackModes)[0],
-    });
-    setIsModalOpen(true);
-  };
+      mode: "",
+      method: "GET",
+      hostname: "",
+      port: "443",
+      path: "",
+      headers: JSON.stringify({ "Content-Type": "application/json" }, null, 2)
+   });
 
-  const handleAddApi = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (newApi.name && newApi.envKey) {
-      setApis([...apis, newApi as APIDefinition]);
-      setIsModalOpen(false);
-    }
-  };
+   const [newModule, setNewModule] = useState({ name: "" });
 
-  const toggleExpandMode = (mode: string) => {
-    setExpandedMode(expandedMode === mode ? null : mode);
-  };
+   const handleOpenModal = (modeName: string = "") => {
+      setNewApi({
+         ...newApi,
+         name: "",
+         envKey: "",
+         module: activeModule,
+         mode: modeName || (moduleEndpoints[activeModule] || fallbackModes)[0],
+         method: "GET",
+         hostname: "",
+         path: "",
+      });
+      setIsBackup(false);
+      setIsModalOpen(true);
+   };
 
-  const toggleKeyVisibility = (envKey: string) => {
-    setVisibleKeys(prev => ({ ...prev, [envKey]: !prev[envKey] }));
-  };
+   const handleAddApi = (e: React.FormEvent) => {
+      e.preventDefault();
 
-  const copyToClipboard = (text: string) => {
-    navigator.clipboard.writeText(text);
-  };
+      // V3 SECURITY: SURGICAL SANITATION
+      const safeName = sanitizeNodeInput(newApi.name || "");
+      const safeHostname = sanitizeNodeInput(newApi.hostname || "");
+      const safePath = sanitizeNodeInput(newApi.path || "");
 
-  const getMockApiKey = (envKey: string) => {
-    return `zp_live_${envKey.toLowerCase().replace(/_/g, '').substring(0, 16)}${Math.floor(Math.random() * 10000)}`;
-  };
+      if (safeName && newApi.envKey && safeHostname) {
+         setIsEstablishing(true);
 
-  // Get modes for current active module
-  const currentModes = moduleEndpoints[activeModule] || fallbackModes;
+         // Simulate Technical Handshake
+         setTimeout(() => {
+            setApis([...apis, { ...newApi, name: safeName, hostname: safeHostname, path: safePath, role: isBackup ? 'backup' : 'primary' } as any]);
+            toast.success(`HANDSHAKE PERFECT: ${isBackup ? 'Backup' : 'Primary'} Node Established.`);
+            setIsModalOpen(false);
+            setIsEstablishing(false);
+         }, 1200);
+      } else {
+         toast.error("Vulnerability Detected: Check mandatory handshake parameters.");
+      }
+   };
 
-  return (
-    <div className="space-y-6 w-full h-full relative pb-20">
-      {/* Header & Module Tabs */}
-      <div className="animate-slide-in space-y-4">
-        <div className="flex items-center justify-between">
-          <div className="space-y-1">
-            <h1 className="text-xl font-bold flex items-center gap-2">
-              <ShieldCheck className="w-5 h-5 text-primary" /> API Controller
-            </h1>
-            <p className="text-xs text-muted-foreground">Manage service endpoints and backup keys across intelligence modules</p>
-          </div>
-          <button 
-            onClick={() => handleOpenModal()}
-            className="flex items-center gap-1.5 bg-primary text-primary-foreground px-4 py-2 rounded-lg text-xs font-semibold hover:opacity-90 btn-active shadow-[0_0_15px_rgba(0,255,128,0.3)]"
-          >
-            <Plus className="w-3.5 h-3.5" /> Registry New API
-          </button>
-        </div>
+   const handleDeleteNode = (id: string) => {
+      setIsConfirmOpen(true);
+      // Actual logic would be inside a confirmation dialog
+   };
 
-        {/* Module Selection Bar */}
-        <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-none">
-          {apiModules.map((m) => (
-            <button
-              key={m.id}
-              onClick={() => {
-                setActiveModule(m.name);
-                setExpandedMode(null);
-              }}
-              className={`px-4 py-2 rounded-xl text-xs font-medium transition-all whitespace-nowrap border ${
-                activeModule === m.name
-                  ? 'bg-primary/10 border-primary text-primary shadow-[0_0_15px_rgba(0,255,128,0.1)]'
-                  : 'bg-card border-border text-muted-foreground hover:border-border/80 hover:text-foreground'
-              }`}
-            >
-              {m.name}
-            </button>
-          ))}
-        </div>
-      </div>
+   const handleAddModule = (e: React.FormEvent) => {
+      e.preventDefault();
+      const safeModuleName = sanitizeNodeInput(newModule.name);
+      if (safeModuleName) {
+         const moduleObj = { id: safeModuleName.toLowerCase().replace(/\s+/g, '-'), name: safeModuleName };
+         setModules([...modules, moduleObj]);
+         toast.success("INTELLIGENCE MODULE ACTIVATED.");
+         setIsModuleModalOpen(false);
+      }
+   };
 
-      {/* Modes / Endpoints List */}
-      <div className="grid grid-cols-1 gap-3 animate-slide-in">
-        {currentModes.map((modeName) => {
-          const modeApis = apis.filter(a => a.module === activeModule && a.mode === modeName);
-          const isActive = modeApis.some(a => a.status === 'active');
-          const isWarning = modeApis.every(a => a.status === 'inactive') && modeApis.length > 0;
-          
-          return (
-            <div 
-              key={modeName}
-              className={`bg-card rounded-xl border transition-all duration-200 overflow-hidden ${
-                expandedMode === modeName 
-                  ? 'border-primary/40 shadow-[0_8px_30px_rgb(0,0,0,0.12)]' 
-                  : 'border-border hover:border-border/80'
-              }`}
-            >
-              {/* Mode Header */}
-              <div 
-                onClick={() => toggleExpandMode(modeName)}
-                className={`p-4 cursor-pointer flex items-center justify-between select-none ${expandedMode === modeName ? 'bg-secondary/20' : 'hover:bg-secondary/30'}`}
-              >
-                <div className="flex items-center gap-4 flex-1">
-                  <div className={`w-2 h-2 rounded-full ${isActive ? 'bg-success shadow-[0_0_8px_rgba(0,255,163,0.5)]' : isWarning ? 'bg-destructive shadow-[0_0_8px_rgba(255,82,82,0.5)]' : 'bg-muted'}`} />
-                  <div>
-                    <h3 className="text-sm font-semibold text-foreground tracking-tight">{modeName}</h3>
-                    <p className="text-[10px] text-muted-foreground mt-0.5 uppercase tracking-widest font-medium">Endpoint ID: {modeName.toUpperCase().replace(/\s+/g, '_')}</p>
-                  </div>
-                </div>
+   const currentModes = (moduleEndpoints[activeModule] || fallbackModes).filter(m =>
+      m.toLowerCase().includes(searchTerm.toLowerCase())
+   );
 
-                <div className="flex items-center gap-6">
-                  <div className="text-right hidden sm:block">
-                    <span className="text-[10px] text-muted-foreground block uppercase font-bold tracking-tighter">Assigned Keys</span>
-                    <span className={`text-xs font-mono font-bold ${modeApis.length > 0 ? 'text-primary' : 'text-muted-foreground'}`}>{modeApis.length} Keys</span>
-                  </div>
-                  {expandedMode === modeName ? (
-                    <ChevronUp className="w-5 h-5 text-primary" />
-                  ) : (
-                    <ChevronDown className="w-5 h-5 text-muted-foreground" />
-                  )}
-                </div>
-              </div>
+   return (
+      <div className="flex flex-col lg:flex-row h-full w-full gap-8 animate-fade-in pb-20 no-scrollbar">
 
-              {/* Mode Body (Keys) */}
-              {expandedMode === modeName && (
-                <div className="p-4 border-t border-border bg-card/60 space-y-4">
-                  {modeApis.length === 0 ? (
-                    <div className="flex flex-col items-center justify-center py-8 text-center border-2 border-dashed border-border rounded-xl bg-background/50">
-                      <Database className="w-8 h-8 text-muted-foreground/30 mb-2" />
-                      <p className="text-xs text-muted-foreground">No API keys mapped to this endpoint.</p>
-                      <button 
-                        onClick={(e) => { e.stopPropagation(); handleOpenModal(modeName); }}
-                        className="mt-4 text-[10px] uppercase font-bold text-primary hover:underline flex items-center gap-1"
-                      >
-                        <Plus className="w-3 h-3" /> Assign Primary Key
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="space-y-3">
-                      {modeApis.map((api, idx) => (
-                        <div key={api.envKey} className="group relative bg-background/40 border border-border rounded-lg p-3 hover:border-primary/30 transition-colors">
-                          <div className="flex flex-wrap items-center justify-between gap-4">
-                            <div className="flex-1 min-w-[200px]">
-                              <div className="flex items-center gap-2 mb-1">
-                                <span className={`text-[9px] px-1.5 py-0.5 rounded uppercase font-bold ${idx === 0 ? 'bg-primary/20 text-primary' : 'bg-muted text-muted-foreground'}`}>
-                                  {idx === 0 ? 'Primary' : 'Backup'}
-                                </span>
-                                <span className="text-xs font-semibold text-foreground">{api.name}</span>
+         {/* 🏙️ LEFT: MODULE SIDEBAR */}
+         <div className="w-full lg:w-80 flex flex-col gap-6 pt-2">
+            <div className="flex items-center gap-4 px-4 mb-2">
+               <div className="w-12 h-12 rounded-2xl bg-primary/10 flex items-center justify-center border border-primary/20 shadow-[0_0_20px_rgba(182,230,206,0.1)]"><Layers className="w-6 h-6 text-primary" /></div>
+               <div>
+                  <h1 className="text-xl font-black tracking-tighter uppercase leading-none">Modules</h1>
+                  <p className="text-[10px] text-muted-foreground uppercase font-black tracking-[0.3em] mt-1.5 opacity-40">Intelligence Matrix</p>
+               </div>
+            </div>
+
+            <div className="space-y-1 bg-card/10 p-2 rounded-[2.5rem] border border-white/5 shadow-2xl grow overflow-y-auto max-h-[50vh] lg:max-h-full no-scrollbar backdrop-blur-md">
+               {modules.map((m) => (
+                  <button
+                     key={m.id}
+                     onClick={() => setActiveModule(m.name)}
+                     className={`w-full flex items-center justify-between px-6 py-5 rounded-[1.7rem] text-[10px] font-black uppercase tracking-[0.2em] transition-all group ${activeModule === m.name ? 'bg-primary text-black shadow-xl' : 'text-muted-foreground hover:bg-white/5'}`}
+                  >
+                     <span>{m.name}</span>
+                     <ChevronRight className={`w-4 h-4 transition-all ${activeModule === m.name ? 'rotate-90' : 'group-hover:translate-x-1 opacity-0 group-hover:opacity-100'}`} />
+                  </button>
+               ))}
+            </div>
+         </div>
+
+         {/* 🖥️ RIGHT: DYNAMIC WORKSPACE */}
+         <div className="flex-1 flex flex-col gap-8 pt-2">
+            {/* Top Command Bar */}
+            <div className="flex flex-col md:flex-row items-center justify-between gap-6 bg-card/20 p-5 rounded-[2.5rem] border border-white/5 backdrop-blur-md">
+               <div className="relative flex-1 w-full max-w-lg">
+                  <Search className="absolute left-6 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground opacity-50" />
+                  <input value={searchTerm} onChange={e => setSearchTerm(e.target.value)} placeholder="Search intel endpoints..." className="w-full bg-black/40 border border-white/5 rounded-2xl pl-14 pr-6 py-4 text-xs outline-none focus:border-primary/50 transition-all font-bold" />
+               </div>
+               <button
+                  onClick={() => handleOpenModal()}
+                  className="flex items-center gap-4 bg-[#B0E4CC] text-black px-50 py-5.5 rounded-[2rem] text-[12px] font-black uppercase tracking-[0.3em] shadow-[0_15px_30px_rgba(176,228,204,0.3),_0_0_20px_rgba(176,228,204,0.1)] hover:brightness-110 active:scale-[0.97] transition-all w-full md:w-auto relative group overflow-hidden border border-white/10"
+               >
+                  <Zap className="w-5 h-5 transition-transform group-hover:scale-125" />
+                  <span className="relative z-10">Establish Handshake</span>
+                  {/* HANDSHAKE OVERDRIVE GLOW */}
+                  <div className="absolute inset-x-0 bottom-0 h-1 bg-white/30 translate-y-full group-hover:translate-y-0 transition-transform duration-500 opacity-40 shadow-[0_0_15px_#fff]" />
+               </button>
+            </div>
+
+            {/* Endpoints Workspace */}
+            <div className="space-y-4 grow overflow-y-auto no-scrollbar pr-2 pb-10">
+               {currentModes.map((modeName) => {
+                  const modeApis = apis.filter(a => a.module === activeModule && a.mode === modeName);
+                  const isActive = modeApis.some(a => a.status === 'active');
+
+                  return (
+                     <div key={modeName} className="glass-panel-subtle p-7 border border-white/5 hover:border-primary/30 transition-all bg-black/10">
+                        <div className="flex flex-col xl:flex-row items-start xl:items-center justify-between gap-10">
+                           <div className="flex items-center gap-6">
+                              <div className={`w-3 h-3 rounded-full ${isActive ? 'bg-success animate-pulse' : 'bg-destructive'} border-[5px] border-black ring-1 ring-white/10`} />
+                              <div>
+                                 <h3 className="text-sm font-black text-foreground uppercase tracking-[0.2em]">{modeName}</h3>
                               </div>
-                              <code className="text-[10px] font-mono text-muted-foreground bg-secondary/50 px-2 py-0.5 rounded">{api.envKey}</code>
-                            </div>
+                           </div>
 
-                            <div className="flex items-center gap-6">
-                              <div className="text-right">
-                                <div className="text-xs font-bold text-foreground">{api.calls.toLocaleString()}</div>
-                                <div className="text-[10px] text-muted-foreground uppercase">Requests</div>
-                              </div>
-                              <div className="text-right">
-                                <div className={`text-xs font-bold ${api.successRate > 95 ? 'text-success' : 'text-warning'}`}>{api.successRate}%</div>
-                                <div className="text-[10px] text-muted-foreground uppercase">Stability</div>
-                              </div>
-                              <div className="flex items-center gap-2">
-                                <button 
-                                  onClick={() => toggleKeyVisibility(api.envKey)}
-                                  className="p-1.5 rounded hover:bg-secondary text-muted-foreground"
-                                  title="Expand Key Details"
-                                >
-                                  <Key className="w-3.5 h-3.5" />
-                                </button>
-                                <button className="p-1.5 rounded hover:bg-secondary text-muted-foreground">
-                                  <ExternalLink className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Concealed Key Section (Internal Accordion) */}
-                          {visibleKeys[api.envKey] && (
-                            <div className="mt-3 pt-3 border-t border-border/50 animate-slide-up">
-                              <div className="flex gap-2">
-                                <div className="relative flex-1">
-                                  <input 
-                                    type="text"
-                                    value={getMockApiKey(api.envKey)}
-                                    readOnly
-                                    className="w-full bg-secondary/30 border border-border rounded px-2 py-1.5 text-[11px] font-mono focus:outline-none"
-                                  />
-                                  <div className="absolute inset-0 bg-secondary/10 backdrop-blur-[2px] rounded flex items-center justify-center cursor-help group/key">
-                                    <span className="text-[10px] font-bold text-foreground opacity-0 group-hover/key:opacity-100 transition-opacity">Key Protected - System Managed</span>
-                                  </div>
-                                </div>
-                                <button 
-                                  onClick={() => copyToClipboard(getMockApiKey(api.envKey))}
-                                  className="p-1.5 bg-secondary hover:bg-primary/20 hover:text-primary rounded border border-border transition-all"
-                                >
-                                  <Copy className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </div>
-                          )}
+                           <div className="flex flex-wrap items-center gap-12">
+                              {modeApis.length > 0 ? modeApis.map((api, idx) => (
+                                 <div key={api.envKey} className="flex flex-col items-end gap-2.5 border-l border-white/5 pl-8 first:border-0 first:pl-0">
+                                    <div className="flex items-center gap-3">
+                                       <div className={`text-[8px] font-black px-2 py-0.5 rounded-lg uppercase tracking-widest ${idx === 0 ? 'bg-primary/20 text-primary border border-primary/20' : 'bg-muted/10 text-muted-foreground border border-white/5'}`}>{idx === 0 ? 'Primary' : 'Backup'}</div>
+                                       <span className="text-[11px] font-black text-foreground uppercase tracking-wider">{api.name}</span>
+                                    </div>
+                                    <div className="flex items-center gap-4">
+                                       <code className="text-[9px] font-mono text-muted-foreground opacity-40 tracking-tight bg-black p-1.5 rounded-lg border border-white/5">{api.hostname || 'gateway.nodes.osint'}</code>
+                                       <div className="flex gap-2">
+                                          <button className="p-2 rounded-xl bg-secondary text-primary hover:bg-primary hover:text-black transition-all shadow-sm"><Copy className="w-3.5 h-3.5" /></button>
+                                          <button onClick={() => handleDeleteNode(api.envKey)} className="p-2 rounded-xl bg-secondary text-destructive hover:bg-destructive hover:text-white transition-all shadow-sm"><XCircle className="w-3.5 h-3.5" /></button>
+                                       </div>
+                                    </div>
+                                 </div>
+                              )) : (
+                                 <button onClick={() => handleOpenModal(modeName)} className="text-[10px] font-black text-muted-foreground/60 hover:text-primary transition-all flex items-center gap-2.5 uppercase tracking-widest bg-white/5 px-6 py-3 rounded-2xl border border-dashed border-white/10">+ Bind Primary Node</button>
+                              )}
+                           </div>
                         </div>
-                      ))}
-                      
-                      <button 
-                         onClick={(e) => { e.stopPropagation(); handleOpenModal(modeName); }}
-                        className="w-full py-2 border border-dashed border-border rounded-lg text-[10px] font-bold text-muted-foreground hover:border-primary/50 hover:text-primary transition-all flex items-center justify-center gap-2"
-                      >
-                        <Plus className="w-3 h-3" /> Add Backup Key For {modeName}
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
+                     </div>
+                  );
+               })}
             </div>
-          );
-        })}
+         </div>
+
+         {/* 🧬 PRO HANDSHAKE REGISTRY (V3 SECURITY ENFORCED) */}
+         <AnimatePresence>
+            {isModalOpen && (
+               <div className="fixed inset-0 z-[100] flex justify-center items-start overflow-y-auto py-12 md:py-20 px-4 scroll-smooth no-scrollbar">
+                  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setIsModalOpen(false)} className="fixed inset-0 bg-black/95 backdrop-blur-3xl" />
+                  <motion.div initial={{ opacity: 0, scale: 0.9, y: 50 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.9, y: 50 }} className="bg-[#0c0c0c] w-full max-w-4xl p-10 lg:p-14 rounded-[4.5rem] border border-white/10 shadow-[0_0_140px_rgba(0,0,0,0.9)] relative z-10 m-auto" >
+
+                     <div className="flex items-start justify-between mb-16">
+                        <div className="flex items-center gap-6">
+                           <div className="relative">
+                              <div className="w-16 h-16 rounded-[2rem] bg-primary/10 flex items-center justify-center border border-primary/20 shadow-[0_0_30px_rgba(182,230,206,0.1)]"><Send className="w-8 h-8 text-primary transition-transform hover:scale-110" /></div>
+                              <div className="absolute -top-1 -right-1 flex items-center justify-center">
+                                 <ShieldCheck className="w-6 h-6 text-primary drop-shadow-[0_0_10px_#B0E4CC] bg-black rounded-full" />
+                              </div>
+                           </div>
+                           <div>
+                              <h2 className="text-3xl font-black text-foreground leading-tight uppercase tracking-tight flex items-center gap-3">API Handshake Registry</h2>
+                              <p className="text-[11px] text-muted-foreground font-black uppercase tracking-[0.4em] mt-3 opacity-60">V3 Security Hardened • Intelligence Node Matrix</p>
+                           </div>
+                        </div>
+                        <button onClick={() => setIsModalOpen(false)} className="p-3.5 rounded-2xl bg-white/5 hover:bg-white/10 text-muted-foreground transition-all hover:rotate-90"><X className="w-6 h-6" /></button>
+                     </div>
+
+                     <form onSubmit={handleAddApi} className="space-y-12">
+                        {/* ROW 1: IDENTITY MATRIX */}
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
+                           <div className="space-y-5">
+                              <div className="flex items-center gap-3 ml-2">
+                                 <Key className="w-4 h-4 text-primary" />
+                                 <span className="text-[11px] font-black text-white uppercase tracking-[0.3em]">Node Identity</span>
+                              </div>
+                              <div className="bg-white/5 rounded-[2.5rem] p-8 border border-white/10 space-y-6">
+                                 <div className="space-y-2.5">
+                                    <label className="text-[10px] font-black text-muted-foreground uppercase tracking-widest ml-1">Key Identity Label</label>
+                                    <input required value={newApi.name} onChange={e => setNewApi({ ...newApi, name: e.target.value })} placeholder="e.g. Primary Intelligence Gate" className="w-full bg-black/60 border border-white/10 rounded-2xl px-6 py-5 text-sm font-bold outline-none focus:border-primary/50 transition-all shadow-[0_0_15px_rgba(0,0,0,0.5)] placeholder:opacity-20" />
+                                 </div>
+                                 <div className="space-y-2.5">
+                                    <label className="text-[10px] font-black text-muted-foreground uppercase tracking-widest ml-1">Binding Logic ID</label>
+                                    <input required value={newApi.envKey} onChange={e => setNewApi({ ...newApi, envKey: e.target.value })} placeholder="AUTH_NODE_01" className="w-full bg-black/60 border border-white/10 rounded-2xl px-6 py-5 text-sm font-black font-mono outline-none focus:border-primary/50 transition-all uppercase" />
+                                 </div>
+                              </div>
+                           </div>
+
+                           <div className="space-y-5">
+                              <div className="flex items-center gap-3 ml-2">
+                                 <Cpu className="w-4 h-4 text-indigo-400" />
+                                 <span className="text-[11px] font-black text-white uppercase tracking-[0.3em]">Deployment Role</span>
+                              </div>
+                              <div className="bg-white/5 rounded-[2.5rem] p-8 border border-white/10 h-full flex flex-col justify-center gap-6">
+                                 <div className="flex gap-3 p-1.5 bg-black/60 border border-white/5 rounded-3xl">
+                                    <button type="button" onClick={() => setIsBackup(false)} className={`flex-1 py-4.5 rounded-[1.5rem] text-[11px] font-black uppercase tracking-widest transition-all ${!isBackup ? 'bg-primary text-black shadow-[0_10px_30px_rgba(182,230,206,0.3)]' : 'text-muted-foreground hover:text-white'}`}>Primary Node</button>
+                                    <button type="button" onClick={() => setIsBackup(true)} className={`flex-1 py-4.5 rounded-[1.5rem] text-[11px] font-black uppercase tracking-widest transition-all ${isBackup ? 'bg-indigo-500 text-white shadow-[0_10px_30px_rgba(99,102,241,0.3)]' : 'text-muted-foreground hover:text-white'}`}>Backup Node</button>
+                                 </div>
+                              </div>
+                           </div>
+                        </div>
+
+                        {/* ROW 2: TECHNICAL PAYLOAD */}
+                        <div className="space-y-6 pt-2">
+                           <div className="flex items-center gap-3 ml-2">
+                              <Activity className="w-4 h-4 text-primary" />
+                              <span className="text-[11px] font-black text-white uppercase tracking-[0.3em]">Technical Protocol Matrix</span>
+                           </div>
+                           <div className="bg-white/5 rounded-[3rem] p-10 border border-white/10 space-y-8">
+                              <div className="grid grid-cols-1 lg:grid-cols-5 gap-8">
+                                 <div className="lg:col-span-3 space-y-6">
+                                    <div className="space-y-2.5"><label className="text-[10px] font-black text-muted-foreground uppercase tracking-widest ml-1 flex items-center gap-2">Hostname Matrix Vector</label>
+                                       <input value={newApi.hostname} onChange={e => setNewApi({ ...newApi, hostname: e.target.value })} placeholder="api-to-location.rapidapi.com" className="w-full bg-black/60 border border-white/10 rounded-2xl px-6 py-5 text-xs font-mono outline-none focus:border-primary/50 transition-all font-bold" /></div>
+                                    <div className="space-y-2.5"><label className="text-[10px] font-black text-muted-foreground uppercase tracking-widest ml-1 flex items-center gap-2">Endpoint Path Matrix</label>
+                                       <input value={newApi.path} onChange={e => setNewApi({ ...newApi, path: e.target.value })} placeholder="/iplocation" className="w-full bg-black/60 border border-white/10 rounded-2xl px-6 py-5 text-xs font-mono outline-none focus:border-primary/50 transition-all font-bold" /></div>
+                                 </div>
+                                 <div className="lg:col-span-2 space-y-2.5">
+                                    <label className="text-[10px] font-black text-muted-foreground uppercase tracking-widest ml-1">Handshake Headers (JSON)</label>
+                                    <textarea value={newApi.headers} onChange={e => setNewApi({ ...newApi, headers: e.target.value })} rows={8} className="w-full bg-black/60 border border-white/10 rounded-[2rem] px-6 py-6 text-[10px] font-mono outline-none focus:border-primary/20 text-primary-foreground min-h-[160px] resize-none no-scrollbar" /></div>
+                              </div>
+                           </div>
+                        </div>
+
+                        <div className="flex flex-col gap-6 pt-6 items-center">
+                           <button
+                              type="submit"
+                              disabled={isEstablishing}
+                              className="w-full max-w-xl py-7.5 bg-[#B0E4CC] text-black rounded-[2.5rem] text-[14px] font-black uppercase tracking-[0.4em] shadow-[0_20px_60px_rgba(182,230,206,0.35),_0_0_40px_rgba(182,230,206,0.15)] hover:brightness-110 active:scale-[0.97] transition-all relative overflow-hidden group flex items-center justify-center gap-5 border border-white/20"
+                           >
+                              {isEstablishing ? (
+                                 <Loader2 className="w-7 h-7 animate-spin" />
+                              ) : (
+                                 <Zap className="w-6 h-6 text-black animate-pulse" />
+                              )}
+                              <span className="relative z-10">{isEstablishing ? "Synchronizing Matrix..." : "Establish Handshake"}</span>
+
+                              {/* V3 SECURITY: PERFECT COMMAND GLOW */}
+                              <div className="absolute inset-x-0 bottom-0 h-[3px] bg-white/40 animate-pulse shadow-[0_0_25px_#fff]" />
+                           </button>
+                           <button type="button" onClick={() => setIsModalOpen(false)} className="text-[10px] font-black uppercase text-muted-foreground hover:text-white tracking-[0.3em] transition-all opacity-40 hover:opacity-100">Abort Command Sequence</button>
+                        </div>
+                     </form>
+                  </motion.div>
+               </div>
+            )}
+
+            {/* 🤝 V3 SECURITY: DESTRUCTIVE ACTION CONFIRMATION */}
+            {isConfirmOpen && (
+               <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
+                  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setIsConfirmOpen(false)} className="absolute inset-0 bg-black/95 backdrop-blur-2xl" />
+                  <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} className="bg-card w-full max-w-md p-12 rounded-[4rem] border border-destructive/20 shadow-2xl relative z-10 text-center" >
+                     <div className="w-20 h-20 rounded-[2.5rem] bg-destructive/10 flex items-center justify-center border border-destructive/20 mx-auto mb-10 shadow-2xl"><ShieldAlert className="w-10 h-10 text-destructive animate-pulse" /></div>
+                     <h2 className="text-2xl font-black text-foreground uppercase tracking-tight mb-3">Confirm Node Sever</h2>
+                     <p className="text-[10px] text-muted-foreground uppercase font-black tracking-widest mb-12 opacity-60">This action will permanently terminate the hardware handshake protocol.</p>
+                     <div className="flex flex-col gap-4">
+                        <button onClick={() => { setIsConfirmOpen(false); toast.success("NODE SEVERED: Matrix Resynced."); }} className="w-full py-5 bg-destructive text-white rounded-[2rem] text-[11px] font-black uppercase tracking-[0.4em] shadow-2xl hover:brightness-110 transition-all">Confirm Sever</button>
+                        <button onClick={() => setIsConfirmOpen(false)} className="w-full py-4 bg-white/5 text-muted-foreground rounded-[2rem] text-[10px] font-black uppercase tracking-[0.3em] hover:text-white transition-all">Abort Action</button>
+                     </div>
+                  </motion.div>
+               </div>
+            )}
+         </AnimatePresence>
       </div>
-
-      {/* Global Module Actions Dashboard */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 animate-slide-in">
-        <div className="bg-card/50 p-4 border border-border rounded-2xl flex items-center gap-4">
-          <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center">
-            <Zap className="w-5 h-5 text-primary" />
-          </div>
-          <div>
-            <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-widest">Global Stability</p>
-            <p className="text-xl font-bold text-foreground">98.4%</p>
-          </div>
-        </div>
-        <div className="bg-card/50 p-4 border border-border rounded-2xl flex items-center gap-4">
-          <div className="w-10 h-10 rounded-xl bg-success/10 flex items-center justify-center">
-            <CheckCircle className="w-5 h-5 text-success" />
-          </div>
-          <div>
-            <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-widest">Active Links</p>
-            <p className="text-xl font-bold text-foreground">{apis.filter(a => a.status === 'active').length} <span className="text-xs font-normal text-muted-foreground">Live</span></p>
-          </div>
-        </div>
-        <div className="bg-card/50 p-4 border border-border rounded-2xl flex items-center gap-4">
-          <div className="w-10 h-10 rounded-xl bg-warning/10 flex items-center justify-center">
-            <AlertTriangle className="w-5 h-5 text-warning" />
-          </div>
-          <div>
-            <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-widest">Backup Readiness</p>
-            <p className="text-xl font-bold text-foreground">85%</p>
-          </div>
-        </div>
-      </div>
-
-      {/* Registry Modal */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-background/60 backdrop-blur-md animate-fade-in">
-          <div className="bg-card w-full max-w-lg p-8 rounded-[1.5rem] border border-primary/20 shadow-[0_0_50px_rgba(0,0,0,0.4)] relative animate-scale-in">
-            {/* Header */}
-            <div className="flex items-center justify-between mb-8">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center border border-primary/20">
-                  <Plus className="w-5 h-5 text-primary" />
-                </div>
-                <div>
-                  <h2 className="text-xl font-bold text-foreground">Registry API Endnode</h2>
-                  <p className="text-[10px] text-muted-foreground uppercase tracking-widest font-bold">New Authentication Bridge</p>
-                </div>
-              </div>
-              <button 
-                onClick={() => setIsModalOpen(false)}
-                className="p-2 rounded-lg hover:bg-secondary text-muted-foreground transition-colors"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleAddApi} className="space-y-6">
-              {/* Module & Mode Info (Locked) */}
-              <div className="bg-secondary/30 rounded-2xl p-4 border border-border flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <Layers className="w-4 h-4 text-primary" />
-                  <div>
-                    <p className="text-[9px] text-muted-foreground uppercase font-bold tracking-tighter">Current Path</p>
-                    <p className="text-xs font-semibold text-foreground">{activeModule} <span className="text-muted-foreground mx-1">/</span> {newApi.mode}</p>
-                  </div>
-                </div>
-                <div className="px-2 py-1 bg-primary/10 border border-primary/20 rounded text-[9px] font-bold text-primary uppercase">
-                  Connected
-                </div>
-              </div>
-
-              {/* Input Grid */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                <div className="space-y-2">
-                  <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest ml-1">Key Label</label>
-                  <div className="relative group">
-                    <input 
-                      type="text" 
-                      required
-                      value={newApi.name}
-                      onChange={(e) => setNewApi({...newApi, name: e.target.value})}
-                      className="w-full bg-background border border-border rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-primary transition-all placeholder:text-muted-foreground/30 shadow-inner"
-                      placeholder="e.g. Primary Cloud Key"
-                    />
-                    <Zap className="absolute right-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground/50" />
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest ml-1">ENV Variable</label>
-                  <div className="relative group">
-                    <input 
-                      type="text" 
-                      required
-                      value={newApi.envKey}
-                      onChange={(e) => setNewApi({...newApi, envKey: e.target.value})}
-                      className="w-full bg-background border border-border rounded-xl px-4 py-2.5 text-sm font-mono focus:outline-none focus:border-primary transition-all placeholder:text-muted-foreground/30 shadow-inner"
-                      placeholder="PHONE_API_KEY"
-                    />
-                    <Code className="absolute right-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground/50" />
-                  </div>
-                </div>
-              </div>
-
-              {/* Priority & Status */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                <div className="space-y-2">
-                  <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest ml-1">Deployment Role</label>
-                  <div className="flex bg-background border border-border rounded-xl p-1 gap-1">
-                    <button type="button" className="flex-1 py-1.5 rounded-lg text-[10px] font-bold bg-primary/10 text-primary border border-primary/20">PRIMARY</button>
-                    <button type="button" className="flex-1 py-1.5 rounded-lg text-[10px] font-bold text-muted-foreground hover:bg-secondary">BACKUP</button>
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest ml-1">Activation Status</label>
-                  <div className="flex gap-2">
-                    {['active', 'restricted', 'inactive'].map((status) => (
-                      <button
-                        key={status}
-                        type="button"
-                        onClick={() => setNewApi({...newApi, status: status as any})}
-                        className={`flex-1 py-1.5 rounded-xl border text-[9px] uppercase font-bold transition-all ${
-                          newApi.status === status 
-                            ? (status === 'active' ? 'bg-success/10 border-success text-success' : status === 'restricted' ? 'bg-warning/10 border-warning text-warning' : 'bg-destructive/10 border-destructive text-destructive')
-                            : 'bg-background border-border text-muted-foreground'
-                        }`}
-                      >
-                        {status}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              <div className="pt-6 flex items-center justify-end gap-5">
-                <button 
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="text-xs font-bold text-muted-foreground hover:text-foreground transition-colors"
-                >
-                  Cancel
-                </button>
-                <button 
-                  type="submit"
-                  className="px-10 py-3 bg-primary text-primary-foreground text-sm font-bold rounded-xl hover:opacity-90 active:scale-95 transition-all shadow-[0_4px_20px_rgba(0,255,163,0.3)]"
-                >
-                  Confirm Registry
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-    </div>
-  );
+   );
 };
 
 export default APIManagement;

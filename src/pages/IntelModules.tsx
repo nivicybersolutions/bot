@@ -1,5 +1,6 @@
 import { useNavigate } from "react-router-dom";
 import { Cpu, ChevronRight } from "lucide-react";
+import { motion } from "framer-motion";
 
 const subModules = [
   { id: "pan-lookup", name: "PAN Lookup", cost: 5, avgTime: "1.5s" },
@@ -12,9 +13,16 @@ const IntelModules = () => {
   const navigate = useNavigate();
   return (
     <div className="space-y-4 w-full h-full">
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 animate-slide-in">
-        {subModules.map((mod) => (
-          <button key={mod.id} onClick={() => navigate(`/intel-modules/${mod.id}`)} className="bg-card rounded-xl p-5 border border-border text-left card-hover group">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {subModules.map((mod, index) => (
+          <motion.button 
+            key={mod.id} 
+            initial={{ opacity: 0, scale: 0.95 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ delay: index * 0.05 }}
+            onClick={() => navigate(`/intel-modules/${mod.id}`)} 
+            className="bg-card rounded-xl p-5 border border-border text-left card-hover group"
+          >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-lg bg-info/10 flex items-center justify-center"><Cpu className="w-4 h-4 text-info" /></div>
@@ -28,7 +36,7 @@ const IntelModules = () => {
               </div>
               <ChevronRight className="w-4 h-4 text-muted-foreground group-hover:text-primary transition-colors" />
             </div>
-          </button>
+          </motion.button>
         ))}
       </div>
     </div>

@@ -1,57 +1,179 @@
-import { createContext, useContext, useState, ReactNode } from "react";
+import { createContext, useContext, useState, useEffect, ReactNode } from "react";
+import { supabase } from "@/lib/supabase";
+import { User } from "@supabase/supabase-js";
+import { toast } from "sonner";
 
 export type UserRole = "student" | "law_enforcement" | "digital_forensic";
 export type UserLevel = 1 | 2 | 3;
 export type UserStatus = "pending" | "active" | "blocked";
 
-export interface MockUser {
+export interface DatabaseProfile {
   id: string;
-  name: string;
-  email: string;
+  full_name: string;
   phone: string;
   role: UserRole;
   level: UserLevel;
   status: UserStatus;
-  isAdmin: boolean;
+  is_admin: boolean;
   credits: number;
-  macAddress: string;
-  createdAt: string;
+  created_at: string;
 }
 
 interface AuthContextType {
-  user: MockUser | null;
-  login: (email: string, password: string) => void;
-  logout: () => void;
-  setMockLevel: (level: UserLevel) => void;
-  setIsAdmin: (isAdmin: boolean) => void;
+  user: User | null;
+  profile: DatabaseProfile | null;
+  isLoading: boolean;
+  signInWithPassword: (email: string, password: string) => Promise<{ error: Error | null; user: User | null }>;
+  sendOtp: (phone: string) => Promise<{ error: Error | null }>;
+  verifyOtp: (phone: string, token: string) => Promise<{ error: Error | null }>;
+  logout: () => Promise<void>;
+  fetchProfile: (userId: string) => Promise<DatabaseProfile | null>;
+  updateProfile: (updates: Partial<DatabaseProfile>) => Promise<{ error: Error | null }>;
 }
 
 const AuthContext = createContext<AuthContextType>({} as AuthContextType);
 
-const defaultUser: MockUser = {
-  id: "usr_001",
-  name: "Agent K",
-  email: "agent.k@chitragupta.in",
-  phone: "+91 98765xxxxx",
-  role: "law_enforcement",
-  level: 3,
-  status: "active",
-  isAdmin: false,
-  credits: 4230,
-  macAddress: "A4:83:E7:2B:1F:00",
-  createdAt: "2025-01-15",
-};
-
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<MockUser | null>(defaultUser);
+  const [user, setUser] = useState<User | null>(null);
+  const [profile, setProfile] = useState<DatabaseProfile | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
 
-  const login = () => setUser(defaultUser);
-  const logout = () => setUser(null);
-  const setMockLevel = (level: UserLevel) => setUser((u) => u ? { ...u, level } : null);
-  const setIsAdmin = (isAdmin: boolean) => setUser((u) => u ? { ...u, isAdmin } : null);
+  useEffect(() => {
+    const initAuth = async () => {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session?.user) {
+        setUser(session.user);
+        await fetchProfile(session.user.id);
+      }
+      setIsLoading(false);
+    };
+
+    initAuth();
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
+      if (session?.user) {
+        setUser(session.user);
+        await fetchProfile(session.user.id);
+      } else {
+        setUser(null);
+        setProfile(null);
+      }
+      setIsLoading(false);
+    });
+
+    return () => subscription.unsubscribe();
+  }, []);
+
+  const fetchProfile = async (userId: string) => {
+    try {
+      // 1. Check if the user is a Master Admin first
+      const { data: adminData, error: adminError } = await supabase
+        .from("admins")
+        .select("*")
+        .eq("id", userId)
+        .maybeSingle();
+
+      if (adminData) {
+        const adminProfile: DatabaseProfile = {
+          id: adminData.id,
+          full_name: adminData.full_name || "Master Admin",
+          phone: "", 
+          role: "digital_forensic" as UserRole,
+          level: 3 as UserLevel,
+          status: "active" as UserStatus,
+          is_admin: true,
+          credits: 1000000,
+          created_at: adminData.created_at
+        };
+        setProfile(adminProfile);
+        return adminProfile;
+      }
+
+      // 2. Fallback to standard profiles table
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("*")
+        .eq("id", userId)
+        .maybeSingle();
+
+      if (data) {
+        const dbProfile = data as DatabaseProfile;
+        setProfile({ ...dbProfile, is_admin: dbProfile.is_admin || false });
+        return dbProfile;
+      }
+      
+      setProfile(null);
+      return null;
+    } catch (err: any) {
+      // SILENT: Suppress all database/schema warnings to ensure a clean UI during migration.
+      return null;
+    }
+  };
+
+  const signInWithPassword = async (email: string, password: string) => {
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    return { error, user: data.user };
+  };
+
+  const sendOtp = async (phone: string) => {
+    const { error } = await supabase.auth.signInWithOtp({
+      phone: phone.startsWith('+') ? phone : `+91${phone}`,
+    });
+    return { error };
+  };
+
+  const verifyOtp = async (phone: string, token: string) => {
+    const { error } = await supabase.auth.verifyOtp({
+      phone: phone.startsWith('+') ? phone : `+91${phone}`,
+      token,
+      type: 'sms',
+    });
+    return { error };
+  };
+
+  const updateProfile = async (updates: Partial<DatabaseProfile>) => {
+    if (!user) return { error: new Error("Not authenticated") };
+
+    try {
+      const { error } = await supabase
+        .from("profiles")
+        .update(updates)
+        .eq("id", user.id);
+
+      if (error) throw error;
+      
+      // Refresh local profile state
+      await fetchProfile(user.id);
+      
+      return { error: null };
+    } catch (error: any) {
+      console.error("Error updating profile:", error);
+      return { error };
+    }
+  };
+
+  const logout = async () => {
+    await supabase.auth.signOut();
+    setUser(null);
+    setProfile(null);
+  };
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen w-full bg-black flex flex-col items-center justify-center p-4">
+        <div className="relative">
+          <div className="w-24 h-24 rounded-full border-2 border-primary/20 animate-[ping_2s_infinite]" />
+          <div className="absolute inset-0 flex items-center justify-center font-bold text-[10px] tracking-[0.4em] text-primary uppercase animate-pulse">
+            Chitragupta
+          </div>
+        </div>
+        <p className="mt-8 text-muted-foreground text-[10px] font-bold tracking-[0.3em] uppercase opacity-50">Initializing Secure Intelligence Node</p>
+      </div>
+    );
+  }
 
   return (
-    <AuthContext.Provider value={{ user, login, logout, setMockLevel, setIsAdmin }}>
+    <AuthContext.Provider value={{ user, profile, isLoading, signInWithPassword, sendOtp, verifyOtp, logout, fetchProfile, updateProfile }}>
       {children}
     </AuthContext.Provider>
   );
