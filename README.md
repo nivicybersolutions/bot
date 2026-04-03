@@ -1,5 +1,9 @@
-
 # Cyber Chitragupta (formerly CyberShastra)
+
+[![Security Policy](https://img.shields.io/badge/Security-Policy-brightgreen.svg)](.github/SECURITY.md)
+[![Code of Conduct](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa.svg)](.github/CODE_OF_CONDUCT.md)
+[![GitHub issues](https://img.shields.io/github/issues/Mani19492/chitrgupta-dashboard-design)](https://github.com/Mani19492/chitrgupta-dashboard-design/issues)
+[![GitHub PRs](https://img.shields.io/github/issues-pr/Mani19492/chitrgupta-dashboard-design)](https://github.com/Mani19492/chitrgupta-dashboard-design/pulls)
 
 A highly secure, dark-themed cyber intelligence and OSINT (Open Source Intelligence) investigation platform designed for Students, Law Enforcement, and Digital Forensic experts.
 
@@ -58,6 +62,16 @@ npm run dev
 
 Visit `http://localhost:5173` to explore the dashboard.
 
+## 🤝 Community & Support
+
+We welcome contributions and value your feedback! Here’s how you can get involved:
+
+- **[Security Policy](.github/SECURITY.md)**: How to report security vulnerabilities.
+- **[Code of Conduct](.github/CODE_OF_CONDUCT.md)**: Our standards for a welcoming community.
+- **[Contributing Guidelines](.github/CONTRIBUTING.md)**: How to contribute to this project.
+- **[Support](.github/SUPPORT.md)**: Where to find help and ask questions.
+
 ## 📝 License
 
 Proprietary Software - Strictly Confidential. All rights reserved.
+Refer to [LICENSE](LICENSE) (if available) or the [Contributing Guidelines](.github/CONTRIBUTING.md) for more details on participation.

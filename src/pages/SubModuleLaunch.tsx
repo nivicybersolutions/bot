@@ -6,8 +6,8 @@ import { Search, ArrowLeft, Loader2 } from "lucide-react";
 const SubModuleLaunch = () => {
   const { category, moduleId } = useParams();
   const navigate = useNavigate();
-  const { user } = useAuth();
-  const level = user?.level ?? 1;
+  const { profile } = useAuth();
+  const level = profile?.level ?? 1;
   const [query, setQuery] = useState("");
   const [caseId, setCaseId] = useState("");
   const [loading, setLoading] = useState(false);

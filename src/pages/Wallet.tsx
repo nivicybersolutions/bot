@@ -24,10 +24,10 @@ const transactions = [
 ];
 
 const WalletPage = () => {
-  const { user } = useAuth();
+  const { profile } = useAuth();
   const [activeTab, setActiveTab] = useState<'recharge' | 'subscription'>('recharge');
   
-  const canSubscribe = user?.level && user.level >= 2;
+  const canSubscribe = profile?.level && profile.level >= 2;
 
   return (
     <div className="space-y-6 w-full h-full pb-10">
@@ -71,7 +71,7 @@ const WalletPage = () => {
             <div>
               <p className="text-xs font-bold text-muted-foreground uppercase tracking-[0.2em] mb-1">Total Cyber Credits</p>
               <div className="flex items-baseline gap-2">
-                <span className="text-4xl font-black text-foreground">{user?.credits?.toLocaleString() || "0"}</span>
+                <span className="text-4xl font-black text-foreground">{profile?.credits?.toLocaleString() || "0"}</span>
                 <span className="text-sm font-bold text-primary">CC</span>
               </div>
               <div className="flex items-center gap-2 mt-2">
@@ -84,7 +84,7 @@ const WalletPage = () => {
           <div className="flex items-center gap-3">
             <div className="bg-secondary/30 border border-border px-4 py-2 rounded-xl text-right">
               <p className="text-[9px] text-muted-foreground uppercase font-bold tracking-wider">Access Tier</p>
-              <p className="text-sm font-black text-foreground">LEVEL {user?.level || 1}</p>
+              <p className="text-sm font-black text-foreground">LEVEL {profile?.level || 1}</p>
             </div>
             <button className="bg-primary text-primary-foreground px-6 py-3 rounded-xl text-xs font-black uppercase tracking-wider hover:opacity-90 active:scale-95 transition-all shadow-[0_10px_30px_rgba(0,255,163,0.3)]">
               Quick Add
