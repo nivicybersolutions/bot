@@ -38,23 +38,34 @@ const Login = () => {
     e.preventDefault();
     setIsProcessing(true);
     try {
-      // 1. PHASE 1: EMAIL + PASSCODE
+      // PHASE 1: EMAIL + PASSCODE
       const { error: authError, user } = await signInWithPassword(email, password);
       if (authError) throw authError;
 
       if (user) {
         const dbProfile = await fetchProfile(user.id);
-        if (dbProfile?.status === 'pending') {
-          toast.error("ACCESS DENIED: Identity is awaiting manual Admin Approval.");
+        
+        // Check for blocked status
+        if (dbProfile?.status === 'blocked') {
+          toast.error("ACCESS DENIED: Identity is blocked by Command Center.");
+          setIsProcessing(false);
           return;
         }
-        setTempProfile(dbProfile);
-        
-        // 2. TRIGGER MAC HANDSHAKE (Transition to Phase 2)
-        setTimeout(() => {
-          setStep("mac");
+
+        // Check for pending status
+        if (dbProfile?.status === 'pending') {
+          toast.error("ACCESS DENIED: Identity is awaiting manual Admin Approval.");
           setIsProcessing(false);
-        }, 1500);
+          return;
+        }
+
+        toast.success("IDENTITY VERIFIED: Accessing Mainframe...");
+        
+        // Transition animation delay for effect
+        setTimeout(() => {
+          navigate("/dashboard");
+          setIsProcessing(false);
+        }, 800);
       }
     } catch (error: any) {
       toast.error(error.message || "Invalid Matrix Credentials.");

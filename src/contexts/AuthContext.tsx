@@ -24,6 +24,7 @@ interface AuthContextType {
   profile: DatabaseProfile | null;
   isLoading: boolean;
   signInWithPassword: (email: string, password: string) => Promise<{ error: Error | null; user: User | null }>;
+  signUp: (email: string, password: string, fullName: string, phone: string, role: UserRole) => Promise<{ error: Error | null; user: User | null }>;
   sendOtp: (phone: string) => Promise<{ error: Error | null }>;
   verifyOtp: (phone: string, token: string) => Promise<{ error: Error | null }>;
   logout: () => Promise<void>;
@@ -115,6 +116,48 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { error, user: data.user };
   };
 
+  const signUp = async (email: string, password: string, fullName: string, phone: string, role: UserRole) => {
+    try {
+      const { data, error } = await supabase.auth.signUp({
+        email,
+        password,
+        options: {
+          data: {
+            full_name: fullName,
+            phone: phone,
+            role: role,
+          }
+        }
+      });
+
+      if (error) throw error;
+
+      if (data.user) {
+        // Create profile in profiles table
+        const { error: profileError } = await supabase
+          .from("profiles")
+          .insert([
+            {
+              id: data.user.id,
+              full_name: fullName,
+              phone: phone,
+              role: role,
+              level: 1,
+              status: "pending",
+              is_admin: false,
+              credits: 100
+            }
+          ]);
+        
+        if (profileError) console.error("Profile creation error:", profileError);
+      }
+
+      return { error: null, user: data.user };
+    } catch (error: any) {
+      return { error, user: null };
+    }
+  };
+
   const sendOtp = async (phone: string) => {
     const { error } = await supabase.auth.signInWithOtp({
       phone: phone.startsWith('+') ? phone : `+91${phone}`,
@@ -173,7 +216,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, profile, isLoading, signInWithPassword, sendOtp, verifyOtp, logout, fetchProfile, updateProfile }}>
+    <AuthContext.Provider value={{ user, profile, isLoading, signInWithPassword, signUp, sendOtp, verifyOtp, logout, fetchProfile, updateProfile }}>
       {children}
     </AuthContext.Provider>
   );

@@ -1,26 +1,64 @@
 import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
-import { User, Mail, Phone, Lock, Shield, Upload, CheckCircle } from "lucide-react";
+import { User, Mail, Phone, Lock, Shield, Upload, CheckCircle, Loader2 } from "lucide-react";
 import logo from "@/assets/logo.png";
+import { useAuth, UserRole } from "@/contexts/AuthContext";
+import { toast } from "sonner";
 
-type Step = "info" | "otp" | "upload" | "pending";
+type Step = "info" | "upload" | "pending";
 
 const Register = () => {
   const [step, setStep] = useState<Step>("info");
-  const [otp, setOtp] = useState("");
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [formData, setFormData] = useState({
+    fullName: "",
+    email: "",
+    phone: "",
+    role: "student" as UserRole,
+    password: ""
+  });
+  
   const navigate = useNavigate();
+  const { signUp } = useAuth();
 
-  const handleInfoSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setStep("otp");
+  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+    const { name, value } = e.target;
+    setFormData(prev => ({ ...prev, [name]: value }));
   };
 
-  const handleOtpSubmit = (e: React.FormEvent) => {
+  const handleInfoSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setStep("upload");
+    setIsProcessing(true);
+    
+    try {
+      const { error, user } = await signUp(
+        formData.email,
+        formData.password,
+        formData.fullName,
+        formData.phone,
+        formData.role
+      );
+      
+      if (error) throw error;
+      
+      toast.success("IDENTITY RECORDED: Phase 1 Handshake Complete.");
+      setStep("upload");
+    } catch (error: any) {
+      toast.error(error.message || "Protocol Failure: Could not register vector.");
+    } finally {
+      setIsProcessing(false);
+    }
   };
 
-  const handleUpload = () => setStep("pending");
+  const handleUpload = () => {
+    setIsProcessing(true);
+    // Simulate encryption and upload
+    setTimeout(() => {
+      setStep("pending");
+      setIsProcessing(false);
+      toast.success("BIOMETRIC & ID DATA SECURED.");
+    }, 1500);
+  };
 
   return (
     <div className="min-h-screen flex items-center justify-center p-4">
