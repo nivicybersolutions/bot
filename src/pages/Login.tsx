@@ -137,20 +137,20 @@ const Login = () => {
                     <label className="text-[10px] font-bold tracking-widest text-muted-foreground uppercase ml-1">Email Matrix</label>
                     <div className="relative group">
                       <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
-                      <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="mail@mainframe.osint" className="w-full bg-black/60 rounded-xl pl-11 pr-4 py-3.5 text-xs text-white placeholder:text-muted-foreground/30 outline-none border border-white/5 focus:border-primary/40 transition-all" required />
+                      <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="mail@mainframe.osint" className="w-full bg-black/60 rounded-2xl pl-11 pr-4 py-3.5 text-xs text-white placeholder:text-muted-foreground/30 outline-none border border-white/5 focus:border-primary/40 transition-all" required />
                     </div>
                   </div>
                   <div className="space-y-2">
                     <label className="text-[10px] font-bold tracking-widest text-muted-foreground uppercase ml-1">Access Passcode</label>
                     <div className="relative group">
                       <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
-                      <input type={showPassword ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" className="w-full bg-black/60 rounded-xl pl-11 pr-12 py-3.5 text-xs text-white placeholder:text-muted-foreground/30 outline-none border border-white/5 focus:border-primary/40 transition-all font-mono" required />
+                      <input type={showPassword ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" className="w-full bg-black/60 rounded-2xl pl-11 pr-12 py-3.5 text-xs text-white placeholder:text-muted-foreground/30 outline-none border border-white/5 focus:border-primary/40 transition-all font-mono" required />
                       <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-white" >
                         {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
                     </div>
                   </div>
-                  <motion.button whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }} type="submit" disabled={isProcessing} className="w-full bg-primary text-black py-4 rounded-xl font-black text-[11px] uppercase tracking-[0.25em] hover:brightness-110 flex items-center justify-center gap-3 shadow-[0_0_20px_rgba(182,230,206,0.3)]" >
+                  <motion.button whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }} type="submit" disabled={isProcessing} className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] hover:brightness-110 flex items-center justify-center gap-3 shadow-[0_0_20px_rgba(182,230,206,0.3)]" >
                     {isProcessing ? <RefreshCcw className="w-4 h-4 animate-spin" /> : "Verify Identity Vector"}
                   </motion.button>
                 </form>
@@ -162,25 +162,25 @@ const Login = () => {
                     <h3 className="text-sm font-bold text-white uppercase tracking-widest">Hardware Handshake</h3>
                     <p className="text-[10px] text-muted-foreground mt-2 font-mono uppercase">Detecting Node MAC Address...</p>
                  </div>
-                 <motion.button onClick={handleMacHandshake} whileHover={{ scale: 1.02 }} className="w-full py-4 bg-white/5 border border-white/10 rounded-xl text-[11px] font-black uppercase tracking-widest hover:bg-white/10 transition-all">
+                 <motion.button onClick={handleMacHandshake} whileHover={{ scale: 1.02 }} className="w-full py-4 bg-white/5 border border-white/10 rounded-2xl text-[11px] font-black uppercase tracking-widest hover:bg-white/10 transition-all">
                     {isProcessing ? <RefreshCcw className="w-4 h-4 animate-spin mx-auto" /> : "Initialize Hardware Verification"}
                  </motion.button>
               </motion.div>
             ) : (
               <motion.div key="otp" initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="space-y-6" >
-                <div className="flex items-center gap-2 mb-4 text-[#3ecf70] bg-success/5 border border-success/10 p-3 rounded-xl justify-center font-mono">
+                <div className="flex items-center gap-2 mb-4 text-[#3ecf70] bg-success/5 border border-success/10 p-3 rounded-2xl justify-center font-mono">
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   <span className="text-[9px] uppercase font-bold tracking-[0.2em] animate-pulse">Hardware Node Bonded</span>
                 </div>
                 <form onSubmit={handleVerifyOtp} className="space-y-6">
                   <div className="space-y-3">
                     <label className="text-[10px] font-bold tracking-widest uppercase text-muted-foreground text-center block">Enter 6-digit verification key</label>
-                    <input type="text" maxLength={6} autoFocus value={otpToken} onChange={(e) => setOtpToken(e.target.value.replace(/\D/g, ""))} placeholder="0 0 0 0 0 0" className="w-full bg-black/60 rounded-xl px-4 py-5 text-center text-2xl tracking-[0.6em] font-mono text-white outline-none border border-white/10 focus:border-primary transition-all shadow-inner" required />
+                    <input type="text" maxLength={6} autoFocus value={otpToken} onChange={(e) => setOtpToken(e.target.value.replace(/\D/g, ""))} placeholder="0 0 0 0 0 0" className="w-full bg-black/60 rounded-2xl px-4 py-5 text-center text-2xl tracking-[0.6em] font-mono text-white outline-none border border-white/10 focus:border-primary transition-all shadow-inner" required />
                     <button type="button" onClick={() => setStep("credentials")} className="text-[9px] font-bold text-muted-foreground uppercase hover:text-white underline underline-offset-4 tracking-tighter" >
                         ← Reset Matrix Sequence
                     </button>
                   </div>
-                  <motion.button whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }} type="submit" disabled={isProcessing} className="w-full bg-primary text-black py-4 rounded-xl font-black text-[11px] uppercase tracking-[0.25em] shadow-[0_0_20px_rgba(182,230,206,0.3)]" >
+                  <motion.button whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }} type="submit" disabled={isProcessing} className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] shadow-[0_0_20px_rgba(182,230,206,0.3)]" >
                     {isProcessing ? <RefreshCcw className="w-4 h-4 animate-spin" /> : "Establish Secure Session"}
                   </motion.button>
                 </form>

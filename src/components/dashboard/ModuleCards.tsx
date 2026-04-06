@@ -24,11 +24,11 @@ export function ModuleCards() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: index * 0.05 }}
             onClick={() => navigate(mod.path)} 
-            className="bg-secondary rounded-xl p-3 text-left card-hover group"
+            className="bg-secondary rounded-2xl p-3 text-left card-hover group"
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <div className={`w-8 h-8 rounded-lg ${mod.bg} flex items-center justify-center`}>
+                <div className={`w-8 h-8 rounded-xl ${mod.bg} flex items-center justify-center`}>
                   <mod.icon className={`w-3.5 h-3.5 ${mod.color}`} />
                 </div>
                 <div>

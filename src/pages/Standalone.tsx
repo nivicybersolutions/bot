@@ -34,12 +34,12 @@ const Standalone = () => {
               transition={{ delay: index * 0.03 }}
               onClick={() => !locked && navigate(`/standalone/${mod.id}`)}
               disabled={locked}
-              className={`bg-card rounded-xl p-5 border border-border text-left card-hover group relative ${locked ? "opacity-50 cursor-not-allowed" : ""}`}
+              className={`glass-panel-subtle rounded-2xl p-5 border border-white/5 text-left card-hover group relative ${locked ? "opacity-50 cursor-not-allowed" : "hover:border-primary/20"}`}
             >
               {locked && <Lock className="absolute top-3 right-3 w-3.5 h-3.5 text-muted-foreground" />}
               <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-lg bg-secondary flex items-center justify-center">
-                  <Wrench className="w-4 h-4 text-muted-foreground" />
+                <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center border border-primary/10">
+                  <Wrench className="w-4 h-4 text-primary" />
                 </div>
                 <div>
                   <p className="text-sm font-medium text-foreground">{mod.name}</p>

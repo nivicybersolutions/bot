@@ -22,7 +22,7 @@ export function SessionsChart() {
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
       {/* Module Radar Chart */}
-      <div className="glass-panel-subtle p-5">
+      <div className="glass-panel-subtle p-6 rounded-2xl">
         <h3 className="text-sm font-semibold text-foreground mb-4">Intelligence Module Usage</h3>
         <ResponsiveContainer width="100%" height={220}>
           <RadarChart cx="50%" cy="50%" outerRadius="70%" data={radarData}>
@@ -35,7 +35,7 @@ export function SessionsChart() {
       </div>
 
       {/* Query Hit Rate Donut */}
-      <div className="glass-panel-subtle p-5">
+      <div className="glass-panel-subtle p-6 rounded-2xl">
         <h3 className="text-sm font-semibold text-foreground mb-4">Query Hit Rate Quality</h3>
         <ResponsiveContainer width="100%" height={220}>
           <PieChart>

@@ -82,11 +82,11 @@ const WalletPage = () => {
           </div>
           
           <div className="flex items-center gap-3">
-            <div className="bg-secondary/30 border border-border px-4 py-2 rounded-xl text-right">
+            <div className="bg-secondary/30 border border-border px-4 py-2 rounded-2xl text-right">
               <p className="text-[9px] text-muted-foreground uppercase font-bold tracking-wider">Access Tier</p>
               <p className="text-sm font-black text-foreground">LEVEL {profile?.level || 1}</p>
             </div>
-            <button className="bg-primary text-primary-foreground px-6 py-3 rounded-xl text-xs font-black uppercase tracking-wider hover:opacity-90 active:scale-95 transition-all shadow-[0_10px_30px_rgba(0,255,163,0.3)]">
+            <button className="bg-primary text-primary-foreground px-6 py-3 rounded-2xl text-xs font-black uppercase tracking-wider hover:opacity-90 active:scale-95 transition-all shadow-[0_10px_30px_rgba(0,255,163,0.3)]">
               Quick Add
             </button>
           </div>
@@ -100,13 +100,13 @@ const WalletPage = () => {
           <div className="flex p-1 bg-secondary/30 rounded-2xl border border-border w-fit">
             <button 
               onClick={() => setActiveTab('recharge')}
-              className={`px-6 py-2 rounded-xl text-[10px] font-bold uppercase transition-all flex items-center gap-2 ${activeTab === 'recharge' ? 'bg-card text-foreground shadow-lg' : 'text-muted-foreground hover:text-foreground'}`}
+              className={`px-6 py-2 rounded-full text-[10px] font-bold uppercase transition-all flex items-center gap-2 ${activeTab === 'recharge' ? 'bg-card text-foreground shadow-lg' : 'text-muted-foreground hover:text-foreground'}`}
             >
               <Zap className="w-3 h-3" /> One-time Recharge
             </button>
             <button 
               onClick={() => setActiveTab('subscription')}
-              className={`px-6 py-2 rounded-xl text-[10px] font-bold uppercase transition-all flex items-center gap-2 ${activeTab === 'subscription' ? 'bg-card text-foreground shadow-lg' : 'text-muted-foreground hover:text-foreground'}`}
+              className={`px-6 py-2 rounded-full text-[10px] font-bold uppercase transition-all flex items-center gap-2 ${activeTab === 'subscription' ? 'bg-card text-foreground shadow-lg' : 'text-muted-foreground hover:text-foreground'}`}
             >
               <RefreshCw className={`w-3 h-3 ${!canSubscribe ? 'opacity-50' : ''}`} /> Subscriptions
             </button>
@@ -122,7 +122,7 @@ const WalletPage = () => {
                   >
                     {plan.featured && <span className="absolute top-4 right-4 bg-primary text-primary-foreground text-[8px] font-black px-2 py-0.5 rounded-full uppercase">Most Popular</span>}
                     <div className="flex items-center gap-3 mb-4">
-                      <div className="w-10 h-10 rounded-xl bg-secondary flex items-center justify-center">
+                      <div className="w-10 h-10 rounded-2xl bg-secondary flex items-center justify-center">
                         <Sparkles className="w-5 h-5 text-yellow-500" />
                       </div>
                       <div>
@@ -140,7 +140,7 @@ const WalletPage = () => {
             ) : (
               <div className="space-y-4">
                 {!canSubscribe && (
-                  <div className="bg-destructive/10 border border-destructive/20 p-4 rounded-xl flex items-center gap-4">
+                  <div className="bg-destructive/10 border border-destructive/20 p-4 rounded-2xl flex items-center gap-4">
                     <div className="w-10 h-10 rounded-full bg-destructive/20 flex items-center justify-center">
                       <ShieldCheck className="w-5 h-5 text-destructive" />
                     </div>
@@ -175,7 +175,7 @@ const WalletPage = () => {
                           <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-widest">Monthly Credits</p>
                           <p className="text-2xl font-black text-primary">{plan.monthlyCredits} CC</p>
                         </div>
-                        <button className="bg-foreground text-background px-6 py-3 rounded-xl text-xs font-black uppercase tracking-wider hover:opacity-90 active:scale-95 transition-all">
+                        <button className="bg-foreground text-background px-6 py-3 rounded-2xl text-xs font-black uppercase tracking-wider hover:opacity-90 active:scale-95 transition-all">
                           Subscribe ₹{plan.price}
                         </button>
                       </div>
@@ -198,9 +198,9 @@ const WalletPage = () => {
              <div className="flex gap-2">
                <input 
                 placeholder="ENTER CODE" 
-                className="flex-1 bg-secondary/50 border border-border rounded-xl px-4 py-2 text-xs font-bold uppercase placeholder:text-muted-foreground placeholder:font-normal focus:outline-none focus:border-primary transition-all" 
+                className="flex-1 bg-secondary/50 border border-border rounded-2xl px-4 py-2 text-xs font-bold uppercase placeholder:text-muted-foreground placeholder:font-normal focus:outline-none focus:border-primary transition-all" 
                />
-               <button className="bg-primary/10 text-primary border border-primary/20 px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-tighter hover:bg-primary/20">Apply</button>
+               <button className="bg-primary/10 text-primary border border-primary/20 px-4 py-2 rounded-2xl text-[10px] font-black uppercase tracking-tighter hover:bg-primary/20">Apply</button>
              </div>
           </div>
 
@@ -214,7 +214,7 @@ const WalletPage = () => {
               {transactions.map((t) => (
                 <div key={t.id} className="p-4 hover:bg-secondary/30 transition-all flex items-center justify-between group">
                   <div className="flex items-center gap-3">
-                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${t.type === "topup" ? "bg-success/5 border border-success/20" : t.type === "refund" ? "bg-info/5 border border-info/20" : "bg-destructive/5 border border-destructive/20"}`}>
+                    <div className={`w-8 h-8 rounded-xl flex items-center justify-center ${t.type === "topup" ? "bg-success/5 border border-success/20" : t.type === "refund" ? "bg-info/5 border border-info/20" : "bg-destructive/5 border border-destructive/20"}`}>
                       {t.type === "topup" ? <ArrowDown className="w-4 h-4 text-success" /> : t.type === "refund" ? <RefreshCw className="w-4 h-4 text-info" /> : <ArrowUp className="w-4 h-4 text-destructive" />}
                     </div>
                     <div>

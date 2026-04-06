@@ -76,7 +76,7 @@ const CreditManagement = () => {
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id as any)}
-              className={`px-4 py-2 rounded-xl text-[10px] font-bold uppercase transition-all flex items-center gap-2 ${
+              className={`px-4 py-2 rounded-full text-[10px] font-bold uppercase transition-all flex items-center gap-2 ${
                 activeTab === tab.id ? "bg-card text-foreground shadow-lg border border-border" : "text-muted-foreground hover:text-foreground"
               }`}
             >
@@ -88,7 +88,7 @@ const CreditManagement = () => {
         {activeTab === 'users' && (
           <div className="space-y-4">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 bg-card rounded-xl px-3 py-2 border border-border shadow-sm">
+              <div className="flex items-center gap-2 bg-card rounded-2xl px-3 py-2 border border-border shadow-sm">
                 <Search className="w-4 h-4 text-muted-foreground" />
                 <input 
                   placeholder="Filter by name or ID..." 
@@ -97,7 +97,7 @@ const CreditManagement = () => {
                   className="bg-transparent text-xs text-foreground placeholder:text-muted-foreground outline-none w-64" 
                 />
               </div>
-              <button className="bg-primary text-primary-foreground px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest flex items-center gap-2 shadow-lg hover:opacity-90">
+              <button className="bg-primary text-primary-foreground px-4 py-2 rounded-2xl text-[10px] font-black uppercase tracking-widest flex items-center gap-2 shadow-lg hover:opacity-90">
                 <Plus className="w-3.5 h-3.5" /> Bulk Allocation
               </button>
             </div>
@@ -148,19 +148,19 @@ const CreditManagement = () => {
                         <div className="flex gap-2">
                           <button 
                             onClick={() => handleAdjustCredits(u.id, 500, u.credits || 0)}
-                            className="p-2 rounded-lg bg-success/5 text-success hover:bg-success/10 border border-success/10 transition-all font-black text-[10px]"
+                            className="p-2 rounded-xl bg-success/5 text-success hover:bg-success/10 border border-success/10 transition-all font-black text-[10px]"
                           >
                             +500
                           </button>
                           <button 
                             onClick={() => handleAdjustCredits(u.id, -500, u.credits || 0)}
-                            className="p-2 rounded-lg bg-destructive/5 text-destructive hover:bg-destructive/10 border border-destructive/10 transition-all font-black text-[10px]"
+                            className="p-2 rounded-xl bg-destructive/5 text-destructive hover:bg-destructive/10 border border-destructive/10 transition-all font-black text-[10px]"
                           >
                             -500
                           </button>
                           <button 
                             onClick={() => toast.info("Full history coming soon...")}
-                            className="p-2 rounded-lg bg-secondary text-muted-foreground hover:text-foreground border border-border transition-all"
+                            className="p-2 rounded-xl bg-secondary text-muted-foreground hover:text-foreground border border-border transition-all"
                           >
                             <RefreshCw className="w-3.5 h-3.5" />
                           </button>
@@ -185,9 +185,9 @@ const CreditManagement = () => {
               </div>
               <ul className="space-y-3">
                 {initialPlans.filter(p => p.type === 'recharge').map(plan => (
-                  <li key={plan.id} className="flex items-center justify-between p-3 bg-secondary/20 rounded-xl border border-border group">
+                  <li key={plan.id} className="flex items-center justify-between p-3 bg-secondary/20 rounded-2xl border border-border group">
                     <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-lg bg-background flex items-center justify-center font-bold text-[10px] text-primary">₹{plan.price}</div>
+                      <div className="w-8 h-8 rounded-xl bg-background flex items-center justify-center font-bold text-[10px] text-primary">₹{plan.price}</div>
                       <span className="text-xs font-bold text-foreground">{plan.credits} Credits</span>
                     </div>
                     <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
@@ -208,9 +208,9 @@ const CreditManagement = () => {
               </div>
               <ul className="space-y-3">
                 {initialPlans.filter(p => p.type === 'subscription').map(plan => (
-                  <li key={plan.id} className="flex items-center justify-between p-3 bg-primary/5 rounded-xl border border-primary/20 group">
+                  <li key={plan.id} className="flex items-center justify-between p-3 bg-primary/5 rounded-2xl border border-primary/20 group">
                     <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-lg bg-primary text-primary-foreground flex items-center justify-center shadow-lg font-bold text-[10px]">₹{plan.price}</div>
+                      <div className="w-8 h-8 rounded-xl bg-primary text-primary-foreground flex items-center justify-center shadow-lg font-bold text-[10px]">₹{plan.price}</div>
                       <div>
                         <span className="text-xs font-bold text-foreground block">{plan.credits} Credits/mo</span>
                         <span className="text-[9px] text-muted-foreground uppercase font-black tracking-tighter">Level 2+ Required</span>
@@ -248,8 +248,8 @@ const CreditManagement = () => {
                     <p className="text-xl font-black text-foreground mt-1">{c.discount} OFF</p>
                     <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-tighter">{c.type}</p>
                     <div className="flex gap-2 pt-4 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <button className="flex-1 py-2 rounded-lg bg-secondary hover:bg-secondary/80 text-[9px] font-bold uppercase transition-all">Disable</button>
-                      <button className="p-2 rounded-lg bg-destructive/10 text-destructive hover:bg-destructive text-destructive-foreground transition-all"><Trash2 className="w-3.5 h-3.5" /></button>
+                      <button className="flex-1 py-2 rounded-xl bg-secondary hover:bg-secondary/80 text-[9px] font-bold uppercase transition-all">Disable</button>
+                      <button className="p-2 rounded-xl bg-destructive/10 text-destructive hover:bg-destructive text-destructive-foreground transition-all"><Trash2 className="w-3.5 h-3.5" /></button>
                     </div>
                   </div>
                 </div>

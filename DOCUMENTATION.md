@@ -1,7 +1,7 @@
 # 📜 Cyber Chitragupta: Master Intelligence Dossier
 
 > **STATUS:** PRODUCTION-READY • SECURITY CLEARANCE: LEVEL 3 ADMIN REQUIRED
-> **VERSION:** 3.0.0 (Surgical Redesign Build)
+> **VERSION:** 3.5.0 (Universal Handshake Protocol Build)
 > **MAINBOARD:** VITE + REACT + SUPABASE
 
 ---
@@ -9,11 +9,11 @@
 ## 🛰️ 1. Project Vision & Aesthetic
 **Cyber Chitragupta** is a high-fidelity digital ledger system designed for a futuristic cybersecurity ecosystem. It acts as the "Divine Accountant" of the digital realm, tracking intelligence interactions, hardware nodes, and credit-based OSINT queries with absolute precision.
 
-### 🏙️ UI/UX Design Language (CyberOS)
-- **Glassmorphism HUD**: Semi-transparent panels with backdrop-blur-3xl and high-contrast glass borders.
-- **Neon-Glow Telemetry**: Use of primary `Indiglò (#B0E4CC)` and `Circuit Purple (#6c63ff)` for data indicators.
-- **Space-Time Parallax**: A zero-interaction, 3D layered loading sequence that verifies integrity before entry.
-- **Surgical Typography**: Focused use of heavy monospaced fonts and tracking-heavy headers.
+### 🏙️ UI/UX Design Language (CyberOS V2)
+- **High-Curvature Aesthetic**: All core containers use `rounded-[2rem]` or `rounded-[2.5rem]`. Action components (buttons, inputs) utilize the `rounded-full` standard for a fluid, premium feel.
+- **Glassmorphism HUD**: Semi-transparent panels with `backdrop-blur-3xl`, `saturate-200%`, and precise `1px white/10` borders.
+- **Micro-Telemetry Animations**: Integration of pulsing status indicators, real-time clock synchronization, and sleek hover-glow transitions.
+- **Tactical Typography**: Pure white headers (`text-white`) with extended tracking (`tracking-[0.2em]`) and monospaced data fields.
 
 ---
 
@@ -21,77 +21,66 @@
 
 ### 🧱 Core Stack
 - **Frontend**: React 18 + Vite (Surgical Performance)
+- **State Management**: React Hooks (useState/useEffect) with Real-time URL Ingestion.
 - **Backend/DB**: Supabase (PostgreSQL with Realtime Handshake)
-- **Styling**: Tailwind CSS + Framer Motion (3D Hardware Acceleration)
-- **Icons**: Lucide React (Surgical Icons)
+- **Styling**: Tailwind CSS + Framer Motion (High-Density Hardware Acceleration)
+- **Icons**: Lucide React (Surgical Vectors)
 
-### 🗝️ Triple-Tier Authentication Protocol
-Access is restricted through three distinct security handshakes:
+### 🗝️ Access Control Hub
+Control is partitioned into three distinct Security Handshakes:
 1. **Tier 1 (Identity)**: Standard Email + Secure Passcode verification via Supabase Auth.
-2. **Tier 2 (Hardware)**: **MAC Address Vector**. The system handshake verifies the client's MAC address against the `devices` registry. Unbound nodes are rejected.
-3. **Tier 3 (Presence)**: **Mobile OTP**. A finalized 2-step verification via SMS/Phone ensures the agent is live.
+2. **Tier 2 (Hardware Verification)**: Master Bypass rights and MAC Address Vectoring.
+3. **Tier 3 (Authority Matrix)**: Level-based permissions ranging from **L1 (Subject)** to **L3 (Forensic Mastery)**.
 
 ---
 
 ## 🔭 3. Core Intelligence Features
 
-### 🏢 User Management (Identity Portal)
-- **Multi-Level Clearance**: Users are assigned Level 1 (Student), Level 2 (Law Enforcement), or Level 3 (Digital Forensic).
-- **Manual Handshake**: All new registrations default to `PENDING` status, requiring a Master Admin to "Establish Link" in the dashboard.
-- **Identity Registry**: Detailed profiles including Name, Phone, Department, and MAC Vectors.
+### 🏢 Access Terminal (Permission Matrix V3)
+- **Master Bypass**: Hardware-level node access that circumvents Tier-2 verification for forensic recovery.
+- **Security Flush**: A global "Kill Switch" that revokes active handshakes and forces re-authentication across all field agents.
+- **Clearance Hierarchy**: Dynamic assignment of Subject, Officer, and Forensic roles.
 
-### 🏗️ API Command Console (Surgical Mode)
-- **Handshake Registry**: Advanced technical payload builder for GET/POST/PUT requests. Supports Hostnames, Paths, and JSON headers (e.g., RapidAPI).
-- **Node Redundancy**: Designate keys as **Primary** or **Backup** (Failover Role).
-- **Module Factory**: Admins can dynamically initialize new OSINT categories (Modules) and bind endpoints to them instantly.
+### 🏗️ Universal API Handshake (Autonomous Integration)
+- **Auto-Parsing Ingestion**: A single input field that intelligently detects input type:
+    - **URL**: Extracts origin, path, and reconstructs query parameters into an editable grid.
+    - **KEY**: Normalizes raw hashes into the primary authentication vector.
+    - **CODE**: Heuristically parses `fetch`, `axios`, and `curl` snippets to extract host vectors.
+- **Failover Key Matrix**: Support for a Primary Key and an unlimited loop of **Backup Keys** for autonomous rotation and node redundancy.
+- **Real-Time Handshake Tester**: Built-in connection validator that previews API payloads before binding.
 
-### 📊 System Utilization Matrix (Spectrum Analyzer)
-- **Frequency Bar Mode**: High-fidelity terminal-style bar chart tracking system throughput and node success rates.
-- **Live Telemetry**: Real-time cards for API Latency, Node Uptime, and Error Rates with integrated pulse animations.
+### 🔍 Omni-Search Hub (Intelligent Routing)
+- **Routing Logic**: Detects phone numbers and email patterns to instantly route queries to the correct intelligence module.
+- **Database Subject Query**: Deep search across the `profiles` registry with ID/Name matching.
+- **Unified Results Hub**: High-density glass dropdown with type-categorized (Directive, Engine, Subject) results.
 
 ---
 
-## 🛡️ 4. V3 Security Hardening Dossier
-
-### 🛰️ Force-Field (CSP)
-A strict **Content Security Policy** is enforced to restrict network calls exclusively to:
-- `self` (Local assets)
-- `supabase.co` (Database & Auth)
-- `rapidapi.com` (Intelligence Gateways)
-- `google.com` (Fonts & API Handshakes)
+## 🛡️ 4. Security Hardening Dossier
 
 ### 🧼 Surgical Sanitation
-Every input in the **Admin Registry** and **Module Factory** is scrubbed via the `SanitizeNodeInput` unit. This neutralizes:
-- **XSS**: Prevents script execution in UI headers.
-- **SQLi**: All database calls are parameterized through the Supabase PostgREST matrix.
-- **Injection**: Hostnames and Paths are scrubbed of shell/command characters.
+Every structural input is scrubbed via the `SanitizeNodeInput` unit to prevent:
+- **XSS/SQLi**: Neutralizes script tags and parameterized database calls.
+- **Injection**: Hostnames and Paths are sanitized of shell/command characters.
 
 ### 🤝 The Confirmation Handshake
-Destructive actions (Node Severing, Deleting API Nodes) require an explicit **Surgical Confirmation Modal**, preventing accidental system corruption.
+Destructive actions require an explicit **Confirmation Modal**, preventing accidental system corruption during high-stress operations.
 
 ---
 
 ## 📡 5. Deployment & Configuration
 
-### 🧪 Environment Binding (`.env`)
+### 🧪 Environment Binding (`.env.local`)
 Required parameters for the system handshake:
 ```env
 VITE_SUPABASE_URL=https://wpqpweadqgywwtbdsvfl.supabase.co
-VITE_SUPABASE_ANON_KEY=your_anon_key_here
+VITE_SUPABASE_ANON_KEY=your_key_here
 ```
 
-### 🛰️ Master DB Initialization (sql.txt)
-Run the `sql.txt` script in your Supabase SQL Editor to establish:
-- `profiles` & `admins` tables.
-- `devices` (Hardware Registry) unique binding logic.
-- `check_master_access()` SQL function for MAC bypass tests.
-
----
-
-## 🎯 6. Developer Guidelines
-1. **Neat & Clean Design**: Never use standard "Web 2.0" colors. Use the **Chitragupta HSL Matrix** (Indigo/Green/Zinc).
-2. **Zero Placeholders**: Use `generate_image` for missing assets. Use real-time logic for all data.
-3. **Least Privilege**: Ensure `is_admin` checks wrap all management panels in `LeftPanel.tsx`.
+### 🎯 6. Tactical Guidelines
+1. **Curvature Consistency**: NEW standard is `rounded-2xl` for sub-panels and `rounded-full` for all active inputs/buttons.
+2. **Visibility First**: Headers must be `text-white` with `tracking-[0.1em]` minimum.
+3. **Zero Hardcoding**: All API integrations must go through the **Universal Handshake** modal.
 
 ---
 

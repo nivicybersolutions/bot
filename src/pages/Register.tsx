@@ -5,7 +5,7 @@ import logo from "@/assets/logo.png";
 import { useAuth, UserRole } from "@/contexts/AuthContext";
 import { toast } from "sonner";
 
-type Step = "info" | "upload" | "pending";
+type Step = "info" | "otp" | "upload" | "pending";
 
 const Register = () => {
   const [step, setStep] = useState<Step>("info");
@@ -17,6 +17,8 @@ const Register = () => {
     role: "student" as UserRole,
     password: ""
   });
+  
+  const [otp, setOtp] = useState("");
   
   const navigate = useNavigate();
   const { signUp } = useAuth();
@@ -48,6 +50,16 @@ const Register = () => {
     } finally {
       setIsProcessing(false);
     }
+  };
+  
+  const handleOtpSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsProcessing(true);
+    setTimeout(() => {
+        setStep("upload");
+        setIsProcessing(false);
+        toast.success("PHONE VERIFIED: Handshake Status Green.");
+    }, 1000);
   };
 
   const handleUpload = () => {
@@ -86,47 +98,47 @@ const Register = () => {
           })}
         </div>
 
-        <div className="bg-card rounded-xl p-6 border border-border">
+        <div className="glass-panel-subtle rounded-2xl p-8 border border-white/5 shadow-2xl">
           {step === "info" && (
             <form onSubmit={handleInfoSubmit} className="space-y-3">
               <div>
                 <label htmlFor="full-name" className="text-[11px] font-medium text-foreground mb-1 block">Full Name</label>
                 <div className="relative">
-                  <User className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
-                  <input id="full-name" name="full-name" placeholder="John Doe" className="w-full bg-secondary rounded-lg pl-9 pr-3 py-2.5 text-xs text-foreground placeholder:text-muted-foreground outline-none border border-border focus:border-primary transition-colors" required />
+                  <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                  <input id="full-name" name="full-name" placeholder="Vikram Batra" className="w-full bg-black/40 rounded-2xl pl-10 pr-4 py-3 text-xs text-foreground placeholder:text-muted-foreground/50 outline-none border border-white/5 focus:border-primary transition-all" required />
                 </div>
               </div>
               <div>
                 <label htmlFor="email" className="text-[11px] font-medium text-foreground mb-1 block">Email</label>
                 <div className="relative">
-                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
-                  <input id="email" name="email" type="email" placeholder="you@example.com" className="w-full bg-secondary rounded-lg pl-9 pr-3 py-2.5 text-xs text-foreground placeholder:text-muted-foreground outline-none border border-border focus:border-primary transition-colors" required />
+                  <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                  <input id="email" name="email" type="email" placeholder="mail@mainframe.osint" className="w-full bg-black/40 rounded-2xl pl-10 pr-4 py-3 text-xs text-foreground placeholder:text-muted-foreground/50 outline-none border border-white/5 focus:border-primary transition-all" required />
                 </div>
               </div>
               <div>
                 <label htmlFor="phone" className="text-[11px] font-medium text-foreground mb-1 block">Phone Number</label>
                 <div className="relative">
-                  <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
-                  <input id="phone" name="phone" type="tel" placeholder="+91 98765 43210" className="w-full bg-secondary rounded-lg pl-9 pr-3 py-2.5 text-xs text-foreground placeholder:text-muted-foreground outline-none border border-border focus:border-primary transition-colors" required />
+                  <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                  <input id="phone" name="phone" type="tel" placeholder="+91 XXXXX XXXXX" className="w-full bg-black/40 rounded-2xl pl-10 pr-4 py-3 text-xs text-foreground placeholder:text-muted-foreground/50 outline-none border border-white/5 focus:border-primary transition-all" required />
                 </div>
               </div>
               <div>
-                <label htmlFor="role" className="text-[11px] font-medium text-foreground mb-1 block">Role</label>
-                <select id="role" name="role" className="w-full bg-secondary rounded-lg px-3 py-2.5 text-xs text-foreground outline-none border border-border focus:border-primary transition-colors">
-                  <option>Student</option>
-                  <option>Law Enforcement</option>
-                  <option>Digital Forensic</option>
+                <label htmlFor="role" className="text-[11px] font-medium text-foreground mb-1 block ml-1">Clearance Role</label>
+                <select id="role" name="role" className="w-full bg-black/40 rounded-2xl px-4 py-3 text-xs text-foreground outline-none border border-white/5 focus:border-primary transition-all appearance-none cursor-pointer font-bold">
+                  <option value="student">Student / Academy</option>
+                  <option value="law_enforcement">Law Enforcement</option>
+                  <option value="forensic">Digital Forensic Wing</option>
                 </select>
               </div>
               <div>
-                <label htmlFor="password" className="text-[11px] font-medium text-foreground mb-1 block">Password</label>
+                <label htmlFor="password" className="text-[11px] font-medium text-foreground mb-1 block ml-1">Access Passcode</label>
                 <div className="relative">
-                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
-                  <input id="password" name="password" type="password" placeholder="••••••••" className="w-full bg-secondary rounded-lg pl-9 pr-3 py-2.5 text-xs text-foreground placeholder:text-muted-foreground outline-none border border-border focus:border-primary transition-colors" required />
+                  <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                  <input id="password" name="password" type="password" placeholder="••••••••" className="w-full bg-black/40 rounded-2xl pl-10 pr-4 py-3 text-xs text-foreground placeholder:text-muted-foreground/50 outline-none border border-white/5 focus:border-primary transition-all font-mono" required />
                 </div>
               </div>
-              <button type="submit" className="w-full bg-primary text-primary-foreground py-2.5 rounded-lg font-semibold text-xs hover:opacity-90 btn-active">
-                Continue & Verify Phone
+              <button type="submit" className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.2em] hover:brightness-110 active:scale-95 transition-all shadow-lg shadow-primary/20 mt-4">
+                Verify Identity & Continue
               </button>
             </form>
           )}

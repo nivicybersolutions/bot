@@ -122,7 +122,7 @@ const Profile = () => {
       <div className="animate-slide-in space-y-6">
         <div className="glass-panel rounded-[2rem] p-8 md:p-10 border border-white/5 space-y-8 relative overflow-hidden">
           <div className="flex items-center gap-6 pb-8 border-b border-white/5">
-            <div className="w-20 h-20 rounded-3xl overflow-hidden border border-white/10 shadow-[0_0_30px_rgba(182,230,206,0.2)] bg-black/40 flex items-center justify-center relative group">
+            <div className="w-20 h-20 rounded-full overflow-hidden border border-white/10 shadow-[0_0_30px_rgba(182,230,206,0.2)] bg-black/40 flex items-center justify-center relative group">
               <img src={avatar} alt={profile?.full_name || "Agent"} className="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-opacity" />
               <div className="absolute inset-0 bg-primary/10 mix-blend-overlay" />
             </div>
@@ -148,10 +148,10 @@ const Profile = () => {
                     value={formData[f.key as keyof typeof formData]}
                     onChange={(e) => setFormData({ ...formData, [f.key!]: e.target.value })}
                     placeholder={f.placeholder}
-                    className="w-full bg-black/40 rounded-xl px-4 py-3 text-xs text-white border border-white/10 focus:border-primary/50 outline-none transition-all shadow-inner"
+                    className="w-full bg-black/40 rounded-2xl px-4 py-3 text-xs text-white border border-white/10 focus:border-primary/50 outline-none transition-all shadow-inner"
                   />
                 ) : (
-                  <div className="flex items-center justify-between bg-white/5 rounded-xl px-4 py-3 border border-white/5 group-hover:border-white/10 transition-all">
+                  <div className="flex items-center justify-between bg-white/5 rounded-2xl px-4 py-3 border border-white/5 group-hover:border-white/10 transition-all">
                     <span className={`text-xs ${!f.value ? 'text-destructive/70 font-bold' : 'text-white/90'}`}>
                       {f.value || "REQUIRED FIELD MISSING"}
                     </span>
@@ -163,7 +163,7 @@ const Profile = () => {
           </div>
         </div>
 
-        <div className="glass-panel rounded-[2rem] p-8 md:p-10 border border-white/5 relative overflow-hidden">
+        <div className="glass-panel rounded-[2.5rem] p-8 md:p-10 border border-white/5 relative overflow-hidden">
           <div className="flex items-center gap-3 mb-6">
             <Lock className="w-4 h-4 text-primary" />
             <h3 className="text-sm font-bold text-white uppercase tracking-widest">Security Credentials</h3>
@@ -172,14 +172,14 @@ const Profile = () => {
           <form className="grid grid-cols-1 md:grid-cols-2 gap-6" onSubmit={(e) => e.preventDefault()}>
             <div className="space-y-2">
               <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest ml-1">Current Password</label>
-              <input type="password" placeholder="••••••••" className="w-full bg-black/40 rounded-xl px-4 py-3.5 text-xs text-white placeholder:text-muted-foreground/20 border border-white/10 outline-none focus:border-primary/50 transition-all" />
+              <input type="password" placeholder="••••••••" className="w-full bg-black/40 rounded-2xl px-4 py-3.5 text-xs text-white placeholder:text-muted-foreground/20 border border-white/10 outline-none focus:border-primary/50 transition-all" />
             </div>
             <div className="space-y-2">
               <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest ml-1">New Password</label>
-              <input type="password" placeholder="••••••••" className="w-full bg-black/40 rounded-xl px-4 py-3.5 text-xs text-white placeholder:text-muted-foreground/20 border border-white/10 outline-none focus:border-primary/50 transition-all" />
+              <input type="password" placeholder="••••••••" className="w-full bg-black/40 rounded-2xl px-4 py-3.5 text-xs text-white placeholder:text-muted-foreground/20 border border-white/10 outline-none focus:border-primary/50 transition-all" />
             </div>
             <div className="md:col-span-2 flex justify-end">
-              <button type="submit" className="bg-[#B0E4CC]/10 text-[#B0E4CC] border border-[#B0E4CC]/30 px-6 py-3 rounded-xl font-bold text-[10px] uppercase tracking-widest hover:bg-[#B0E4CC]/20 transition-all">
+              <button type="submit" className="bg-[#B0E4CC]/10 text-[#B0E4CC] border border-[#B0E4CC]/30 px-6 py-3 rounded-2xl font-bold text-[10px] uppercase tracking-widest hover:bg-[#B0E4CC]/20 transition-all">
                 Cycle Auth Key
               </button>
             </div>

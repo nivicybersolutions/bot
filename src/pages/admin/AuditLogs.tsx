@@ -43,14 +43,14 @@ const AuditLogs = () => {
     <div className="space-y-4 w-full h-full">
       <div className="animate-slide-in">
         <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-2 bg-card rounded-lg px-3 py-1.5 border border-border">
+          <div className="flex items-center gap-2 bg-secondary/30 rounded-full px-4 py-2 border border-white/5 focus-within:border-primary/40 transition-all">
             <Search className="w-3.5 h-3.5 text-muted-foreground" />
-            <input placeholder="Search logs..." className="bg-transparent text-xs text-foreground placeholder:text-muted-foreground outline-none w-48" />
+            <input placeholder="Search logs..." className="bg-transparent text-xs text-foreground placeholder:text-muted-foreground outline-none w-48 border-none focus:ring-0" />
           </div>
-          <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-card border border-border text-xs text-foreground hover:bg-secondary"><Filter className="w-3 h-3" /> Filter</button>
+          <button className="flex items-center gap-1.5 px-5 py-2 rounded-full bg-secondary/30 border border-white/5 text-xs text-foreground hover:bg-secondary transition-all active:scale-95"><Filter className="w-3 h-3" /> Filter</button>
         </div>
 
-        <div className="bg-card rounded-xl border border-border overflow-hidden">
+        <div className="bg-[#0a0a0a]/40 backdrop-blur-xl rounded-3xl border border-white/5 overflow-hidden">
           <table className="w-full">
             <thead>
               <tr className="border-b border-border">

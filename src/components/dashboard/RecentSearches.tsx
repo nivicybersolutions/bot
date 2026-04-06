@@ -12,7 +12,7 @@ export function RecentSearches() {
   return (
     <div>
       <h3 className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-2.5">Recent Searches</h3>
-      <div className="bg-secondary rounded-xl overflow-hidden">
+      <div className="bg-secondary rounded-2xl overflow-hidden">
         {searches.map((s, i) => (
           <div key={i} className="flex items-center justify-between px-3 py-2.5 border-b border-border/50 last:border-0 hover:bg-muted/30 transition-colors">
             <div className="flex items-center gap-2.5">

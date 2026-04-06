@@ -146,22 +146,22 @@ export function DashboardLayout() {
                </div>
             ) : (
               <>
-                <div className="flex items-center gap-2 pl-2 overflow-x-auto no-scrollbar">
-                  <button onClick={() => setIsLeftOpen(true)} className="md:hidden p-2 rounded-full hover:bg-white/10 text-foreground flex-shrink-0 mr-1"><Menu className="w-5 h-5" /></button>
-                  <div className="flex items-center gap-3 font-bold tracking-widest uppercase">
-                     <span className="shadow-[0_0_15px_currentColor] w-2 h-2 rounded-full inline-block bg-success animate-pulse" />
-                     <span className="text-[15px] sm:text-[16px] text-generic-gradient drop-shadow-[0_0_15px_rgba(182,230,206,0.5)] tracking-[0.2em] font-mono whitespace-nowrap">CYBER CHITRAGUPTA</span>
+                <div className="flex items-center gap-2 pl-3 py-1 flex-shrink-0">
+                  <button onClick={() => setIsLeftOpen(true)} className="md:hidden p-2 rounded-full hover:bg-white/10 text-white flex-shrink-0"><Menu className="w-5 h-5" /></button>
+                  <div className="flex items-center gap-3 font-bold tracking-widest uppercase relative group">
+                     <span className="w-2 h-2 md:w-2.5 md:h-2.5 rounded-full bg-success shadow-[0_0_12px_rgba(34,197,94,0.6)] animate-pulse flex-shrink-0" title="System Online" />
+                     <span className="text-[13px] sm:text-[16px] text-white tracking-[0.2em] md:tracking-[0.25em] font-black font-mono whitespace-nowrap drop-shadow-[0_0_10px_rgba(255,255,255,0.2)]">CYBER CHITRAGUPTA</span>
                   </div>
                 </div>
                 
                 <div className="flex items-center gap-2 pr-1 ml-auto flex-1 max-w-md xl:max-w-xl justify-end relative" ref={searchRef}>
-                  <div className="hidden sm:flex flex-1 items-center gap-3 bg-black/60 rounded-full px-4 py-2 border border-white/10 focus-within:border-primary/50 transition-colors shadow-inner w-full">
+                  <div className="hidden sm:flex flex-1 items-center gap-3 bg-black/60 rounded-full px-4 py-2 border border-white/10 focus-within:border-primary/50 transition-all shadow-inner w-full overflow-hidden">
                     <Search className="w-3.5 h-3.5 text-primary" />
                     <input
                       placeholder="Omni-Search Targets, Engines, Admins..."
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      className="bg-transparent text-xs font-mono w-full text-foreground placeholder:text-muted-foreground outline-none tracking-widest"
+                      className="bg-transparent text-xs font-mono w-full text-foreground placeholder:text-muted-foreground outline-none tracking-widest border-none focus:ring-0"
                     />
                   </div>
 
@@ -172,7 +172,7 @@ export function DashboardLayout() {
                         initial={{ opacity: 0, y: 10 }}
                         animate={{ opacity: 1, y: 0 }}
                         exit={{ opacity: 0, y: 10 }}
-                        className="absolute top-[120%] left-0 right-0 bg-[#0a0a0a] border border-white/10 rounded-[1.5rem] shadow-[0_20px_50px_rgba(0,0,0,0.5)] overflow-hidden z-[999] backdrop-blur-3xl min-w-[320px]"
+                        className="absolute top-[120%] left-0 right-0 bg-[#0a0a0a] border border-white/10 rounded-2xl shadow-[0_20px_50px_rgba(0,0,0,0.5)] overflow-hidden z-[999] backdrop-blur-3xl min-w-[320px]"
                       >
                          <div className="p-2">
                            <div className="flex items-center justify-between px-3 py-2 border-b border-white/5 mb-1">
@@ -189,7 +189,7 @@ export function DashboardLayout() {
                                  <button 
                                   key={`${res.name}-${i}`} 
                                   onClick={() => { navigate(res.path || "/"); setSearchQuery(""); }}
-                                  className="w-full flex items-center justify-between px-4 py-3 hover:bg-white/5 rounded-xl transition-all group border border-transparent hover:border-white/5"
+                                  className="w-full flex items-center justify-between px-4 py-3 hover:bg-white/5 rounded-2xl transition-all group border border-transparent hover:border-white/5"
                                  >
                                    <div className="flex items-center gap-3">
                                      <div className={`p-2 rounded-lg ${res.type === 'Directive' ? 'bg-success/10 text-success' : res.type === 'Engine' ? 'bg-primary/10 text-primary' : 'bg-orange-500/10 text-orange-400'}`}>

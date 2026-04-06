@@ -1,5 +1,12 @@
 import { useState, useEffect } from "react";
 import { Search, MoreVertical, Shield, Loader2, Plus, X, UserPlus, UserCheck, ShieldCheck, Trash2, Ban, Edit2, Key, Database, Eye, EyeOff, Phone, Mail, Building2 } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Button } from "@/components/ui/button";
 import { supabase } from "@/lib/supabase";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
@@ -115,20 +122,20 @@ const UserManagement = () => {
     <div className="space-y-4 w-full h-full pb-20">
       <div className="animate-slide-in">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
-          <div className="flex items-center gap-1 p-1 bg-secondary/30 rounded-2xl border border-border w-fit">
-            <button onClick={() => setActiveTab('subjects')} className={`px-4 py-2 rounded-xl text-[10px] font-bold uppercase transition-all flex items-center gap-2 ${activeTab === 'subjects' ? "bg-card text-foreground shadow-lg border border-border" : "text-muted-foreground hover:text-foreground"}`}>
+          <div className="flex items-center gap-1 p-1 bg-secondary/30 rounded-full border border-border w-fit">
+            <button onClick={() => setActiveTab('subjects')} className={`px-4 py-2 rounded-full text-[10px] font-bold uppercase transition-all flex items-center gap-2 ${activeTab === 'subjects' ? "bg-card text-foreground shadow-lg border border-border" : "text-muted-foreground hover:text-foreground"}`}>
               <UserPlus className="w-3.5 h-3.5" /> Registered Subjects
             </button>
-            <button onClick={() => setActiveTab('admins')} className={`px-4 py-2 rounded-xl text-[10px] font-bold uppercase transition-all flex items-center gap-2 ${activeTab === 'admins' ? "bg-card text-foreground shadow-lg border border-border" : "text-muted-foreground hover:text-foreground"}`}>
+            <button onClick={() => setActiveTab('admins')} className={`px-4 py-2 rounded-full text-[10px] font-bold uppercase transition-all flex items-center gap-2 ${activeTab === 'admins' ? "bg-card text-foreground shadow-lg border border-border" : "text-muted-foreground hover:text-foreground"}`}>
               <ShieldCheck className="w-3.5 h-3.5" /> System Admins
             </button>
           </div>
           <div className="flex gap-2">
-             <div className="flex items-center gap-2 bg-card rounded-xl px-3 py-1.5 border border-border">
+             <div className="flex items-center gap-2 bg-card rounded-2xl px-3 py-1.5 border border-border">
                 <Search className="w-3.5 h-3.5 text-muted-foreground" />
                 <input placeholder="Search mainframe..." className="bg-transparent text-xs text-foreground outline-none w-40" />
              </div>
-             <button onClick={() => setIsModalOpen(true)} className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all shadow-lg ${activeTab === 'subjects' ? 'bg-primary text-black' : 'bg-destructive text-white animate-pulse'}`}>
+             <button onClick={() => setIsModalOpen(true)} className={`px-4 py-2 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all shadow-lg ${activeTab === 'subjects' ? 'bg-primary text-black' : 'bg-destructive text-white animate-pulse'}`}>
                 {activeTab === 'subjects' ? '+ New Full Access Entry' : '+ Grant Master Authority'}
              </button>
           </div>
@@ -163,11 +170,41 @@ const UserManagement = () => {
                     <td className="px-6 py-4"><span className={`text-[9px] px-2.5 py-1 rounded-full font-black uppercase tracking-widest border ${u.status === "active" || activeTab === 'admins' ? "bg-success/10 text-success border-success/20" : "bg-destructive/10 text-destructive border-destructive/20"}`}>
                         {u.status || 'Verified'}
                     </span></td>
-                    <td className="px-6 py-4 relative">
-                      <div className="flex gap-1">
-                        {activeTab === 'subjects' && (<button onClick={() => handlePromote(u)} className="p-2 hover:bg-primary/20 rounded-xl text-primary transition-all"><Shield className="w-4 h-4" /></button>)}
-                        <button onClick={() => setActiveMenuId(activeMenuId === u.id ? null : u.id)} className="p-2 hover:bg-secondary rounded-xl text-muted-foreground transition-all"><MoreVertical className="w-4 h-4" /></button>
-                        <AnimatePresence>{activeMenuId === u.id && (<motion.div initial={{ opacity: 0, scale: 0.95, x: 20 }} animate={{ opacity: 1, scale: 1, x: 0 }} exit={{ opacity: 0, scale: 0.95, x: 20 }} className="absolute right-[110%] top-1/2 -translate-y-1/2 bg-card border border-white/10 rounded-2xl shadow-2xl z-[100] min-w-[170px] p-2 backdrop-blur-3xl"><button onClick={async () => { await supabase.from(activeTab === 'subjects' ? 'profiles' : 'admins').update({ status: 'active' }).eq('id', u.id); fetchData(); setActiveMenuId(null); }} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[10px] font-bold text-success hover:bg-success/10 transition-colors uppercase"><UserCheck className="w-3 h-3" /> Approve Access</button><button onClick={async () => { await supabase.from(activeTab === 'subjects' ? 'profiles' : 'admins').update({ status: 'inactive' }).eq('id', u.id); fetchData(); setActiveMenuId(null); }} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[10px] font-bold text-orange-400 hover:bg-orange-500/10 transition-colors uppercase"><Ban className="w-3 h-3" /> Restrict Access</button><button onClick={async () => { if(confirm(`Purge entry?`)) { await supabase.from(activeTab === 'subjects' ? 'profiles' : 'admins').delete().eq('id', u.id); fetchData(); setActiveMenuId(null); } }} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[10px] font-bold text-destructive hover:bg-destructive/10 transition-all uppercase border-t border-white/10 mt-1"><Trash2 className="w-3 h-3" /> Purge Matrix</button></motion.div>)}</AnimatePresence>
+                    <td className="px-6 py-4">
+                      <div className="flex items-center gap-1">
+                        {activeTab === 'subjects' && (<button onClick={() => handlePromote(u)} className="p-2 hover:bg-primary/20 rounded-2xl text-primary transition-all"><Shield className="w-4 h-4" /></button>)}
+                        
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <button className="p-2 hover:bg-secondary rounded-2xl text-muted-foreground transition-all">
+                              <MoreVertical className="w-4 h-4" />
+                            </button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-[180px] p-2 bg-card/95 backdrop-blur-3xl border-white/10 shadow-2xl rounded-2xl animate-in fade-in-0 zoom-in-95">
+                            <DropdownMenuItem 
+                              className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-[10px] font-bold text-success hover:bg-success/10 transition-colors uppercase cursor-pointer"
+                              onClick={async () => { await supabase.from(activeTab === 'subjects' ? 'profiles' : 'admins').update({ status: 'active' }).eq('id', u.id); fetchData(); }}
+                            >
+                              <UserCheck className="w-3.5 h-3.5" /> Approve Access
+                            </DropdownMenuItem>
+                            
+                            <DropdownMenuItem 
+                              className="flex items-center gap-2.5 px-3 py-2 rounded-2xl text-[10px] font-bold text-orange-400 hover:bg-orange-500/10 transition-colors uppercase cursor-pointer"
+                              onClick={async () => { await supabase.from(activeTab === 'subjects' ? 'profiles' : 'admins').update({ status: 'inactive' }).eq('id', u.id); fetchData(); }}
+                            >
+                              <Ban className="w-3.5 h-3.5" /> Restrict Access
+                            </DropdownMenuItem>
+                            
+                            <div className="h-px bg-white/5 my-1" />
+                            
+                            <DropdownMenuItem 
+                              className="flex items-center gap-2.5 px-3 py-2 rounded-2xl text-[10px] font-bold text-destructive hover:bg-destructive/10 transition-all uppercase cursor-pointer"
+                              onClick={async () => { if(confirm(`Purge entry?`)) { await supabase.from(activeTab === 'subjects' ? 'profiles' : 'admins').delete().eq('id', u.id); fetchData(); } }}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" /> Purge Matrix
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
                       </div>
                     </td>
                   </motion.tr>
@@ -190,32 +227,32 @@ const UserManagement = () => {
                             <div className="w-12 h-12 rounded-2xl bg-primary/10 flex items-center justify-center border border-primary/20"><UserPlus className="w-6 h-6 text-primary" /></div>
                             <div><h2 className="text-xl font-bold text-foreground overflow-none">Register Full Entry</h2><p className="text-[9px] text-muted-foreground uppercase font-black tracking-widest mt-0.5">High-Clearance Subject Profile</p></div>
                         </div>
-                        <button onClick={() => setIsModalOpen(false)} className="p-2 rounded-xl hover:bg-secondary text-muted-foreground transition-all"><X className="w-5 h-5" /></button>
+                        <button onClick={() => setIsModalOpen(false)} className="p-2 rounded-2xl hover:bg-secondary text-muted-foreground transition-all"><X className="w-5 h-5" /></button>
                     </div>
                     <form onSubmit={handleAddUser} className="space-y-4">
                        <div className="grid grid-cols-2 gap-4">
                           <div className="space-y-1.5"><label className="text-[9px] font-bold text-muted-foreground uppercase ml-1">Identity Full Name</label>
-                            <input required value={newUser.full_name} onChange={e => setNewUser({...newUser, full_name: e.target.value})} placeholder="e.g. Vikram Batra" className="w-full bg-secondary/30 border border-border rounded-xl px-4 py-3 text-xs focus:outline-none focus:border-primary" /></div>
+                            <input required value={newUser.full_name} onChange={e => setNewUser({...newUser, full_name: e.target.value})} placeholder="e.g. Vikram Batra" className="w-full bg-secondary/30 border border-border rounded-2xl px-4 py-3 text-xs focus:outline-none focus:border-primary" /></div>
                           <div className="space-y-1.5"><label className="text-[9px] font-bold text-muted-foreground uppercase ml-1">Assigned Department</label>
-                             <select value={newUser.department} onChange={e => setNewUser({...newUser, department: e.target.value})} className="w-full bg-secondary/30 border border-border rounded-xl px-4 py-3 text-xs font-bold font-mono">
+                             <select value={newUser.department} onChange={e => setNewUser({...newUser, department: e.target.value})} className="w-full bg-secondary/30 border border-border rounded-2xl px-4 py-3 text-xs font-bold font-mono">
                                 <option value="Cyber Cell">Cyber Cell</option><option value="Intelligence Wing">Intelligence Wing</option><option value="Forensic Dept">Forensic Dept</option><option value="Elite Force">Elite Force</option>
                              </select></div>
                        </div>
                        <div className="grid grid-cols-2 gap-4">
                           <div className="space-y-1.5"><label className="text-[9px] font-bold text-muted-foreground uppercase ml-1">Email Matrix</label>
-                             <input type="email" required value={newUser.email} onChange={e => setNewUser({...newUser, email: e.target.value})} placeholder="mail@node.osint" className="w-full bg-secondary/30 border border-border rounded-xl px-4 py-3 text-xs focus:outline-none focus:border-primary font-mono" /></div>
+                             <input type="email" required value={newUser.email} onChange={e => setNewUser({...newUser, email: e.target.value})} placeholder="mail@node.osint" className="w-full bg-secondary/30 border border-border rounded-2xl px-4 py-3 text-xs focus:outline-none focus:border-primary font-mono" /></div>
                           <div className="space-y-1.5"><label className="text-[9px] font-bold text-muted-foreground uppercase ml-1">Phone Vector</label>
-                             <input type="tel" required value={newUser.phone} onChange={e => setNewUser({...newUser, phone: e.target.value})} placeholder="+91 XXXXX XXXXX" className="w-full bg-secondary/30 border border-border rounded-xl px-4 py-3 text-xs focus:outline-none focus:border-primary font-mono" /></div>
+                             <input type="tel" required value={newUser.phone} onChange={e => setNewUser({...newUser, phone: e.target.value})} placeholder="+91 XXXXX XXXXX" className="w-full bg-secondary/30 border border-border rounded-2xl px-4 py-3 text-xs focus:outline-none focus:border-primary font-mono" /></div>
                        </div>
                        <div className="grid grid-cols-2 gap-4">
                           <div className="space-y-1.5"><label className="text-[9px] font-bold text-muted-foreground uppercase ml-1">Field Credentials</label>
-                             <input type="password" required value={newUser.password} onChange={e => setNewUser({...newUser, password: e.target.value})} placeholder="Set passcode" className="w-full bg-secondary/30 border border-border rounded-xl px-4 py-3 text-xs focus:outline-none focus:border-primary" /></div>
+                             <input type="password" required value={newUser.password} onChange={e => setNewUser({...newUser, password: e.target.value})} placeholder="Set passcode" className="w-full bg-secondary/30 border border-border rounded-2xl px-4 py-3 text-xs focus:outline-none focus:border-primary" /></div>
                           <div className="space-y-1.5"><label className="text-[9px] font-bold text-muted-foreground uppercase ml-1">Clearance Tier</label>
-                             <select value={newUser.level} onChange={e => setNewUser({...newUser, level: parseInt(e.target.value)})} className="w-full bg-secondary/30 border border-border rounded-xl px-4 py-3 text-xs font-bold font-mono">
+                             <select value={newUser.level} onChange={e => setNewUser({...newUser, level: parseInt(e.target.value)})} className="w-full bg-secondary/30 border border-border rounded-2xl px-4 py-3 text-xs font-bold font-mono">
                                 <option value={1}>L1 - Field</option><option value={2}>L2 - Senior</option><option value={3}>L3 - Elite</option>
                              </select></div>
                        </div>
-                       <button className="w-full py-4.5 bg-primary text-black rounded-xl text-[10px] font-black uppercase tracking-[0.25em] shadow-lg mt-2 overflow-hidden relative">Establish Subject Entry</button>
+                       <button className="w-full py-4.5 bg-primary text-black rounded-2xl text-[10px] font-black uppercase tracking-[0.25em] shadow-lg mt-2 overflow-hidden relative">Establish Subject Entry</button>
                     </form>
                   </>
                 ) : (
@@ -225,26 +262,26 @@ const UserManagement = () => {
                             <div className="w-12 h-12 rounded-2xl bg-destructive/10 flex items-center justify-center border border-destructive/20"><ShieldCheck className="w-6 h-6 text-destructive" /></div>
                             <div><h2 className="text-xl font-bold text-foreground">Grant Authority</h2><p className="text-[10px] text-destructive uppercase font-black tracking-widest mt-0.5 whitespace-nowrap overflow-hidden">Initializing Master Admin Access</p></div>
                         </div>
-                        <button onClick={() => setIsModalOpen(false)} className="p-2 rounded-xl hover:bg-secondary text-muted-foreground transition-all"><X className="w-5 h-5" /></button>
+                        <button onClick={() => setIsModalOpen(false)} className="p-2 rounded-2xl hover:bg-secondary text-muted-foreground transition-all"><X className="w-5 h-5" /></button>
                     </div>
                     <form onSubmit={handleCreateAdmin} className="space-y-4">
                        <div className="grid grid-cols-2 gap-4">
                           <div className="space-y-1.5"><label className="text-[9px] font-bold text-muted-foreground uppercase ml-1">Admin Legal Name</label>
-                             <input required value={newAdmin.full_name} onChange={e => setNewAdmin({...newAdmin, full_name: e.target.value})} placeholder="e.g. Rahul Sharma" className="w-full bg-secondary/40 border border-border rounded-xl px-4 py-3 text-xs focus:outline-none focus:border-destructive" /></div>
+                             <input required value={newAdmin.full_name} onChange={e => setNewAdmin({...newAdmin, full_name: e.target.value})} placeholder="e.g. Rahul Sharma" className="w-full bg-secondary/40 border border-border rounded-2xl px-4 py-3 text-xs focus:outline-none focus:border-destructive" /></div>
                           <div className="space-y-1.5"><label className="text-[9px] font-bold text-muted-foreground uppercase ml-1">Admin Department</label>
-                             <select value={newAdmin.department} onChange={e => setNewAdmin({...newAdmin, department: e.target.value})} className="w-full bg-secondary/40 border border-border rounded-xl px-4 py-3 text-xs font-bold font-mono">
+                             <select value={newAdmin.department} onChange={e => setNewAdmin({...newAdmin, department: e.target.value})} className="w-full bg-secondary/40 border border-border rounded-2xl px-4 py-3 text-xs font-bold font-mono">
                                 <option value="Cyber Cell">Cyber Cell</option><option value="Intelligence Wing">Intelligence Wing</option><option value="Forensic Dept">Forensic Dept</option><option value="Elite Force">Elite Force</option>
                              </select></div>
                        </div>
                        <div className="grid grid-cols-2 gap-4">
                           <div className="space-y-1.5"><label className="text-[9px] font-bold text-muted-foreground uppercase ml-1">Auth Email Matrix</label>
-                             <input type="email" required value={newAdmin.email} onChange={e => setNewAdmin({...newAdmin, email: e.target.value})} placeholder="admin@node.osint" className="w-full bg-secondary/40 border border-border rounded-xl px-4 py-3 text-xs focus:outline-none focus:border-destructive font-mono" /></div>
+                             <input type="email" required value={newAdmin.email} onChange={e => setNewAdmin({...newAdmin, email: e.target.value})} placeholder="admin@node.osint" className="w-full bg-secondary/40 border border-border rounded-2xl px-4 py-3 text-xs focus:outline-none focus:border-destructive font-mono" /></div>
                           <div className="space-y-1.5"><label className="text-[9px] font-bold text-muted-foreground uppercase ml-1">Auth Phone Vector</label>
-                             <input type="tel" required value={newAdmin.phone} onChange={e => setNewAdmin({...newAdmin, phone: e.target.value})} placeholder="+91 XXX..." className="w-full bg-secondary/40 border border-border rounded-xl px-4 py-3 text-xs focus:outline-none focus:border-destructive font-mono" /></div>
+                             <input type="tel" required value={newAdmin.phone} onChange={e => setNewAdmin({...newAdmin, phone: e.target.value})} placeholder="+91 XXX..." className="w-full bg-secondary/40 border border-border rounded-2xl px-4 py-3 text-xs focus:outline-none focus:border-destructive font-mono" /></div>
                        </div>
                        <div className="space-y-1.5"><label className="text-[9px] font-bold text-muted-foreground uppercase ml-1">Master Password Key</label>
-                          <input type="password" required value={newAdmin.password} onChange={e => setNewAdmin({...newAdmin, password: e.target.value})} placeholder="Set Master Credentials" className="w-full bg-secondary/40 border border-border rounded-xl px-4 py-3 text-xs focus:outline-none focus:border-destructive" /></div>
-                       <button className="w-full py-5 bg-destructive text-white rounded-xl text-[10px] font-black uppercase tracking-[0.25em] shadow-[0_10px_30px_rgba(239,68,68,0.2)] mt-2">Establish Master Authority</button>
+                          <input type="password" required value={newAdmin.password} onChange={e => setNewAdmin({...newAdmin, password: e.target.value})} placeholder="Set Master Credentials" className="w-full bg-secondary/40 border border-border rounded-2xl px-4 py-3 text-xs focus:outline-none focus:border-destructive" /></div>
+                       <button className="w-full py-5 bg-destructive text-white rounded-2xl text-[10px] font-black uppercase tracking-[0.25em] shadow-[0_10px_30px_rgba(239,68,68,0.2)] mt-2">Establish Master Authority</button>
                     </form>
                   </>
                 )}

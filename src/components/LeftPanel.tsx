@@ -68,11 +68,11 @@ export function LeftPanel() {
         <div className="glass-panel rounded-2xl flex-1 flex flex-col p-3 overflow-hidden">
           <div className="space-y-2 mt-2">
             {[1, 2, 3, 4, 5, 6, 7, 8].map(i => (
-              <Skeleton key={i} className="h-8 w-full rounded-xl bg-white/10" />
+              <Skeleton key={i} className="h-8 w-full rounded-2xl bg-white/10" />
             ))}
           </div>
           <div className="mt-auto">
-            <Skeleton className="h-8 w-full rounded-xl bg-white/10" />
+            <Skeleton className="h-8 w-full rounded-2xl bg-white/10" />
           </div>
         </div>
 
@@ -95,7 +95,7 @@ export function LeftPanel() {
           {isAdminRoute && (
             <Link
               to="/dashboard"
-              className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors mb-1"
+              className="flex items-center gap-2.5 px-3 py-2 rounded-2xl text-[11px] text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors mb-1"
             >
               <Shield className="w-3.5 h-3.5 flex-shrink-0" />
               <span>← User View</span>
@@ -114,7 +114,7 @@ export function LeftPanel() {
                 >
                   <Link
                     to={item.path}
-                    className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] font-medium transition-all ${
+                    className={`flex items-center gap-2.5 px-3 py-2 rounded-2xl text-[11px] font-medium transition-all ${
                       isActive
                         ? "bg-foreground text-background shadow-[0_0_15px_rgba(255,255,255,0.1)]"
                         : "text-secondary-foreground hover:bg-secondary hover:text-foreground"
@@ -132,7 +132,7 @@ export function LeftPanel() {
               <div className="border-t border-border my-1.5 mx-2" />
               <Link
                 to="/admin"
-                className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] text-secondary-foreground hover:bg-secondary hover:text-foreground transition-colors"
+                className="flex items-center gap-2.5 px-3 py-2 rounded-2xl text-[11px] text-secondary-foreground hover:bg-secondary hover:text-foreground transition-colors"
               >
                 <Shield className="w-3.5 h-3.5 flex-shrink-0" />
                 <span>Admin Panel</span>
@@ -145,7 +145,7 @@ export function LeftPanel() {
         <div className="px-2 py-2 border-t border-border">
           <button
             onClick={handleLogout}
-            className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] font-medium text-destructive hover:bg-destructive/10 w-full transition-colors"
+            className="flex items-center gap-2.5 px-3 py-2 rounded-2xl text-[11px] font-medium text-destructive hover:bg-destructive/10 w-full transition-colors"
           >
             <LogOut className="w-3.5 h-3.5 flex-shrink-0" />
             <span>Logout</span>
@@ -157,14 +157,14 @@ export function LeftPanel() {
       <div className="glass-panel-subtle rounded-2xl p-4 border border-primary/20 shadow-[0_0_20px_rgba(182,230,206,0.05)]">
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg bg-primary/10 flex items-center justify-center border border-primary/20">
+            <div className="w-7 h-7 rounded-xl bg-primary/10 flex items-center justify-center border border-primary/20">
               <Wallet className="w-3.5 h-3.5 text-primary" />
             </div>
             <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Credits</span>
           </div>
           <Link to="/wallet" className="text-[9px] font-bold text-primary hover:underline uppercase tracking-tighter">Top Up</Link>
         </div>
-        <div className="space-y-1">
+        <div className="bg-black/40 rounded-2xl p-4 flex items-center justify-between border border-white/5">
           <p className="text-xl font-mono font-bold text-foreground">₹ {profile?.credits?.toLocaleString() ?? "0"}</p>
           <div className="flex items-center gap-1.5">
             <div className="w-1.5 h-1.5 rounded-full bg-success animate-pulse shadow-[0_0_8px_#10b981]" />

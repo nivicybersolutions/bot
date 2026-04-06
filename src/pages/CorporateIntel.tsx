@@ -21,11 +21,11 @@ const CorporateIntel = () => {
             animate={{ opacity: 1, x: 0 }}
             transition={{ delay: index * 0.05 }}
             onClick={() => navigate(`/corporate-intel/${mod.id}`)} 
-            className="bg-card rounded-xl p-5 border border-border text-left card-hover group"
+            className="glass-panel-subtle rounded-3xl p-6 border border-white/5 text-left card-hover group"
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-lg bg-warning/10 flex items-center justify-center"><Building2 className="w-4 h-4 text-warning" /></div>
+                <div className="w-11 h-11 rounded-2xl bg-warning/10 flex items-center justify-center border border-warning/10"><Building2 className="w-5 h-5 text-warning" /></div>
                 <div>
                   <p className="text-sm font-medium text-foreground">{mod.name}</p>
                   <div className="flex items-center gap-3 mt-1">
