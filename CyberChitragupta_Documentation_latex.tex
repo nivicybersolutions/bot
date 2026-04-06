@@ -1,0 +1,1173 @@
+% ============================================================
+%  CYBER CHITRAGUPTA — Full Platform Documentation  v1.0.0
+%  Compile with: pdflatex (twice for TOC/refs)
+% ============================================================
+\documentclass[12pt, a4paper]{article}
+
+% ── Packages ──────────────────────────────────────────────
+\usepackage[a4paper, margin=2.5cm, top=3cm, bottom=3cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{colortbl}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{titletoc}
+\usepackage{tocloft}
+\usepackage{hyperref}
+\usepackage{mdframed}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usepackage{fontawesome5}
+\usepackage{setspace}
+\usepackage{parskip}
+\usepackage{soul}
+\usepackage{adjustbox}
+\usepackage{makecell}
+
+% ── Colour palette ────────────────────────────────────────
+\definecolor{PrimaryDark}{HTML}{1F3864}
+\definecolor{AccentBlue}{HTML}{2E5FAC}
+\definecolor{LightBlue}{HTML}{D9E2F3}
+\definecolor{RowAlt}{HTML}{EEF2FA}
+\definecolor{HeaderBG}{HTML}{1F3864}
+\definecolor{HeaderFG}{HTML}{FFFFFF}
+
+\definecolor{Purple}{HTML}{534AB7}
+\definecolor{PurpleBG}{HTML}{EEEDFE}
+\definecolor{PurpleText}{HTML}{3C3489}
+
+\definecolor{Blue}{HTML}{185FA5}
+\definecolor{BlueBG}{HTML}{E6F1FB}
+\definecolor{BlueText}{HTML}{0C447C}
+
+\definecolor{Amber}{HTML}{854F0B}
+\definecolor{AmberBG}{HTML}{FAEEDA}
+\definecolor{AmberText}{HTML}{633806}
+
+\definecolor{Coral}{HTML}{993C1D}
+\definecolor{CoralBG}{HTML}{FAECE7}
+\definecolor{CoralText}{HTML}{712B13}
+
+\definecolor{Gray}{HTML}{444441}
+\definecolor{GrayBG}{HTML}{F1EFE8}
+
+\definecolor{Teal}{HTML}{0F6E56}
+\definecolor{TealBG}{HTML}{E1F5EE}
+\definecolor{TealText}{HTML}{085041}
+
+\definecolor{GreenBG}{HTML}{EAF3DE}
+\definecolor{GreenText}{HTML}{27500A}
+\definecolor{Green}{HTML}{3B6D11}
+
+\definecolor{RedBG}{HTML}{FCEBEB}
+\definecolor{RedText}{HTML}{791F1F}
+\definecolor{Red}{HTML}{A32D2D}
+
+\definecolor{WarnBG}{HTML}{FFF8E1}
+\definecolor{WarnText}{HTML}{7a5a00}
+
+\definecolor{CodeBG}{HTML}{F0F4FF}
+\definecolor{CodeFG}{HTML}{2E5FAC}
+
+% ── Hyperref setup ────────────────────────────────────────
+\hypersetup{
+  colorlinks=true,
+  linkcolor=AccentBlue,
+  urlcolor=AccentBlue,
+  citecolor=AccentBlue,
+  pdftitle={Cyber Chitragupta -- Full Platform Documentation},
+  pdfauthor={Product Architecture Team},
+  pdfsubject={Internal Use Only},
+}
+
+% ── Section heading styles ────────────────────────────────
+\titleformat{\section}
+  {\Large\bfseries\color{PrimaryDark}}
+  {\colorbox{PrimaryDark}{\textcolor{white}{\thesection}}\quad}
+  {0pt}{}
+  [\vspace{-4pt}\textcolor{AccentBlue}{\rule{\linewidth}{1.5pt}}]
+
+\titleformat{\subsection}
+  {\large\bfseries\color{AccentBlue}}
+  {\thesubsection}
+  {1em}{}
+  [\vspace{-2pt}]
+
+\titleformat{\subsubsection}
+  {\normalsize\bfseries\color{PrimaryDark}}
+  {\thesubsubsection}
+  {1em}{}
+
+\titlespacing{\section}{0pt}{18pt}{10pt}
+\titlespacing{\subsection}{0pt}{14pt}{6pt}
+\titlespacing{\subsubsection}{0pt}{10pt}{4pt}
+
+% ── Header / footer ───────────────────────────────────────
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\textcolor{PrimaryDark}{\textbf{CYBER CHITRAGUPTA}} \textcolor{gray}{| Platform Documentation | Internal Use Only | v1.0.0}}
+\fancyhead[R]{\small\textcolor{gray}{April 2026}}
+\fancyfoot[C]{\small\textcolor{gray}{Confidential — Authorised Personnel Only \quad | \quad Page \thepage}}
+\renewcommand{\headrulewidth}{0.5pt}
+\renewcommand{\footrulewidth}{0.5pt}
+\renewcommand{\headrule}{\color{AccentBlue}\hrule width\headwidth height\headrulewidth}
+
+% ── Table helpers ─────────────────────────────────────────
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
+\newcolumntype{R}[1]{>{\raggedleft\arraybackslash}p{#1}}
+
+\newcommand{\hdr}[1]{\cellcolor{HeaderBG}\textcolor{HeaderFG}{\textbf{#1}}}
+\newcommand{\altrow}{\rowcolor{RowAlt}}
+\newcommand{\lblue}{\cellcolor{LightBlue}}
+
+% Table row spacing
+\renewcommand{\arraystretch}{1.3}
+
+% ── Inline code style ─────────────────────────────────────
+\newcommand{\code}[1]{\colorbox{CodeBG}{\textcolor{CodeFG}{\texttt{\small #1}}}}
+
+% ── Info boxes ────────────────────────────────────────────
+\newmdenv[
+  backgroundcolor=BlueBG,
+  linecolor=Blue,
+  linewidth=3pt,
+  leftline=true,
+  rightline=false,
+  topline=false,
+  bottomline=false,
+  innerleftmargin=12pt,
+  innertopmargin=8pt,
+  innerbottommargin=8pt,
+]{infobox}
+
+\newmdenv[
+  backgroundcolor=WarnBG,
+  linecolor=WarnText,
+  linewidth=3pt,
+  leftline=true,
+  rightline=false,
+  topline=false,
+  bottomline=false,
+  innerleftmargin=12pt,
+  innertopmargin=8pt,
+  innerbottommargin=8pt,
+]{warnbox}
+
+\newmdenv[
+  backgroundcolor=RedBG,
+  linecolor=Red,
+  linewidth=3pt,
+  leftline=true,
+  rightline=false,
+  topline=false,
+  bottomline=false,
+  innerleftmargin=12pt,
+  innertopmargin=8pt,
+  innerbottommargin=8pt,
+]{alertbox}
+
+\newmdenv[
+  backgroundcolor=GreenBG,
+  linecolor=Green,
+  linewidth=3pt,
+  leftline=true,
+  rightline=false,
+  topline=false,
+  bottomline=false,
+  innerleftmargin=12pt,
+  innertopmargin=8pt,
+  innerbottommargin=8pt,
+]{successbox}
+
+% ── Flow node command ─────────────────────────────────────
+\newcommand{\flownode}[3]{%
+  \colorbox{#1}{\parbox{\dimexpr\linewidth-2\fboxsep\relax}{%
+    \vspace{4pt}\textcolor{#2}{\small #3}\vspace{4pt}}}%
+}
+
+% ── Tag commands ──────────────────────────────────────────
+\newcommand{\tagcrit}{\colorbox{RedBG}{\textcolor{RedText}{\textbf{\tiny Critical}}}}
+\newcommand{\taghigh}{\colorbox{WarnBG}{\textcolor{WarnText}{\textbf{\tiny High}}}}
+\newcommand{\tagok}{\colorbox{GreenBG}{\textcolor{GreenText}{\textbf{\tiny Active}}}}
+\newcommand{\tagrest}{\colorbox{WarnBG}{\textcolor{WarnText}{\textbf{\tiny Restricted}}}}
+
+% ── List style ────────────────────────────────────────────
+\setlist[itemize]{
+  leftmargin=1.4em,
+  itemsep=3pt,
+  parsep=0pt,
+  topsep=4pt,
+  label={\textcolor{AccentBlue}{\small$\blacktriangleright$}}
+}
+
+% ============================================================
+\begin{document}
+% ============================================================
+
+% ── COVER PAGE ────────────────────────────────────────────
+\begin{titlepage}
+\pagecolor{PrimaryDark}
+\color{white}
+\vspace*{2cm}
+\begin{center}
+  {\fontsize{44}{50}\selectfont\textbf{CYBER}}
+  \quad
+  {\fontsize{44}{50}\selectfont\textbf{\textcolor{cyan}{CHITRAGUPTA}}}\\[12pt]
+  {\large\itshape\textcolor{white!60!PrimaryDark}{The Digital Ledger of the Cyber Age}}\\[32pt]
+  {\Large\textbf{\textcolor{white!80!PrimaryDark}{PRODUCT DOCUMENTATION}}}\\[48pt]
+
+  \begin{tabular}{@{}r@{\ \ }l@{}}
+    \textcolor{white!50!PrimaryDark}{Version} & \textbf{1.0.0}\\
+    \textcolor{white!50!PrimaryDark}{Date} & \textbf{April 2026}\\
+    \textcolor{white!50!PrimaryDark}{Status} & \textbf{Final — Ready for Development}\\
+    \textcolor{white!50!PrimaryDark}{Classification} & \textbf{Confidential}\\
+    \textcolor{white!50!PrimaryDark}{Prepared By} & \textbf{Product Architecture Team}\\
+  \end{tabular}\\[48pt]
+
+  \fbox{\parbox{10cm}{\centering\vspace{8pt}
+    \textbf{\textcolor{orange!80!white}{INTERNAL USE ONLY}}\\[4pt]
+    \textcolor{white!70!PrimaryDark}{\small Authorised personnel only. Do not distribute without prior written approval.}
+  \vspace{8pt}}}
+\end{center}
+\vfill
+\begin{center}
+  \textcolor{white!40!PrimaryDark}{\small cyberchitragupta.in \quad|\quad Confidential \quad|\quad \textcopyright\ 2026}
+\end{center}
+\nopagecolor
+\end{titlepage}
+
+% ── TOC ───────────────────────────────────────────────────
+\newpage
+\tableofcontents
+\newpage
+
+% ============================================================
+\section{Document Control \& Revision History}
+% ============================================================
+
+\begin{tabular}{@{}L{5cm}L{10.5cm}@{}}
+\toprule
+\lblue\textbf{Document Title} & Cyber Chitragupta --- Full Platform Documentation\\
+\altrow\lblue\textbf{Version} & 1.0.0\\
+\lblue\textbf{Status} & Final --- Ready for Development\\
+\altrow\lblue\textbf{Date Created} & April 2026\\
+\lblue\textbf{Last Updated} & April 2026\\
+\altrow\lblue\textbf{Author(s)} & Product Architecture Team\\
+\lblue\textbf{Reviewed By} & [Name, Role]\\
+\altrow\lblue\textbf{Approved By} & [Name, Role]\\
+\lblue\textbf{Department} & [Department Name]\\
+\altrow\lblue\textbf{Classification} & Internal Use Only --- Confidential\\
+\bottomrule
+\end{tabular}
+
+\subsection{Revision History}
+
+\begin{tabularx}{\linewidth}{@{}C{2cm}C{3cm}L{4cm}L{5.5cm}@{}}
+\hdr{Version} & \hdr{Date} & \hdr{Author} & \hdr{Summary of Changes}\\
+1.0.0 & April 2026 & Product Architecture Team & Initial full platform documentation created\\
+\altrow & & & \\
+\bottomrule
+\end{tabularx}
+
+% ============================================================
+\section{Executive Summary}
+% ============================================================
+
+Cyber Chitragupta is a futuristic, premium-tier cyber intelligence and OSINT investigation platform designed for law enforcement, digital forensic analysts, and cybersecurity students across India. Named after Chitragupta---the mythological keeper of cosmic records---the platform reimagines this as a digital ledger that tracks, records, and audits every interaction within a secure intelligence ecosystem.
+
+The platform aggregates 16 intelligence APIs across phone, email, vehicle, corporate, and financial investigation domains, delivering results through a CyberOS-style dark interface with glassmorphism aesthetics. A credit-based consumption model ensures fair use, while a multi-tier access system (Level 1 through Level 3) enforces strict control over capabilities.
+
+Every action---from login events to search queries, credit transactions to administrative decisions---is written to an immutable audit ledger.
+
+\subsection{Key Highlights}
+
+\begin{itemize}
+  \item 16 integrated intelligence API endpoints across 6 investigation domains
+  \item Three-tier user access model (Student, Advanced, Full Access) with backend enforcement
+  \item MAC address device binding --- users are restricted to pre-approved devices only
+  \item Phone OTP two-factor authentication layered on email + password login
+  \item 5-minute inactivity auto-logout with 30-second warning across all sessions
+  \item Immutable audit trail for every action, search, login, and admin decision
+  \item Credit-based consumption model with real-time wallet balance updates
+  \item CyberOS dark UI with glassmorphism, neon glow, Three.js nebula background
+  \item Full admin panel: user management, API governance, device management, reports
+\end{itemize}
+
+% ============================================================
+\section{Product Overview}
+% ============================================================
+
+\subsection{Platform Purpose \& Goals}
+
+\begin{itemize}
+  \item Deliver a production-grade investigation suite accessible to students, law enforcement, and forensic professionals
+  \item Enforce a credit-based economic model ensuring sustainable and trackable API consumption
+  \item Maintain tamper-evident accountability through an immutable audit trail
+  \item Provide a premium, immersive user experience reflecting the gravity of digital investigation work
+  \item Build a scalable, maintainable architecture supporting enterprise-level usage
+\end{itemize}
+
+\subsection{Target Users}
+
+\begin{tabularx}{\linewidth}{@{}L{3cm}L{4cm}L{3cm}L{4cm}@{}}
+\hdr{Segment} & \hdr{User Profile} & \hdr{Access Level} & \hdr{Primary Use Case}\\
+Students & Cybersecurity / forensics students & Level 1 --- Basic & Academic research, learning OSINT\\
+\altrow Law Enforcement & Police, CBI, cyber cell officers & Level 2 --- Advanced & Case investigation, identity verification\\
+Digital Forensic & Forensic analysts, ethical hackers & Level 3 --- Full & Deep intelligence gathering, corporate investigation\\
+\altrow Platform Admin & Operations team, super admins & Admin --- Full Control & Platform governance, user approval, API management\\
+\bottomrule
+\end{tabularx}
+
+% ============================================================
+\section{Technology Stack}
+% ============================================================
+
+\subsection{Frontend Technologies}
+
+\begin{tabularx}{\linewidth}{@{}L{3cm}L{3.5cm}L{1.8cm}L{5.5cm}@{}}
+\hdr{Layer} & \hdr{Technology} & \hdr{Version} & \hdr{Purpose}\\
+Framework & Next.js & 14 & SSR, SEO, file-based routing, API routes\\
+\altrow Language & TypeScript & 5.x & Type safety, better tooling, fewer runtime bugs\\
+Styling & Tailwind CSS & 3.x & Utility-first dark theme, responsive design\\
+\altrow Components & shadcn/ui & Latest & Accessible, headless, fully themeable UI components\\
+Animations & Framer Motion & 10.x & Page transitions, card animations, gesture handling\\
+\altrow Advanced FX & GSAP & 3.x & 3D coin flip, glitch effects, complex timelines\\
+3D Background & Three.js & r128 & Nebula particle system, space environment\\
+\altrow Charts & Recharts & 2.x & Admin analytics, usage charts, revenue graphs\\
+State & Zustand & 4.x & Lightweight global state for auth, credits, search\\
+\altrow Data Fetching & React Query & 5.x & Server state caching, background refetch, optimistic UI\\
+Forms & React Hook Form + Zod & Latest & Type-safe form validation and submission handling\\
+\altrow HTTP Client & Axios & 1.x & API calls with interceptors for auth token injection\\
+\bottomrule
+\end{tabularx}
+
+\subsection{Backend \& Infrastructure}
+
+\begin{tabularx}{\linewidth}{@{}L{3.8cm}L{4cm}L{6.5cm}@{}}
+\hdr{Service} & \hdr{Technology} & \hdr{Role}\\
+Primary BaaS & Supabase & PostgreSQL database, Auth, Storage, Realtime websockets, RLS\\
+\altrow API Layer & Next.js API Routes & Server-side intelligence proxy, credit logic, audit logging\\
+OTP / SMS & MSG91 / Twilio & Phone OTP dispatch and verification for 2FA\\
+\altrow File Storage & Supabase Storage & Private bucket for ID proof documents with signed URLs\\
+Cache / Rate Limit & Redis via Upstash & Session cache, module metadata, rate limiting\\
+\altrow Payments & Razorpay & Credit top-up payments, INR transactions, webhook handling\\
+Email & Resend & Transactional emails: welcome, activation, password reset\\
+\altrow Device Fingerprint & FingerprintJS Pro & MAC address binding, device identification\\
+Error Tracking & Sentry & Production error monitoring, alerting, stack traces\\
+\altrow Analytics & Vercel Analytics & Page views, performance metrics, user flows\\
+\bottomrule
+\end{tabularx}
+
+% ============================================================
+\section{Intelligence Tool Modules}
+% ============================================================
+
+\subsection{Module Overview}
+
+\begin{tabularx}{\linewidth}{@{}L{3.5cm}L{2.8cm}L{2.5cm}L{4.5cm}@{}}
+\hdr{Module Category} & \hdr{Sub-modules} & \hdr{Level Access} & \hdr{APIs Used}\\
+Phone Intelligence & 8 sub-modules & All Levels & \code{PHONE\_API\_ENDPOINT}\\
+\altrow Email Intelligence & 3 sub-modules & All Levels & Email provider APIs\\
+Vehicle Intelligence & 3 sub-modules & Level 2+ & \code{VEHICLE\_API, VNUM\_API}\\
+\altrow Corporate Intelligence & 3 sub-modules & Level 3 Only & \code{GST\_API, PAN\_GST\_API}\\
+Intel Modules & 4 sub-modules & Level 2+ & PAN, UPI, TELEGRAM, Crypto APIs\\
+\altrow Standalone Modules & 10 individual tools & Level 1--3 (varies) & AADHAAR, IFSC, IP, IMEI, FAMILY, CNIC\\
+\bottomrule
+\end{tabularx}
+
+\subsection{Phone Intelligence --- 8 Sub-Modules}
+
+\begin{itemize}
+  \item Director Phone Number --- retrieve company director contact from corporate registries \textbf{(30 credits)}
+  \item Mobile Number to Vehicle Details --- lookup vehicle registered to a mobile number \textbf{(16 credits)}
+  \item Mobile Breach Data Search --- check if mobile number appears in data breaches \textbf{(3 credits)}
+  \item Mobile to Bank Details --- access linked bank account information \textbf{(7 credits)}
+  \item Mobile to Multiple UPI Accounts --- discover all UPI handles for a phone number \textbf{(8 credits)}
+  \item Mobile Identity Advanced --- advanced identity verification and cross-reference \textbf{(15 credits)}
+  \item Mobile to LPG Details --- retrieve LPG gas connection details \textbf{(25 credits)}
+  \item Mobile Universal Intelligence --- comprehensive 360-degree mobile intelligence \textbf{(50 credits)}
+\end{itemize}
+
+\subsection{Email Intelligence --- 3 Sub-Modules}
+
+\begin{itemize}
+  \item Email to Social Profiles --- discover all social media accounts linked to an email address \textbf{(5 credits)}
+  \item Email Breach Lookup --- check if email appears in known data breaches or leaks \textbf{(3 credits)}
+  \item Email Universal Intelligence --- complete email profiling with domain analysis \textbf{(12 credits)}
+\end{itemize}
+
+\subsection{Vehicle Intelligence --- 3 Sub-Modules (Level 2+)}
+
+\begin{itemize}
+  \item Vehicle Details --- comprehensive vehicle information including owner, specifications, insurance \textbf{(7 credits)}
+  \item Vehicle Owner History --- complete ownership history, previous owners, transfer dates \textbf{(8 credits)}
+  \item Vehicle to Mobile Number --- discover mobile numbers associated with vehicle registration \textbf{(18 credits)}
+\end{itemize}
+
+\subsection{Corporate Intelligence --- 3 Sub-Modules (Level 3 Exclusive)}
+
+\begin{itemize}
+  \item GST Details Advanced --- deep GST profile including promoters, directors, and contact data \textbf{(15 credits)}
+  \item GST from PAN --- retrieve all GSTIN registrations associated with a PAN number \textbf{(8 credits)}
+  \item PAN to DIN --- retrieve DIN numbers linked to a provided PAN number \textbf{(10 credits)}
+\end{itemize}
+
+\subsection{Standalone Modules}
+
+\begin{tabularx}{\linewidth}{@{}L{4.5cm}L{2.5cm}L{2.5cm}L{4cm}@{}}
+\hdr{Module} & \hdr{Level} & \hdr{Credit Cost} & \hdr{API Endpoint}\\
+Aadhaar Card Lookup & Level 3 Only & 5 credits & \code{AADHAAR\_API}\\
+\altrow Family Member Details & Level 2+ & 5 credits & \code{FAMILY\_INFO\_API}\\
+IFSC Code Details & Level 2+ & 3 credits & \code{IFSC\_API}\\
+\altrow IP Address Geolocation & Level 2+ & 3 credits & \code{IP\_API}\\
+IMEI Number Info & Level 2+ & 5 credits & \code{PHONE\_API}\\
+\altrow Check Owner Mobile Number & Level 2+ & 10 credits & \code{PHONE\_API}\\
+GST Number Details & Level 3 Only & 5 credits & \code{GST\_API}\\
+\altrow Pincode Lookup & All Levels & 1 credit & \code{PINCODE\_API}\\
+CNIC Lookup & Level 2+ & 5 credits & \code{CNIC\_API}\\
+\bottomrule
+\end{tabularx}
+
+% ============================================================
+\section{User Authentication \& Access Control}
+% ============================================================
+
+\subsection{Registration Flow}
+
+\begin{itemize}
+  \item User navigates to platform URL --- redirected directly to login page (no public landing page)
+  \item Step 1 --- Personal Information: full name, email address, phone number, and role selection
+  \item Step 2 --- Phone Verification: 6-digit SMS OTP sent; user must verify phone ownership before proceeding
+  \item Step 3 --- Password Creation: user sets a secure password paired with email for future logins
+  \item Step 4 --- ID Proof Upload: identity document uploaded for admin review
+  \item Step 5 --- Device Registration: MAC address / device fingerprint captured and stored
+  \item Account placed in ``Pending Admin Approval'' status until admin reviews and assigns a level
+  \item User receives SMS and email confirmation on approval; account is immediately activated
+\end{itemize}
+
+\subsection{Login \& Session Management}
+
+\begin{itemize}
+  \item User enters email and password --- validated against the database
+  \item System performs MAC address check against user's registered devices
+  \item Unrecognised devices are blocked: \textit{``This device is not registered. Please contact your administrator.''}
+  \item Recognised devices proceed to SMS OTP dispatch (6-digit, valid for 5 minutes, single-use)
+  \item On OTP verification, user is routed to their level-appropriate dashboard
+  \item Inactivity timer begins immediately --- 5 minutes of inactivity triggers auto-logout
+  \item 30-second warning displayed at 4 minutes 30 seconds of inactivity
+  \item After 5 failed OTP attempts, account is locked and requires admin intervention
+  \item After 5 failed login attempts, account is locked for 15 minutes
+\end{itemize}
+
+\subsection{Roles \& Permissions}
+
+\begin{tabularx}{\linewidth}{@{}L{3cm}L{3.5cm}L{7cm}@{}}
+\hdr{Role} & \hdr{Access Level} & \hdr{Key Capabilities}\\
+Super Admin & Full system access & Manage all users, tools, credits, configs, audit logs\\
+\altrow Admin & Elevated internal & Manage users, approve registrations, device management, API management\\
+Level 3 --- Full & Digital forensic & All modules including Corporate Intelligence, Aadhaar, GST; Case ID; downloads\\
+\altrow Level 2 --- Advanced & Law enforcement & Vehicle, Intel, and Standalone modules; Case ID field; PDF/CSV export\\
+Level 1 --- Basic & Students & Phone and Email intelligence modules; no Case ID; no download/export\\
+\altrow Pending & Awaiting approval & No access until admin approves and assigns a level\\
+\bottomrule
+\end{tabularx}
+
+\subsection{Functional Requirements --- Authentication}
+
+\begin{tabularx}{\linewidth}{@{}C{1.2cm}L{10cm}C{2.5cm}@{}}
+\hdr{ID} & \hdr{Requirement} & \hdr{Priority}\\
+FR-01 & System shall authenticate users via email + password as the primary credential factor & \tagcrit\\
+\altrow FR-02 & System shall dispatch a 6-digit SMS OTP as a second factor after successful password verification & \tagcrit\\
+FR-03 & System shall verify the MAC address / device fingerprint before dispatching OTP --- unknown devices are blocked & \tagcrit\\
+\altrow FR-04 & OTP shall expire 5 minutes after dispatch and be single-use only & \tagcrit\\
+FR-05 & System shall auto-logout any session inactive for 5 consecutive minutes & \tagcrit\\
+\altrow FR-06 & System shall display a warning at 4 minutes 30 seconds of inactivity & \taghigh\\
+FR-07 & After 5 failed OTP attempts, account shall be locked and require admin intervention & \taghigh\\
+\altrow FR-08 & After 5 failed login attempts, account shall be locked for 15 minutes & \taghigh\\
+\bottomrule
+\end{tabularx}
+
+% ============================================================
+\section{Credit System}
+% ============================================================
+
+Cyber Chitragupta operates on a prepaid credit model. Users purchase credits and spend them to execute tool queries. Credits do not expire. Every transaction is recorded in the credit ledger for full transparency.
+
+\subsection{Credit Packs}
+
+\begin{tabularx}{\linewidth}{@{}L{2.5cm}L{2.5cm}L{2.5cm}L{6cm}@{}}
+\hdr{Pack} & \hdr{Credits} & \hdr{Price} & \hdr{Notes}\\
+Starter & 100 credits & \textrm{\rupee}[X] & Entry-level --- ideal for individual researchers / students\\
+\altrow Basic & 500 credits & \textrm{\rupee}[X] & [X]\% bonus credits included\\
+Pro & 2,000 credits & \textrm{\rupee}[X] & [X]\% bonus credits; priority support\\
+\altrow Enterprise & Custom & Custom & Volume pricing, SLA, dedicated account manager\\
+\bottomrule
+\end{tabularx}
+
+\subsection{Credit Deduction Rules}
+
+\begin{itemize}
+  \item Credits deducted atomically at query submission via database transaction --- before tool execution begins
+  \item Platform-side failures trigger automatic credit refund
+  \item Successful tool execution that returns no results still consumes credits --- query was executed
+  \item Admin can manually grant, adjust, or revoke credits for any user account
+  \item Low balance alerts: in-app notification when credits fall below a configured threshold
+\end{itemize}
+
+\subsection{Credit Transaction Flow}
+
+\begin{itemize}
+  \item User clicks Launch --- frontend sends \code{POST /api/query} with query data and JWT
+  \item API route validates JWT authenticity and expiry
+  \item API route checks user level against the minimum level required for the requested module
+  \item API route reads current wallet balance --- if insufficient, returns HTTP 402 Payment Required
+  \item If sufficient: PostgreSQL transaction deducts credits from wallets table
+  \item External intelligence API called with server-side environment-stored key
+  \item On success: result saved to \code{search\_history}, audit log entry appended, results returned
+  \item On failure: refund transaction restores credits, inserts refund record, saves search with `Failed' status
+  \item Supabase Realtime pushes updated wallet balance to all active clients for this user
+\end{itemize}
+
+% ============================================================
+\section{System Architecture}
+% ============================================================
+
+\subsection{High-Level Overview}
+
+Cyber Chitragupta follows a modern three-tier architecture with clear separation between the presentation layer, application logic, and data storage. All sensitive operations are performed exclusively on the server side.
+
+\begin{mdframed}[backgroundcolor=BlueBG, linecolor=Blue, linewidth=1pt, roundcorner=4pt, innerleftmargin=14pt, innerrightmargin=14pt, innertopmargin=10pt, innerbottommargin=10pt]
+\textcolor{PrimaryDark}{\textbf{CLIENT LAYER}} --- Next.js 14 (SSR + CSR) $\cdot$ Tailwind CSS $\cdot$ Framer Motion $\cdot$ Three.js $\cdot$ Zustand $\cdot$ React Query $\cdot$ FingerprintJS\\[6pt]
+\textcolor{PrimaryDark}{\textbf{API LAYER}} --- Next.js API Routes (server-side only)\\
+JWT validation $\cdot$ MAC check $\cdot$ Level enforcement $\cdot$ Rate limiting $\cdot$ Credit deduction $\cdot$ External API proxy $\cdot$ Audit logging\\[6pt]
+\textcolor{PrimaryDark}{\textbf{DATA LAYER}} --- Supabase PostgreSQL $\cdot$ Supabase Auth $\cdot$ Supabase Storage $\cdot$ Redis/Upstash (cache) $\cdot$ Supabase Realtime\\[6pt]
+\textcolor{PrimaryDark}{\textbf{EXTERNAL}} --- 16 Intelligence API endpoints $\cdot$ MSG91/Twilio (SMS) $\cdot$ Razorpay (payments) $\cdot$ Resend (email)
+\end{mdframed}
+
+\subsection{Core Components}
+
+\begin{tabularx}{\linewidth}{@{}L{4cm}L{9.5cm}@{}}
+\hdr{Component} & \hdr{Description}\\
+\code{AuthProvider} & Wraps application; manages JWT lifecycle, inactivity timer, and refresh token rotation\\
+\altrow\code{LevelGuard} & Higher-order component that validates user level before rendering any protected module page\\
+\code{ModuleCard} & Reusable card displaying sub-module name, description, credit cost, avg time, and Launch button\\
+\altrow\code{SearchForm} & Query input form with optional Case ID field (conditionally rendered based on user level)\\
+\code{ResultsViewer} & Structured data display with copy button and level-gated download/export options\\
+\altrow\code{CreditWidget} & Sidebar component showing real-time balance via Supabase Realtime subscription\\
+\code{InactivityTimer} & Global 5-minute countdown with warning modal at 4:30 and auto-logout trigger\\
+\altrow\code{AdminTable} & Reusable paginated and filterable table used across all admin list views\\
+\code{APIHealthDashboard} & Live status grid for all 16 endpoints with response times and success rates\\
+\altrow\code{NebulaBackground} & Three.js particle system rendering the animated space nebula background\\
+\bottomrule
+\end{tabularx}
+
+% ── 8.3 APPLICATION FLOW DIAGRAMS ─────────────────────────
+\subsection{Application Flow Diagrams}
+
+The following diagrams cover the complete user journey across all access levels --- from first-time registration through to authenticated intelligence searches, admin operations, and API management.
+
+% ── Flow A: Login & Entry ─────────────────────────────────
+\subsubsection{Flow A --- Login \& Entry}
+
+\textbf{\textcolor{PurpleText}{NEW USER --- REGISTRATION}}
+
+\begin{tabularx}{\linewidth}{@{}XX@{}}
+\cellcolor{PurpleBG}\textcolor{PurpleText}{\textbf{Step 1 --- Fill registration form}} &
+\cellcolor{PurpleBG}\textcolor{PurpleText}{\textbf{Step 2 --- Verify and submit}} \\
+\cellcolor{PurpleBG}\begin{itemize}[leftmargin=1em,topsep=2pt,itemsep=1pt,label={\textcolor{Purple}{$\triangleright$}}]
+  \item Enter full name
+  \item Enter email address \textit{[Login identifier --- locked permanently]}
+  \item Enter phone number \textit{[OTP only --- locked permanently]}
+  \item Select role: Student $\cdot$ Law Enforcement $\cdot$ Digital Forensic
+  \item Upload ID / proof document
+\end{itemize} &
+\cellcolor{PurpleBG}\begin{itemize}[leftmargin=1em,topsep=2pt,itemsep=1pt,label={\textcolor{Purple}{$\triangleright$}}]
+  \item Verify phone via OTP \textit{[SMS to entered number]}
+  \item Set password \textit{[Used with email to login]}
+  \item MAC address recorded \textit{[Device fingerprinted]}
+  \item Pending admin approval \textit{[Admin reviews ID + assigns level]}
+  \item Account activated \textit{[Confirmation by email + SMS]}
+\end{itemize}\\
+\end{tabularx}
+
+\vspace{8pt}\textbf{\textcolor{PurpleText}{RETURNING USER --- LOGIN FLOW}}
+
+\begin{mdframed}[backgroundcolor=GrayBG, linecolor=Gray, linewidth=0.5pt, innerleftmargin=10pt, innertopmargin=6pt, innerbottommargin=6pt]
+\begin{enumerate}[leftmargin=1.5em, topsep=2pt, itemsep=3pt, label=\textbf{\arabic{*}}]
+  \item User goes to login page \textit{[No landing page --- direct redirect]}
+  \item Enter email + password \textit{[Email is the permanent login identifier]}
+  \item Check MAC address of device \textit{[Is this a registered device for this account?]}
+  \item[\textbf{4a}] \colorbox{GreenBG}{\textcolor{GreenText}{\textbf{KNOWN DEVICE}}} $\rightarrow$ Proceed to OTP step
+  \item[\textbf{4b}] \colorbox{RedBG}{\textcolor{RedText}{\textbf{UNKNOWN DEVICE --- BLOCKED}}} $\rightarrow$ Contact admin to register device
+  \item Phone OTP sent via SMS \textit{[6-digit $\cdot$ expires 5 min $\cdot$ to registered phone]}
+  \item Enter OTP to verify
+  \item Level check $\rightarrow$ route to Level 1 / Level 2 / Level 3 / Admin dashboard
+\end{enumerate}
+\end{mdframed}
+
+\vspace{8pt}\textbf{\textcolor{WarnText}{INACTIVITY TIMEOUT --- ALL LEVELS}}
+
+\vspace{4pt}
+\begin{tabular}{@{}cccc@{}}
+\colorbox{WarnBG}{\parbox{3cm}{\centering\vspace{4pt}\textcolor{WarnText}{\textbf{5 min no activity}}\vspace{4pt}}} &
+$\rightarrow$ \colorbox{WarnBG}{\parbox{3cm}{\centering\vspace{4pt}\textcolor{WarnText}{\textbf{Warning at 4:30}\\``Logging out in 30s''}\vspace{4pt}}} &
+$\rightarrow$ \colorbox{RedBG}{\parbox{3cm}{\centering\vspace{4pt}\textcolor{RedText}{\textbf{Auto logout}\\Session + cookie cleared}\vspace{4pt}}} &
+$\rightarrow$ \colorbox{PurpleBG}{\parbox{3cm}{\centering\vspace{4pt}\textcolor{PurpleText}{\textbf{Redirect to login page}}\vspace{4pt}}}
+\end{tabular}
+
+% ── Flow B ────────────────────────────────────────────────
+\subsubsection{Flow B --- Level 1 (Student --- Basic Access)}
+
+\begin{tabular}{@{}ccc@{}}
+\cellcolor{RedBG}\textcolor{RedText}{\textbf{$\oslash$ No Case ID}} &
+\cellcolor{RedBG}\textcolor{RedText}{\textbf{$\oslash$ No Download / Export}} &
+\cellcolor{RedBG}\textcolor{RedText}{\textbf{$\oslash$ Screenshot Disabled}}\\
+\end{tabular}
+
+\vspace{6pt}\textbf{Sidebar:} Dashboard $\cdot$ Phone Intelligence $\cdot$ Email Intelligence $\cdot$ Search History $\cdot$ Profile (view only) $\cdot$ Wallet $\cdot$ Logout
+
+\vspace{6pt}
+\begin{tabularx}{\linewidth}{@{}XX@{}}
+\cellcolor{BlueBG}\textcolor{BlueText}{\textbf{Phone Intelligence --- 8 sub-modules}} &
+\cellcolor{PurpleBG}\textcolor{PurpleText}{\textbf{Email Intelligence --- 3 sub-modules}}\\
+\cellcolor{BlueBG}\begin{itemize}[leftmargin=1em,topsep=2pt,itemsep=1pt,label={\textcolor{Blue}{$\cdot$}}]
+  \item Director phone number
+  \item Mobile number to vehicle details
+  \item Mobile breach data search
+  \item Mobile to bank details
+  \item Mobile to multiple UPI accounts
+  \item Mobile identity advanced
+  \item Mobile to LPG details
+  \item Mobile universal intelligence
+\end{itemize} &
+\cellcolor{PurpleBG}\begin{itemize}[leftmargin=1em,topsep=2pt,itemsep=1pt,label={\textcolor{Purple}{$\cdot$}}]
+  \item Email to social profiles
+  \item Email breach lookup
+  \item Email universal intelligence
+\end{itemize}\\
+\end{tabularx}
+
+\vspace{6pt}\textbf{Search Flow:}
+
+\begin{tabular}{@{}cccccccc@{}}
+\cellcolor{BlueBG}\textcolor{BlueText}{\small\textbf{Pick sub-module}} & $\rightarrow$ &
+\cellcolor{RedBG}\textcolor{RedText}{\small\textbf{Case ID --- DISABLED}} & $\rightarrow$ &
+\cellcolor{BlueBG}\textcolor{BlueText}{\small\textbf{Enter query + Launch}} & $\rightarrow$ &
+\cellcolor{GreenBG}\textcolor{GreenText}{\small\textbf{Results page (view only)}}
+\end{tabular}
+
+% ── Flow C ────────────────────────────────────────────────
+\subsubsection{Flow C --- Level 2 (Law Enforcement --- Advanced Access)}
+
+\textbf{Sidebar:} Dashboard $\cdot$ Phone $\cdot$ Email $\cdot$ Vehicle Intel $\cdot$ Intel Modules $\cdot$ Standalone Modules $\cdot$ Search History $\cdot$ Profile $\cdot$ Wallet $\cdot$ Logout
+
+\vspace{6pt}\textcolor{AmberText}{\textbf{All Level 1 modules included, plus:}}
+
+\vspace{4pt}
+\begin{tabularx}{\linewidth}{@{}XXX@{}}
+\cellcolor{AmberBG}\textcolor{AmberText}{\textbf{Vehicle Intelligence}} &
+\cellcolor{AmberBG}\textcolor{AmberText}{\textbf{Intel Modules}} &
+\cellcolor{AmberBG}\textcolor{AmberText}{\textbf{Standalone Modules}}\\
+\cellcolor{AmberBG}\begin{itemize}[leftmargin=1em,topsep=2pt,itemsep=1pt,label={\textcolor{Amber}{$\cdot$}}]
+  \item Vehicle details
+  \item Vehicle owner history
+  \item Vehicle to mobile number
+\end{itemize} &
+\cellcolor{AmberBG}\begin{itemize}[leftmargin=1em,topsep=2pt,itemsep=1pt,label={\textcolor{Amber}{$\cdot$}}]
+  \item PAN lookup
+  \item UPI investigation
+  \item Telegram intelligence
+  \item Crypto investigation
+\end{itemize} &
+\cellcolor{AmberBG}\begin{itemize}[leftmargin=1em,topsep=2pt,itemsep=1pt,label={\textcolor{Amber}{$\cdot$}}]
+  \item IFSC code details
+  \item IP address geolocation
+  \item IMEI number info
+  \item Family member details
+\end{itemize}\\
+\end{tabularx}
+
+\vspace{6pt}\textbf{Search Flow:}
+
+\begin{tabular}{@{}ccccccccc@{}}
+\cellcolor{AmberBG}\textcolor{AmberText}{\small\textbf{Pick module}} & $\rightarrow$ &
+\cellcolor{AmberBG}\textcolor{AmberText}{\small\textbf{Case ID (opt.)}} & $\rightarrow$ &
+\cellcolor{AmberBG}\textcolor{AmberText}{\small\textbf{Enter query}} & $\rightarrow$ &
+\cellcolor{GreenBG}\textcolor{GreenText}{\small\textbf{Results}} & $\rightarrow$ &
+\cellcolor{AmberBG}\textcolor{AmberText}{\small\textbf{Download}}
+\end{tabular}
+
+% ── Flow D ────────────────────────────────────────────────
+\subsubsection{Flow D --- Level 3 (Digital Forensic --- Full Access)}
+
+\textbf{Sidebar:} Dashboard $\cdot$ Phone $\cdot$ Email $\cdot$ Vehicle $\cdot$ Corporate Intel $\cdot$ Intel Modules $\cdot$ Standalone $\cdot$ Search History $\cdot$ Profile $\cdot$ Wallet $\cdot$ Logout
+
+\vspace{6pt}\textcolor{CoralText}{\textbf{All L1 + L2 modules included, plus L3 exclusive:}}
+
+\vspace{4pt}
+\begin{tabularx}{\linewidth}{@{}XX@{}}
+\cellcolor{CoralBG}\textcolor{CoralText}{\textbf{Corporate Intelligence --- L3 Exclusive}} &
+\cellcolor{CoralBG}\textcolor{CoralText}{\textbf{Exclusive Standalone --- L3 Only}}\\
+\cellcolor{CoralBG}\begin{itemize}[leftmargin=1em,topsep=2pt,itemsep=1pt,label={\textcolor{Coral}{$\cdot$}}]
+  \item GST details advanced
+  \item GST from PAN
+  \item PAN to DIN
+\end{itemize} &
+\cellcolor{CoralBG}\begin{itemize}[leftmargin=1em,topsep=2pt,itemsep=1pt,label={\textcolor{Coral}{$\cdot$}}]
+  \item Aadhaar card lookup
+  \item Check owner mobile number
+  \item Mobile number owner info
+  \item GST number details
+\end{itemize}\\
+\end{tabularx}
+
+\vspace{6pt}\textbf{Search Flow:}
+
+\begin{tabular}{@{}ccccccccc@{}}
+\cellcolor{CoralBG}\textcolor{CoralText}{\small\textbf{Pick any module}} & $\rightarrow$ &
+\cellcolor{CoralBG}\textcolor{CoralText}{\small\textbf{Case ID (opt.)}} & $\rightarrow$ &
+\cellcolor{CoralBG}\textcolor{CoralText}{\small\textbf{Enter query}} & $\rightarrow$ &
+\cellcolor{GreenBG}\textcolor{GreenText}{\small\textbf{Results}} & $\rightarrow$ &
+\cellcolor{CoralBG}\textcolor{CoralText}{\small\textbf{Export}}
+\end{tabular}
+
+% ── Flow E ────────────────────────────────────────────────
+\subsubsection{Flow E --- Admin Panel}
+
+\textbf{Sidebar:} Dashboard $\cdot$ User Management $\cdot$ Add Admin/User $\cdot$ MAC Binding $\cdot$ Access Control $\cdot$ Credit Management $\cdot$ API Management $\cdot$ Audit Logs $\cdot$ Reports $\cdot$ Profile $\cdot$ Logout
+
+\vspace{6pt}\textbf{Admin Login:}
+
+\begin{tabular}{@{}ccccccc@{}}
+\cellcolor{GrayBG}\textcolor{Gray}{\small\textbf{Email + password}} & $\rightarrow$ &
+\cellcolor{GrayBG}\textcolor{Gray}{\small\textbf{MAC check (admin device)}} & $\rightarrow$ &
+\cellcolor{GrayBG}\textcolor{Gray}{\small\textbf{Phone OTP}} & $\rightarrow$ &
+\cellcolor{GreenBG}\textcolor{GreenText}{\small\textbf{Admin dashboard}}
+\end{tabular}
+
+\vspace{8pt}
+\begin{tabularx}{\linewidth}{@{}XXX@{}}
+\cellcolor{GrayBG}\textcolor{Gray}{\textbf{User Management}} &
+\cellcolor{GrayBG}\textcolor{Gray}{\textbf{Add Admin / User}} &
+\cellcolor{GrayBG}\textcolor{Gray}{\textbf{MAC Binding}}\\
+\cellcolor{GrayBG}\begin{itemize}[leftmargin=1em,topsep=2pt,itemsep=1pt,label={\textcolor{Gray}{$\cdot$}}]
+  \item Review pending registrations
+  \item Approve / reject + assign level
+  \item Block / suspend / reactivate
+  \item Change user level (1$\rightarrow$2$\rightarrow$3)
+  \item Cannot change email or phone
+\end{itemize} &
+\cellcolor{GrayBG}\begin{itemize}[leftmargin=1em,topsep=2pt,itemsep=1pt,label={\textcolor{Gray}{$\cdot$}}]
+  \item Fill user form: name $\cdot$ email $\cdot$ phone
+  \item Assign level (1 / 2 / 3)
+  \item Set temporary password
+  \item Account created instantly
+  \item Credentials sent via SMS + email
+\end{itemize} &
+\cellcolor{GrayBG}\begin{itemize}[leftmargin=1em,topsep=2pt,itemsep=1pt,label={\textcolor{Gray}{$\cdot$}}]
+  \item View all registered devices
+  \item Approve new device request
+  \item Revoke / block specific MAC
+  \item Force logout all sessions
+  \item Flag suspicious attempts
+\end{itemize}\\
+\cellcolor{GrayBG!60}\textcolor{Gray}{\textbf{Access Control}} &
+\cellcolor{GrayBG!60}\textcolor{Gray}{\textbf{Credit Management}} &
+\cellcolor{GrayBG!60}\textcolor{Gray}{\textbf{Audit Logs}}\\
+\cellcolor{GrayBG!60}\begin{itemize}[leftmargin=1em,topsep=2pt,itemsep=1pt,label={\textcolor{Gray}{$\cdot$}}]
+  \item Set module visibility per level
+  \item Enable / disable modules globally
+  \item Level 1 locks enforced
+  \item 5 min inactivity rule --- all levels
+  \item Force logout any user
+\end{itemize} &
+\cellcolor{GrayBG!60}\begin{itemize}[leftmargin=1em,topsep=2pt,itemsep=1pt,label={\textcolor{Gray}{$\cdot$}}]
+  \item View balance per user
+  \item Add / deduct / adjust credits
+  \item Refund failed query credits
+  \item All transactions + revenue
+  \item Export credit reports
+\end{itemize} &
+\cellcolor{GrayBG!60}\begin{itemize}[leftmargin=1em,topsep=2pt,itemsep=1pt,label={\textcolor{Gray}{$\cdot$}}]
+  \item Search logs: user $\cdot$ module $\cdot$ time
+  \item Credits deducted per search
+  \item All logins + OTP attempts
+  \item Auto-logout events logged
+  \item Immutable --- append-only
+\end{itemize}\\
+\end{tabularx}
+
+% ── Flow F ────────────────────────────────────────────────
+\subsubsection{Flow F --- API Management}
+
+\textcolor{TealText}{\textbf{Current Active APIs --- 16 Endpoints}}
+
+\begin{tabularx}{\linewidth}{@{}L{5cm}L{4.5cm}C{1.5cm}C{2cm}@{}}
+\hdr{Environment Variable} & \hdr{Module Category} & \hdr{Level} & \hdr{Status}\\
+\code{PHONE\_API\_ENDPOINT} & Phone Intelligence $\cdot$ 8 sub-modules & 1+ & \tagok\\
+\altrow\code{AADHAAR\_API\_ENDPOINT} & Standalone $\cdot$ Aadhaar Lookup & 3 & \tagok\\
+\code{FAMILY\_INFO\_API\_ENDPOINT} & Standalone $\cdot$ Family Member Details & 2+ & \tagok\\
+\altrow\code{IFSC\_API\_ENDPOINT} & Standalone $\cdot$ IFSC Code Details & 2+ & \tagok\\
+\code{IP\_API\_ENDPOINT} & Standalone $\cdot$ IP Address Geolocation & 2+ & \tagok\\
+\altrow\code{TELEGRAM\_INFO\_API} & Intel Modules $\cdot$ Telegram & 2+ & \tagok\\
+\code{GST\_API\_ENDPOINT} & Corporate Intel $\cdot$ L3 + Standalone GST & 3 & \tagok\\
+\altrow\code{PAN\_API\_ENDPOINT} & Intel Modules $\cdot$ PAN Lookup & 2+ & \tagok\\
+\code{PAN\_GST\_API\_ENDPOINT} & Corporate Intel $\cdot$ GST from PAN & 3 & \tagok\\
+\altrow\code{VNUM\_API\_ENDPOINT} & Vehicle Intelligence $\cdot$ Vehicle Number & 2+ & \tagok\\
+\code{PINCODE\_API\_ENDPOINT} & Standalone $\cdot$ Pincode Lookup & 1+ & \tagok\\
+\altrow\code{CNIC\_API\_ENDPOINT} & Standalone $\cdot$ CNIC Lookup & 2+ & \tagok\\
+\code{UPI\_API\_ENDPOINT} & Intel Modules $\cdot$ UPI Investigation & 2+ & \tagok\\
+\altrow\code{CHALLAN\_API\_ENDPOINT} & Vehicle Intel $\cdot$ Challan History & 2+ & \tagok\\
+\code{SMS\_BOMBER\_API} & Admin Only $\cdot$ Restricted Use & Admin & \tagrest\\
+\altrow\code{VEHICLE\_API\_ENDPOINT} & Vehicle Intelligence $\cdot$ Full Details & 2+ & \tagok\\
+\bottomrule
+\end{tabularx}
+
+\vspace{8pt}
+\begin{tabularx}{\linewidth}{@{}XXX@{}}
+\cellcolor{TealBG}\textcolor{TealText}{\textbf{Add New API}} &
+\cellcolor{TealBG}\textcolor{TealText}{\textbf{Edit Existing API}} &
+\cellcolor{TealBG}\textcolor{TealText}{\textbf{Remove API}}\\
+\cellcolor{TealBG}\begin{itemize}[leftmargin=1em,topsep=2pt,itemsep=1pt,label={\textcolor{Teal}{$\cdot$}}]
+  \item Enter API name / key
+  \item Set endpoint URL
+  \item Assign to module / level
+  \item Set credit cost per call
+  \item Test endpoint before activating
+  \item Activate $\rightarrow$ live immediately
+\end{itemize} &
+\cellcolor{TealBG}\begin{itemize}[leftmargin=1em,topsep=2pt,itemsep=1pt,label={\textcolor{Teal}{$\cdot$}}]
+  \item Select API from list
+  \item Update endpoint URL / key
+  \item Change assigned level
+  \item Change credit cost
+  \item Toggle active / inactive
+  \item Re-test endpoint
+\end{itemize} &
+\cellcolor{TealBG}\begin{itemize}[leftmargin=1em,topsep=2pt,itemsep=1pt,label={\textcolor{Teal}{$\cdot$}}]
+  \item Select API to remove
+  \item Check which modules use it
+  \item Unassign from all modules first
+  \item Confirm removal
+  \item API deactivated + logged in audit trail
+\end{itemize}\\
+\end{tabularx}
+
+% ============================================================
+\section{Database Design}
+% ============================================================
+
+The database uses PostgreSQL 15 via Supabase. All tables are protected by Row Level Security (RLS) policies.
+
+\begin{alertbox}
+\textbf{$\triangle$\ Security Note:} The \code{audit\_logs} table has NO UPDATE policy and NO DELETE policy enforced at the Row Level Security level --- not just the application level. This ensures the audit trail remains immutable even if application code is compromised. Only INSERT is permitted.
+\end{alertbox}
+
+\subsection{users --- Platform Users}
+
+\begin{tabularx}{\linewidth}{@{}L{2.8cm}L{2.8cm}L{3cm}L{4.8cm}@{}}
+\hdr{Column} & \hdr{Type} & \hdr{Constraint} & \hdr{Description}\\
+\code{id} & UUID & PRIMARY KEY & Generated by Supabase Auth\\
+\altrow\code{email} & TEXT & UNIQUE, NOT NULL & Login identifier --- IMMUTABLE\\
+\code{phone} & TEXT & UNIQUE, NOT NULL & OTP recipient --- IMMUTABLE\\
+\altrow\code{role} & ENUM & NOT NULL & student $|$ law\_enforcement $|$ digital\_forensic\\
+\code{level} & SMALLINT & DEFAULT 0 & 0=pending, 1=basic, 2=advanced, 3=full\\
+\altrow\code{status} & ENUM & DEFAULT pending & pending $|$ active $|$ blocked $|$ suspended\\
+\code{created\_at} & TIMESTAMPTZ & DEFAULT NOW() & Account creation timestamp\\
+\bottomrule
+\end{tabularx}
+
+\subsection{devices --- MAC Address Binding}
+
+\begin{tabularx}{\linewidth}{@{}L{2.8cm}L{2.8cm}L{3cm}L{4.8cm}@{}}
+\hdr{Column} & \hdr{Type} & \hdr{Constraint} & \hdr{Description}\\
+\code{user\_id} & UUID & FK users.id & Owner of this device registration\\
+\altrow\code{fingerprint} & TEXT & NOT NULL & FingerprintJS visitor ID\\
+\code{status} & ENUM & NOT NULL & pending $|$ approved $|$ revoked $|$ blocked\\
+\altrow\code{last\_seen\_at} & TIMESTAMPTZ & NULL & Updated on every successful login\\
+\bottomrule
+\end{tabularx}
+
+\subsection{wallets --- Credit Balances}
+
+\begin{tabularx}{\linewidth}{@{}L{2.8cm}L{3.2cm}L{3cm}L{4.4cm}@{}}
+\hdr{Column} & \hdr{Type} & \hdr{Constraint} & \hdr{Description}\\
+\code{user\_id} & UUID & FK users.id, UNIQUE & One wallet per user\\
+\altrow\code{balance} & NUMERIC(10,2) & DEFAULT 0 & Current available credit balance\\
+\code{total\_used} & NUMERIC(10,2) & DEFAULT 0 & Lifetime credits consumed\\
+\altrow\code{total\_topped} & NUMERIC(10,2) & DEFAULT 0 & Lifetime credits purchased\\
+\bottomrule
+\end{tabularx}
+
+\subsection{audit\_logs --- Immutable Action Ledger}
+
+\begin{tabularx}{\linewidth}{@{}L{2.8cm}L{2.8cm}L{3cm}L{4.8cm}@{}}
+\hdr{Column} & \hdr{Type} & \hdr{Constraint} & \hdr{Description}\\
+\code{actor\_id} & UUID & NOT NULL & ID of user or admin who performed the action\\
+\altrow\code{actor\_type} & ENUM & NOT NULL & user $|$ admin\\
+\code{action} & TEXT & NOT NULL & e.g. LOGIN, SEARCH, APPROVE\_USER\\
+\altrow\code{details} & JSONB & NOT NULL & Full context: module, query input, result status\\
+\code{ip\_address} & INET & NULL & Client IP address at time of action\\
+\altrow\code{created\_at} & TIMESTAMPTZ & DEFAULT NOW() & Immutable --- cannot be updated or deleted\\
+\bottomrule
+\end{tabularx}
+
+% ============================================================
+\section{Security Architecture}
+% ============================================================
+
+\subsection{Authentication Security}
+
+\begin{itemize}
+  \item Passwords hashed using bcrypt with minimum 12 salt rounds --- never stored in plaintext
+  \item JWT access tokens: 15-minute expiry, signed with RS256 asymmetric key
+  \item Refresh tokens: 7-day expiry, stored in httpOnly + Secure + SameSite=Strict cookies
+  \item OTP: 6-digit cryptographically random, single-use, expires in 5 minutes, max 5 attempts
+  \item Brute force protection: 5 failed login attempts triggers 15-minute account lockout
+  \item MAC address binding: stolen credentials are useless on an unregistered device
+  \item Session timeout: 5-minute inactivity auto-logout prevents unattended session exploitation
+\end{itemize}
+
+\subsection{Vulnerability Mitigations}
+
+\begin{tabularx}{\linewidth}{@{}L{3.5cm}L{3.5cm}L{6.5cm}@{}}
+\hdr{Vulnerability} & \hdr{Mitigation} & \hdr{Implementation}\\
+SQL Injection & Parameterised queries only & Prisma ORM and Supabase client --- never raw SQL from user input\\
+\altrow XSS & Automatic output encoding & React auto-escapes all rendered values; \code{dangerouslySetInnerHTML} never used\\
+CSRF & SameSite cookie + CSRF token & SameSite=Strict on all cookies prevents cross-origin request forgery\\
+\altrow IDOR & Row Level Security policies & Users can only read/write their own records --- enforced at DB level\\
+Credential Stuffing & Rate limiting + MAC binding & 5-attempt lockout plus device restriction prevents automated attacks\\
+\altrow Clickjacking & X-Frame-Options: DENY & Set via Next.js security headers --- prevents iframe embedding\\
+Sensitive Data Leakage & Server-side API proxy & API keys never reach the client bundle under any circumstances\\
+\altrow Privilege Escalation & Backend level enforcement & User level checked server-side on every single API request\\
+Session Hijacking & httpOnly cookies + timeout & Tokens unreachable by JS; 5-minute timeout limits exposure window\\
+\altrow DoS / Rate Abuse & Redis rate limiter + timeouts & 100 req/min per user; 30-second timeout on all external API calls\\
+\bottomrule
+\end{tabularx}
+
+\subsection{Security Headers}
+
+\begin{tabularx}{\linewidth}{@{}L{5cm}L{5cm}L{3.5cm}@{}}
+\hdr{Header} & \hdr{Value} & \hdr{Purpose}\\
+\code{Strict-Transport-Security} & max-age=63072000; includeSubDomains & Force HTTPS for 2 years\\
+\altrow\code{X-Frame-Options} & DENY & Block all iframe embedding\\
+\code{X-Content-Type-Options} & nosniff & Prevent MIME-type sniffing\\
+\altrow\code{Referrer-Policy} & origin-when-cross-origin & Limit referrer data\\
+\code{Permissions-Policy} & camera=(), microphone=() & Block unnecessary browser APIs\\
+\altrow\code{Content-Security-Policy} & default-src 'self'; connect-src *.supabase.co & Restrict resource origins\\
+\bottomrule
+\end{tabularx}
+
+% ============================================================
+\section{Admin Panel}
+% ============================================================
+
+Restricted to Admin and Super Admin roles. Accessed via a separate route or subdomain, requires MAC address verification and phone OTP. All actions are immutably logged.
+
+\begin{tabularx}{\linewidth}{@{}L{4cm}L{9.5cm}@{}}
+\hdr{Admin Module} & \hdr{Description}\\
+Admin Dashboard & Overview stats: pending users, active sessions, credits issued, recent searches, API health summary\\
+\altrow User Management & Pending approvals, approve/reject with level assignment, block/unblock, history view, direct user creation\\
+MAC Binding Management & Device list per user, approve/revoke actions, block specific MACs, force logout from device\\
+\altrow API Management & Full CRUD for all 16 API endpoints, test runner, health dashboard, add/edit/remove workflow\\
+Credit Management & Per-user credit controls, grant/adjust/revoke credits, revenue overview, export CSV\\
+\altrow Audit Logs & Filterable, paginated full log table with search by user, action, and date range\\
+Reports \& Analytics & Recharts visualisations: module usage, revenue trends, user activity, API performance\\
+\altrow System Configuration & Platform settings, email templates, feature flags, maintenance mode\\
+\bottomrule
+\end{tabularx}
+
+% ============================================================
+\section{Deployment \& Implementation Plan}
+% ============================================================
+
+\subsection{Environments}
+
+\begin{tabularx}{\linewidth}{@{}L{3cm}L{4cm}L{2.5cm}L{4cm}@{}}
+\hdr{Environment} & \hdr{Purpose} & \hdr{Access} & \hdr{URL}\\
+Development & Local development and unit testing & Developers only & localhost\\
+\altrow Staging / QA & Integration testing, QA, pre-release & Internal team & staging.cyberchitragupta.in\\
+Production & Live platform for end users & All verified users & cyberchitragupta.in\\
+\bottomrule
+\end{tabularx}
+
+\subsection{Implementation Phases}
+
+\begin{tabularx}{\linewidth}{@{}L{4cm}L{2.5cm}L{7cm}@{}}
+\hdr{Phase} & \hdr{Timeline} & \hdr{Key Deliverables}\\
+Phase 1 --- Setup \& Foundation & Weeks 1--2 & Project scaffolding, Supabase setup, database schema with RLS, CI/CD pipeline, base layout, Redis configuration\\
+\altrow Phase 2 --- Core Features & Weeks 3--5 & Registration flow, login flow with MAC + OTP, all 16 API proxy routes, module pages, results display, search history, wallet and credit system\\
+Phase 3 --- Admin Panel & Weeks 6--7 & Complete admin panel: user management, MAC binding, API management, credit controls, audit logs, analytics dashboard\\
+\altrow Phase 4 --- UI/UX Enhancement & Weeks 8--9 & Three.js nebula background, 3D coin animation, Framer Motion page transitions, glassmorphism cards, screenshot protection, mobile responsiveness\\
+Phase 5 --- Deployment & Week 10 & Production deployment, custom domain, load testing (500 concurrent users), OWASP security audit, backup configuration\\
+\altrow Phase 6 --- Optimisation \& Scaling & Weeks 11--12 & Query indexing, Redis caching, React Query stale-while-revalidate, API response caching, RLS policy review\\
+\bottomrule
+\end{tabularx}
+
+\subsection{Non-Functional Requirements}
+
+\subsubsection{Performance}
+\begin{itemize}
+  \item API response time: 95th percentile (p95) under 3 seconds for all intelligence queries
+  \item Dashboard load time: under 1.5 seconds on standard broadband connection
+  \item Concurrent session support: 500 simultaneous active sessions without degradation
+  \item Database query time: under 100ms for all indexed queries
+  \item Real-time credit balance update: under 500ms after query completion
+\end{itemize}
+
+\subsubsection{Security \& Reliability}
+\begin{itemize}
+  \item All data in transit encrypted via TLS 1.3 --- enforced by Vercel and Supabase
+  \item Passwords hashed using bcrypt with minimum 12 salt rounds
+  \item Uptime SLA: 99.5\% monthly availability
+  \item Automated database backups every 6 hours via Supabase
+  \item Health monitoring on all 16 API endpoints with SMS and email alerts on downtime
+  \item Graceful degradation: platform continues functioning if individual intelligence APIs go offline
+\end{itemize}
+
+% ============================================================
+\section{API Endpoint Registry}
+% ============================================================
+
+All 16 intelligence API endpoints. Endpoint URLs are stored as server-side environment variables and are never exposed to client-side code.
+
+\begin{tabularx}{\linewidth}{@{}L{5cm}L{4.5cm}C{1.5cm}C{2cm}@{}}
+\hdr{Environment Variable} & \hdr{Module Category} & \hdr{Min. Level} & \hdr{Credit Cost}\\
+\code{PHONE\_API\_ENDPOINT} & Phone Intelligence (8 sub-modules) & 1 & 3--50 credits\\
+\altrow\code{AADHAAR\_API\_ENDPOINT} & Standalone --- Aadhaar Lookup & 3 & 5 credits\\
+\code{FAMILY\_INFO\_API\_ENDPOINT} & Standalone --- Family Member Details & 2 & 5 credits\\
+\altrow\code{IFSC\_API\_ENDPOINT} & Standalone --- IFSC Code Details & 2 & 3 credits\\
+\code{IP\_API\_ENDPOINT} & Standalone --- IP Address Geolocation & 2 & 3 credits\\
+\altrow\code{TELEGRAM\_INFO\_API} & Intel Modules --- Telegram & 2 & 10 credits\\
+\code{GST\_API\_ENDPOINT} & Corporate Intelligence + Standalone GST & 3 & 5--15 credits\\
+\altrow\code{PAN\_API\_ENDPOINT} & Intel Modules --- PAN Lookup & 2 & 8 credits\\
+\code{PAN\_GST\_API\_ENDPOINT} & Corporate Intelligence --- GST from PAN & 3 & 8 credits\\
+\altrow\code{VNUM\_API\_ENDPOINT} & Vehicle Intelligence --- Vehicle Number & 2 & 7 credits\\
+\code{PINCODE\_API\_ENDPOINT} & Standalone --- Pincode Lookup & 1 & 1 credit\\
+\altrow\code{CNIC\_API\_ENDPOINT} & Standalone --- CNIC Lookup & 2 & 5 credits\\
+\code{UPI\_API\_ENDPOINT} & Intel Modules --- UPI Investigation & 2 & 10 credits\\
+\altrow\code{CHALLAN\_API\_ENDPOINT} & Vehicle Intelligence --- Challan History & 2 & 8 credits\\
+\code{SMS\_BOMBER\_API} & Admin Only --- Restricted Use & Admin & N/A\\
+\altrow\code{VEHICLE\_API\_ENDPOINT} & Vehicle Intelligence --- Full Details & 2 & 18 credits\\
+\bottomrule
+\end{tabularx}
+
+% ============================================================
+\section{UI/UX Design Guidelines}
+% ============================================================
+
+CyberOS-inspired dark interface drawing from government control room aesthetics, modern SaaS dashboards, and the mythological gravitas of Chitragupta.
+
+\subsection{Colour Palette}
+
+\begin{tabularx}{\linewidth}{@{}L{4cm}L{2.5cm}L{7cm}@{}}
+\hdr{Token} & \hdr{Hex Value} & \hdr{Usage Context}\\
+\code{-{}-bg-deep} & \#0A0A1A & Page background --- deepest layer\\
+\altrow\code{-{}-bg-card} & \#111133 & Card and panel surfaces\\
+\code{-{}-accent-cyan} & \#00D4FF & Primary accent --- borders, links, headings, active states\\
+\altrow\code{-{}-accent-purple} & \#7B2FBE & Secondary accent --- hover states, module category colours\\
+\code{-{}-accent-gold} & \#FFD700 & Logo colour, statistics, critical highlights\\
+\altrow\code{-{}-success} & \#00FF88 & Success states, active indicators, approved badges\\
+\code{-{}-warning} & \#FF9500 & Warning states, restricted access badges, inactivity alerts\\
+\altrow\code{-{}-error} & \#FF3B3B & Error states, blocked indicators, failed query badges\\
+\code{-{}-text-primary} & \#FFFFFF & Primary text --- headings, values, labels\\
+\altrow\code{-{}-text-secondary} & \#AAAACC & Secondary text --- descriptions, subtitles\\
+\code{-{}-text-muted} & \#555577 & Disabled states, placeholders, timestamps\\
+\bottomrule
+\end{tabularx}
+
+\subsection{Typography}
+
+\begin{tabularx}{\linewidth}{@{}L{4cm}L{6cm}L{3.5cm}@{}}
+\hdr{Font Family} & \hdr{Usage} & \hdr{Weights Used}\\
+Inter (variable) & All body text, UI elements, tables, labels, descriptions & 400 (regular), 500 (medium)\\
+\altrow Orbitron / Rajdhani & Display headings, platform logo, module category names, section titles & 700 (bold only)\\
+JetBrains Mono & Query input fields, API names, code snippets, result data values, credit amounts & 400 (regular)\\
+\bottomrule
+\end{tabularx}
+
+\subsection{Animations}
+
+\begin{tabularx}{\linewidth}{@{}L{3.5cm}L{3cm}L{7cm}@{}}
+\hdr{Animation} & \hdr{Technology} & \hdr{Specification}\\
+Nebula background & Three.js & 2,000 particles, slow drift at 0.0002 rad/frame rotation, purple/cyan mix\\
+\altrow Page transitions & Framer Motion & AnimatePresence fade + slide-up 20px, 300ms ease-out on route changes\\
+Card hover & CSS + Framer & Scale 1.02 + border glow intensity increase, 150ms transition\\
+\altrow 3D credit coin & Three.js + GSAP & Spinning gold coin on wallet page; GSAP flip animation on top-up success\\
+Glitch text effect & CSS @keyframes & 3-layer text-shadow offset shift at 50ms intervals, triggered on logo hover\\
+\altrow Inactivity warning & Framer Motion & Full-screen backdrop blur overlay with pulsing red countdown timer\\
+Result cards & Framer Motion & Staggered entrance --- each card slides in with 50ms delay from previous\\
+\bottomrule
+\end{tabularx}
+
+% ============================================================
+\section{Glossary}
+% ============================================================
+
+\begin{tabularx}{\linewidth}{@{}L{3cm}L{10.5cm}@{}}
+\hdr{Term} & \hdr{Definition}\\
+OSINT & Open Source Intelligence --- intelligence gathered from publicly available sources\\
+\altrow MAC Address & Media Access Control address --- a unique hardware identifier for network interfaces; used via browser fingerprinting for device binding\\
+OTP & One-Time Password --- a time-limited, single-use code sent via SMS for two-factor authentication\\
+\altrow RLS & Row Level Security --- a PostgreSQL feature that restricts database row access based on the executing user's identity\\
+JWT & JSON Web Token --- a compact, digitally signed token used to represent authenticated user sessions\\
+\altrow Credit & The platform's unit of consumption --- each API call deducts a defined number of credits from the user's wallet\\
+Case ID & An optional investigator-assigned identifier used to group related searches into a unified case file\\
+\altrow Level 1 & Basic access --- students; restricted to Phone and Email intelligence modules; no Case ID, no downloads\\
+Level 2 & Advanced access --- law enforcement; all Level 1 modules plus Vehicle, Intel, and partial Standalone modules\\
+\altrow Level 3 & Full access --- digital forensic analysts; all modules including Corporate Intelligence and exclusive standalone tools\\
+Audit Ledger & The immutable audit\_logs table --- every user and admin action is recorded here and cannot be modified or deleted\\
+\altrow BaaS & Backend as a Service --- Supabase in this context, providing managed PostgreSQL, auth, storage, and realtime\\
+KYC & Know Your Customer --- identity verification process for new users requiring ID proof document upload and admin review\\
+\altrow CI/CD & Continuous Integration / Continuous Deployment --- automated build, test, and release pipeline via GitHub Actions\\
+TLS & Transport Layer Security --- cryptographic protocol for secure communication over a network; version 1.3 enforced\\
+\bottomrule
+\end{tabularx}
+
+% ============================================================
+\section{Appendix}
+% ============================================================
+
+\subsection{Related Documents}
+
+\begin{itemize}
+  \item System Architecture Diagram --- [Link / File Reference]
+  \item API Developer Reference / Swagger Docs --- [Link / File Reference]
+  \item UI/UX Design Specifications (Figma) --- [Link / File Reference]
+  \item QA Test Plan \& Test Cases --- [Link / File Reference]
+  \item Project Timeline / Gantt Chart --- [Link / File Reference]
+  \item Terms of Service \& Privacy Policy --- [Link / File Reference]
+\end{itemize}
+
+\subsection{Team Contacts}
+
+\begin{tabular}{@{}L{5cm}L{8.5cm}@{}}
+\toprule
+\lblue\textbf{Product Owner} & [Name, Email]\\
+\altrow\lblue\textbf{Lead Developer} & [Name, Email]\\
+\lblue\textbf{Backend Engineer} & [Name, Email]\\
+\altrow\lblue\textbf{Frontend Engineer} & [Name, Email]\\
+\lblue\textbf{DevOps / Infrastructure} & [Name, Email]\\
+\altrow\lblue\textbf{QA Lead} & [Name, Email]\\
+\lblue\textbf{Document Owner} & [Name, Email]\\
+\bottomrule
+\end{tabular}
+
+\vspace{40pt}
+\begin{center}
+\textcolor{gray}{\rule{8cm}{0.5pt}}\\[8pt]
+\textit{\textcolor{gray}{--- End of Document ---}}\\[4pt]
+\textcolor{gray}{\small Cyber Chitragupta Full Platform Documentation $\cdot$ v1.0.0 $\cdot$ April 2026 $\cdot$ Confidential}
+\end{center}
+
+\end{document}

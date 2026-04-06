@@ -1,0 +1,1060 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cyber Chitragupta — Product Documentation v1.0.0</title>
+<style>
+  :root {
+    --bg: #f8f9fb;
+    --surface: #ffffff;
+    --border: #dde3ee;
+    --primary: #1F3864;
+    --accent: #2E5FAC;
+    --text: #1a1e2e;
+    --text-sec: #4a5068;
+    --text-muted: #8890a8;
+    --purple: #534AB7; --purple-bg: #EEEDFE; --purple-text: #3C3489;
+    --blue: #185FA5;   --blue-bg: #E6F1FB;   --blue-text: #0C447C;
+    --amber: #854F0B;  --amber-bg: #FAEEDA;  --amber-text: #633806;
+    --coral: #993C1D;  --coral-bg: #FAECE7;  --coral-text: #712B13;
+    --gray: #444441;   --gray-bg: #F1EFE8;   --gray-text: #444441;
+    --teal: #0F6E56;   --teal-bg: #E1F5EE;   --teal-text: #085041;
+    --green-bg: #EAF3DE; --green-text: #27500A; --green: #3B6D11;
+    --red-bg: #FCEBEB;   --red-text: #791F1F;   --red: #A32D2D;
+    --warn-bg: #FFF8E1;  --warn-text: #7a5a00;
+    --radius: 8px;
+    --shadow: 0 1px 4px rgba(0,0,0,.07), 0 4px 16px rgba(0,0,0,.05);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Inter', 'Segoe UI', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 14px;
+    line-height: 1.65;
+  }
+
+  /* ── Layout ── */
+  .sidebar {
+    position: fixed; top: 0; left: 0; width: 260px; height: 100vh;
+    background: var(--primary); overflow-y: auto; z-index: 100;
+    padding: 0 0 32px;
+  }
+  .sidebar-logo {
+    padding: 22px 20px 18px;
+    border-bottom: 1px solid rgba(255,255,255,.12);
+    margin-bottom: 8px;
+  }
+  .sidebar-logo .brand { font-size: 15px; font-weight: 700; color: #fff; letter-spacing: .04em; }
+  .sidebar-logo .sub { font-size: 11px; color: rgba(255,255,255,.5); margin-top: 2px; }
+  .sidebar-logo .badge { display:inline-block; background: rgba(255,255,255,.15); color: #fff; font-size: 10px; padding: 1px 7px; border-radius: 10px; margin-top: 6px; }
+
+  .nav-section { font-size: 10px; font-weight: 600; letter-spacing: .1em; color: rgba(255,255,255,.35); text-transform: uppercase; padding: 14px 20px 6px; }
+  .nav-item { display: block; padding: 7px 20px; color: rgba(255,255,255,.72); font-size: 13px; text-decoration: none; border-left: 3px solid transparent; transition: all .15s; }
+  .nav-item:hover { background: rgba(255,255,255,.08); color: #fff; border-left-color: rgba(255,255,255,.3); }
+  .nav-item.active { background: rgba(255,255,255,.12); color: #fff; border-left-color: #00D4FF; }
+  .nav-sub { padding-left: 32px; font-size: 12px; }
+
+  .main { margin-left: 260px; padding: 40px 48px 80px; max-width: 1100px; }
+
+  /* ── Cover ── */
+  .cover {
+    background: linear-gradient(135deg, var(--primary) 0%, #2a4a8c 60%, #1a3060 100%);
+    border-radius: 12px; padding: 56px 48px; margin-bottom: 48px;
+    position: relative; overflow: hidden;
+  }
+  .cover::before {
+    content: ''; position: absolute; top: -40px; right: -40px;
+    width: 280px; height: 280px; border-radius: 50%;
+    background: rgba(255,255,255,.04);
+  }
+  .cover::after {
+    content: ''; position: absolute; bottom: -60px; left: 30%;
+    width: 200px; height: 200px; border-radius: 50%;
+    background: rgba(0,212,255,.07);
+  }
+  .cover-title { font-size: 36px; font-weight: 800; color: #fff; letter-spacing: -.01em; line-height: 1.15; }
+  .cover-title span { color: #00D4FF; }
+  .cover-sub { font-size: 15px; color: rgba(255,255,255,.6); font-style: italic; margin: 8px 0 28px; }
+  .cover-type { font-size: 13px; font-weight: 700; letter-spacing: .12em; color: rgba(255,255,255,.5); text-transform: uppercase; margin-bottom: 28px; }
+  .cover-meta { display: flex; flex-wrap: wrap; gap: 20px; margin-top: 32px; }
+  .cover-meta-item { font-size: 12px; color: rgba(255,255,255,.6); }
+  .cover-meta-item strong { display: block; color: rgba(255,255,255,.9); font-size: 13px; margin-bottom: 2px; }
+  .cover-badges { display: flex; gap: 8px; margin-top: 24px; flex-wrap: wrap; }
+  .cover-badge { background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.2); color: rgba(255,255,255,.8); font-size: 11px; font-weight: 600; padding: 4px 12px; border-radius: 20px; }
+  .cover-badge.cyan { background: rgba(0,212,255,.15); border-color: rgba(0,212,255,.4); color: #00D4FF; }
+
+  /* ── Section headings ── */
+  .section { margin-bottom: 48px; }
+  h1.sec-title {
+    font-size: 22px; font-weight: 700; color: var(--primary);
+    border-bottom: 2px solid var(--accent); padding-bottom: 10px;
+    margin-bottom: 24px; display: flex; align-items: center; gap: 10px;
+  }
+  h1.sec-title .sec-num { background: var(--primary); color: #fff; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 6px; }
+  h2.sub-title { font-size: 16px; font-weight: 600; color: var(--accent); margin: 28px 0 14px; padding-left: 10px; border-left: 3px solid var(--accent); }
+  h3.sub-sub { font-size: 14px; font-weight: 600; color: var(--primary); margin: 20px 0 10px; }
+
+  /* ── Meta table ── */
+  .meta-table { width: 100%; border-collapse: collapse; margin-bottom: 32px; font-size: 13px; }
+  .meta-table td { padding: 9px 14px; border: 1px solid var(--border); }
+  .meta-table td:first-child { font-weight: 600; background: #EEF2FA; color: var(--primary); width: 200px; }
+  .meta-table tr:nth-child(even) td:last-child { background: #fafbfd; }
+
+  /* ── Regular table ── */
+  .doc-table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 12px 0 20px; }
+  .doc-table th { background: var(--primary); color: #fff; padding: 9px 12px; text-align: left; font-size: 12px; font-weight: 600; }
+  .doc-table td { padding: 8px 12px; border: 1px solid var(--border); vertical-align: top; }
+  .doc-table tr:nth-child(even) td { background: #fafbfd; }
+  .doc-table tr:hover td { background: #f0f4ff; }
+  .doc-table td:first-child { font-weight: 500; }
+  .doc-table code { font-family: 'JetBrains Mono', 'Fira Code', monospace; font-size: 11.5px; background: #f0f4ff; padding: 1px 5px; border-radius: 4px; color: var(--accent); }
+
+  /* ── Prose ── */
+  p { margin-bottom: 12px; color: var(--text-sec); font-size: 13.5px; }
+  ul.doc-list { list-style: none; padding: 0; margin: 0 0 16px; }
+  ul.doc-list li { padding: 5px 0 5px 20px; position: relative; color: var(--text-sec); font-size: 13.5px; border-bottom: 1px solid #f3f4f8; }
+  ul.doc-list li:last-child { border-bottom: none; }
+  ul.doc-list li::before { content: '▸'; position: absolute; left: 0; color: var(--accent); font-size: 11px; top: 7px; }
+
+  /* ── Info box ── */
+  .info-box { border-radius: var(--radius); padding: 14px 18px; margin: 16px 0; font-size: 13px; }
+  .info-box.blue { background: var(--blue-bg); border-left: 4px solid var(--blue); color: var(--blue-text); }
+  .info-box.warn { background: var(--warn-bg); border-left: 4px solid #cc9900; color: var(--warn-text); }
+  .info-box.red  { background: var(--red-bg); border-left: 4px solid var(--red); color: var(--red-text); }
+  .info-box.green{ background: var(--green-bg); border-left: 4px solid var(--green); color: var(--green-text); }
+
+  /* ── Architecture layers ── */
+  .arch-box { background: var(--blue-bg); border: 1px solid var(--blue); border-radius: var(--radius); padding: 18px 22px; margin: 16px 0; font-size: 13px; }
+  .arch-layer { font-weight: 700; color: var(--primary); margin-bottom: 4px; }
+  .arch-layer span { font-weight: 400; color: var(--text-sec); }
+  .arch-row { margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1px solid rgba(24,95,165,.2); }
+  .arch-row:last-child { margin-bottom: 0; padding-bottom: 0; border-bottom: none; }
+
+  /* ── Flow diagrams ── */
+  .flow-section { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 22px; margin: 20px 0; box-shadow: var(--shadow); }
+  .flow-title { font-size: 14px; font-weight: 700; padding: 6px 14px; border-radius: 20px; display: inline-block; margin-bottom: 16px; }
+  .flow-title.purple { background: var(--purple-bg); color: var(--purple-text); }
+  .flow-title.blue   { background: var(--blue-bg); color: var(--blue-text); }
+  .flow-title.amber  { background: var(--amber-bg); color: var(--amber-text); }
+  .flow-title.coral  { background: var(--coral-bg); color: var(--coral-text); }
+  .flow-title.gray   { background: var(--gray-bg); color: var(--gray-text); }
+  .flow-title.teal   { background: var(--teal-bg); color: var(--teal-text); }
+
+  .flow-label { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--text-muted); margin: 16px 0 8px; }
+
+  .step-chain { display: flex; flex-direction: column; gap: 0; }
+  .step-row { display: flex; align-items: stretch; }
+  .step-cell { flex: 1; padding: 9px 14px; border: 1px solid var(--border); font-size: 13px; }
+  .step-cell:first-child { border-radius: var(--radius) 0 0 0; }
+  .step-arrow { display: flex; align-items: center; justify-content: center; color: var(--text-muted); font-size: 16px; padding: 0 6px; flex-shrink: 0; }
+  .step-block { padding: 9px 14px; border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 4px; font-size: 13px; background: var(--surface); }
+  .step-block.purple { background: var(--purple-bg); border-color: var(--purple); color: var(--purple-text); }
+  .step-block.blue   { background: var(--blue-bg); border-color: var(--blue); color: var(--blue-text); }
+  .step-block.amber  { background: var(--amber-bg); border-color: var(--amber); color: var(--amber-text); }
+  .step-block.coral  { background: var(--coral-bg); border-color: var(--coral); color: var(--coral-text); }
+  .step-block.gray   { background: var(--gray-bg); border-color: var(--gray); color: var(--gray-text); }
+  .step-block.teal   { background: var(--teal-bg); border-color: var(--teal); color: var(--teal-text); }
+  .step-block.green  { background: var(--green-bg); border-color: var(--green); color: var(--green-text); }
+  .step-block.red    { background: var(--red-bg); border-color: var(--red); color: var(--red-text); }
+  .step-block.warn   { background: var(--warn-bg); border-color: #cc9900; color: var(--warn-text); }
+  .step-block sub { display: block; font-size: 11px; opacity: .75; margin-top: 3px; }
+
+  .flow-grid { display: grid; gap: 14px; }
+  .flow-grid.g2 { grid-template-columns: 1fr 1fr; }
+  .flow-grid.g3 { grid-template-columns: 1fr 1fr 1fr; }
+  .flow-grid.g4 { grid-template-columns: 1fr 1fr 1fr 1fr; }
+
+  .flow-card { border-radius: var(--radius); padding: 14px 16px; border: 1px solid; }
+  .flow-card.purple { background: var(--purple-bg); border-color: var(--purple); }
+  .flow-card.blue   { background: var(--blue-bg); border-color: var(--blue); }
+  .flow-card.amber  { background: var(--amber-bg); border-color: var(--amber); }
+  .flow-card.coral  { background: var(--coral-bg); border-color: var(--coral); }
+  .flow-card.gray   { background: var(--gray-bg); border-color: var(--gray); }
+  .flow-card.teal   { background: var(--teal-bg); border-color: var(--teal); }
+  .flow-card .card-title { font-size: 12px; font-weight: 700; margin-bottom: 8px; }
+  .flow-card.purple .card-title { color: var(--purple-text); }
+  .flow-card.blue   .card-title { color: var(--blue-text); }
+  .flow-card.amber  .card-title { color: var(--amber-text); }
+  .flow-card.coral  .card-title { color: var(--coral-text); }
+  .flow-card.gray   .card-title { color: var(--gray-text); }
+  .flow-card.teal   .card-title { color: var(--teal-text); }
+  .flow-card ul { list-style: none; }
+  .flow-card ul li { font-size: 12.5px; padding: 3px 0 3px 14px; position: relative; }
+  .flow-card ul li::before { content: '•'; position: absolute; left: 0; }
+
+  .inline-chain { display: flex; align-items: stretch; gap: 0; flex-wrap: nowrap; }
+  .inline-chain .node { flex: 1; padding: 10px 12px; border: 1px solid var(--border); text-align: center; font-size: 12.5px; background: var(--surface); }
+  .inline-chain .node:first-child { border-radius: var(--radius) 0 0 var(--radius); }
+  .inline-chain .node:last-child  { border-radius: 0 var(--radius) var(--radius) 0; }
+  .inline-chain .arr { display: flex; align-items: center; color: var(--text-muted); font-size: 14px; padding: 0 4px; flex-shrink: 0; }
+  .inline-chain .node.purple { background: var(--purple-bg); color: var(--purple-text); border-color: var(--purple); }
+  .inline-chain .node.blue   { background: var(--blue-bg); color: var(--blue-text); border-color: var(--blue); }
+  .inline-chain .node.amber  { background: var(--amber-bg); color: var(--amber-text); border-color: var(--amber); }
+  .inline-chain .node.coral  { background: var(--coral-bg); color: var(--coral-text); border-color: var(--coral); }
+  .inline-chain .node.gray   { background: var(--gray-bg); color: var(--gray-text); border-color: var(--gray); }
+  .inline-chain .node.teal   { background: var(--teal-bg); color: var(--teal-text); border-color: var(--teal); }
+  .inline-chain .node.green  { background: var(--green-bg); color: var(--green-text); border-color: var(--green); }
+  .inline-chain .node.red    { background: var(--red-bg); color: var(--red-text); border-color: var(--red); }
+  .inline-chain .node.warn   { background: var(--warn-bg); color: var(--warn-text); border-color: #cc9900; }
+
+  /* ── Tags ── */
+  .tag { font-size: 10px; padding: 2px 7px; border-radius: 5px; font-weight: 600; margin-left: 6px; vertical-align: middle; }
+  .tag.new  { background: var(--green-bg); color: var(--green-text); border: 1px solid var(--green); }
+  .tag.crit { background: var(--red-bg); color: var(--red-text); border: 1px solid var(--red); }
+  .tag.high { background: var(--warn-bg); color: var(--warn-text); border: 1px solid #cc9900; }
+  .tag.ok   { background: var(--green-bg); color: var(--green-text); border: 1px solid var(--green); }
+  .tag.rest { background: var(--warn-bg); color: var(--warn-text); border: 1px solid #cc9900; }
+
+  /* ── Sidebar nav ── */
+  .sidebar-nav-pills { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+  .pill-nav { font-size: 12px; background: rgba(255,255,255,.1); color: rgba(255,255,255,.7); padding: 3px 10px; border-radius: 12px; }
+
+  /* ── Restrictions banner ── */
+  .restrict-bar { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin: 0 0 16px; }
+  .restrict-item { background: var(--red-bg); border: 1px solid var(--red); border-radius: var(--radius); padding: 10px 14px; text-align: center; font-size: 12.5px; font-weight: 600; color: var(--red-text); }
+
+  /* ── Colour swatch ── */
+  .swatch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; margin: 12px 0; }
+  .swatch { border-radius: var(--radius); padding: 12px 14px; border: 1px solid var(--border); }
+  .swatch .token { font-family: monospace; font-size: 11px; font-weight: 700; margin-bottom: 4px; }
+  .swatch .hex   { font-family: monospace; font-size: 12px; margin-bottom: 4px; }
+  .swatch .desc  { font-size: 11px; color: var(--text-muted); }
+
+  /* ── Responsive ── */
+  @media (max-width: 900px) {
+    .sidebar { display: none; }
+    .main { margin-left: 0; padding: 24px 20px; }
+    .flow-grid.g3 { grid-template-columns: 1fr 1fr; }
+    .flow-grid.g4 { grid-template-columns: 1fr 1fr; }
+  }
+
+  .divider { border: none; border-top: 1px solid var(--border); margin: 32px 0; }
+
+  /* ── Print ── */
+  @media print {
+    .sidebar { display: none; }
+    .main { margin-left: 0; padding: 0; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ══════════════════════════════════ SIDEBAR ══════════════════════════════════ -->
+<nav class="sidebar">
+  <div class="sidebar-logo">
+    <div class="brand">CYBER CHITRAGUPTA</div>
+    <div class="sub">The Digital Ledger of the Cyber Age</div>
+    <div class="badge">INTERNAL USE ONLY · v1.0.0</div>
+  </div>
+  <div class="nav-section">Document</div>
+  <a class="nav-item active" href="#cover">Cover & Control</a>
+  <a class="nav-item" href="#s2">Executive Summary</a>
+  <div class="nav-section">Product</div>
+  <a class="nav-item" href="#s3">3. Product Overview</a>
+  <a class="nav-item" href="#s4">4. Technology Stack</a>
+  <a class="nav-item" href="#s5">5. Intelligence Modules</a>
+  <a class="nav-item" href="#s6">6. Auth & Access Control</a>
+  <a class="nav-item" href="#s7">7. Credit System</a>
+  <div class="nav-section">Architecture</div>
+  <a class="nav-item" href="#s8">8. System Architecture</a>
+  <a class="nav-item nav-sub" href="#s8-flows">↳ Application Flows</a>
+  <a class="nav-item" href="#s9">9. Database Design</a>
+  <a class="nav-item" href="#s10">10. Security Architecture</a>
+  <div class="nav-section">Operations</div>
+  <a class="nav-item" href="#s11">11. Admin Panel</a>
+  <a class="nav-item" href="#s12">12. Deployment Plan</a>
+  <a class="nav-item" href="#s13">13. API Registry</a>
+  <a class="nav-item" href="#s14">14. UI/UX Guidelines</a>
+  <div class="nav-section">Reference</div>
+  <a class="nav-item" href="#s15">15. Glossary</a>
+  <a class="nav-item" href="#s16">16. Appendix</a>
+</nav>
+
+<!-- ══════════════════════════════════ MAIN ══════════════════════════════════ -->
+<main class="main">
+
+<!-- ── COVER ── -->
+<div class="cover" id="cover">
+  <div class="cover-type">Product Documentation</div>
+  <div class="cover-title">CYBER <span>CHITRAGUPTA</span></div>
+  <div class="cover-sub">The Digital Ledger of the Cyber Age</div>
+  <div class="cover-badges">
+    <span class="cover-badge cyan">v1.0.0</span>
+    <span class="cover-badge">April 2026</span>
+    <span class="cover-badge">Final — Ready for Development</span>
+    <span class="cover-badge">Confidential</span>
+  </div>
+  <div class="cover-meta">
+    <div class="cover-meta-item"><strong>Document Type</strong>Full Platform Documentation</div>
+    <div class="cover-meta-item"><strong>Prepared By</strong>Product Architecture Team</div>
+    <div class="cover-meta-item"><strong>Classification</strong>Internal Use Only</div>
+    <div class="cover-meta-item"><strong>Organisation</strong>[Company Name]</div>
+  </div>
+</div>
+
+<!-- ── 1. DOC CONTROL ── -->
+<section class="section" id="s1">
+  <h1 class="sec-title"><span class="sec-num">1</span> Document Control &amp; Revision History</h1>
+  <table class="meta-table">
+    <tr><td>Document Title</td><td>Cyber Chitragupta — Full Platform Documentation</td></tr>
+    <tr><td>Version</td><td>1.0.0</td></tr>
+    <tr><td>Status</td><td>Final — Ready for Development</td></tr>
+    <tr><td>Date Created</td><td>April 2026</td></tr>
+    <tr><td>Last Updated</td><td>April 2026</td></tr>
+    <tr><td>Author(s)</td><td>Product Architecture Team</td></tr>
+    <tr><td>Reviewed By</td><td>[Name, Role]</td></tr>
+    <tr><td>Approved By</td><td>[Name, Role]</td></tr>
+    <tr><td>Department</td><td>[Department Name]</td></tr>
+    <tr><td>Classification</td><td>Internal Use Only — Confidential</td></tr>
+  </table>
+  <table class="doc-table">
+    <thead><tr><th>Version</th><th>Date</th><th>Author</th><th>Summary of Changes</th></tr></thead>
+    <tbody>
+      <tr><td>1.0.0</td><td>April 2026</td><td>Product Architecture Team</td><td>Initial full platform documentation created</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ── 2. EXEC SUMMARY ── -->
+<section class="section" id="s2">
+  <h1 class="sec-title"><span class="sec-num">2</span> Executive Summary</h1>
+  <p>Cyber Chitragupta is a futuristic, premium-tier cyber intelligence and OSINT investigation platform designed for law enforcement, digital forensic analysts, and cybersecurity students across India. Named after Chitragupta — the mythological keeper of cosmic records — the platform reimagines this as a digital ledger that tracks, records, and audits every interaction within a secure intelligence ecosystem.</p>
+  <p>The platform aggregates 16 intelligence APIs across phone, email, vehicle, corporate, and financial investigation domains, delivering results through a CyberOS-style dark interface with glassmorphism aesthetics. A credit-based consumption model ensures fair use, while a multi-tier access system (Level 1 through Level 3) enforces strict control over capabilities.</p>
+  <p>Every action — from login events to search queries, credit transactions to administrative decisions — is written to an immutable audit ledger, creating an unbreakable chain of accountability.</p>
+  <h2 class="sub-title">Key Highlights</h2>
+  <ul class="doc-list">
+    <li>16 integrated intelligence API endpoints across 6 investigation domains</li>
+    <li>Three-tier user access model (Student, Advanced, Full Access) with backend enforcement</li>
+    <li>MAC address device binding — users are restricted to pre-approved devices only</li>
+    <li>Phone OTP two-factor authentication layered on email + password login</li>
+    <li>5-minute inactivity auto-logout with 30-second warning across all sessions</li>
+    <li>Immutable audit trail for every action, search, login, and admin decision</li>
+    <li>Credit-based consumption model with real-time wallet balance updates</li>
+    <li>CyberOS dark UI with glassmorphism, neon glow, Three.js nebula background</li>
+    <li>Full admin panel: user management, API governance, device management, reports</li>
+  </ul>
+</section>
+
+<!-- ── 3. PRODUCT OVERVIEW ── -->
+<section class="section" id="s3">
+  <h1 class="sec-title"><span class="sec-num">3</span> Product Overview</h1>
+  <h2 class="sub-title">3.1 Platform Purpose &amp; Goals</h2>
+  <ul class="doc-list">
+    <li>Deliver a production-grade investigation suite accessible to students, law enforcement, and forensic professionals</li>
+    <li>Enforce a credit-based economic model ensuring sustainable and trackable API consumption</li>
+    <li>Maintain tamper-evident accountability through an immutable audit trail</li>
+    <li>Provide a premium, immersive user experience reflecting the gravity of digital investigation work</li>
+    <li>Build a scalable, maintainable architecture supporting enterprise-level usage</li>
+  </ul>
+  <h2 class="sub-title">3.2 Target Users</h2>
+  <table class="doc-table">
+    <thead><tr><th>Segment</th><th>User Profile</th><th>Access Level</th><th>Primary Use Case</th></tr></thead>
+    <tbody>
+      <tr><td>Students</td><td>Cybersecurity / forensics students</td><td>Level 1 — Basic</td><td>Academic research, learning OSINT</td></tr>
+      <tr><td>Law Enforcement</td><td>Police, CBI, cyber cell officers</td><td>Level 2 — Advanced</td><td>Case investigation, identity verification</td></tr>
+      <tr><td>Digital Forensic</td><td>Forensic analysts, ethical hackers</td><td>Level 3 — Full</td><td>Deep intelligence gathering, corporate investigation</td></tr>
+      <tr><td>Platform Admin</td><td>Operations team, super admins</td><td>Admin — Full Control</td><td>Platform governance, user approval, API management</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ── 4. TECH STACK ── -->
+<section class="section" id="s4">
+  <h1 class="sec-title"><span class="sec-num">4</span> Technology Stack</h1>
+  <h2 class="sub-title">4.1 Frontend Technologies</h2>
+  <table class="doc-table">
+    <thead><tr><th>Layer</th><th>Technology</th><th>Version</th><th>Purpose</th></tr></thead>
+    <tbody>
+      <tr><td>Framework</td><td>Next.js</td><td>14 (App Router)</td><td>SSR, SEO, file-based routing, API routes</td></tr>
+      <tr><td>Language</td><td>TypeScript</td><td>5.x</td><td>Type safety, better tooling, fewer runtime bugs</td></tr>
+      <tr><td>Styling</td><td>Tailwind CSS</td><td>3.x</td><td>Utility-first dark theme, responsive design</td></tr>
+      <tr><td>Components</td><td>shadcn/ui</td><td>Latest</td><td>Accessible, headless, fully themeable UI components</td></tr>
+      <tr><td>Animations</td><td>Framer Motion</td><td>10.x</td><td>Page transitions, card animations, gesture handling</td></tr>
+      <tr><td>Advanced FX</td><td>GSAP</td><td>3.x</td><td>3D coin flip, glitch effects, complex timelines</td></tr>
+      <tr><td>3D Background</td><td>Three.js</td><td>r128</td><td>Nebula particle system, space environment</td></tr>
+      <tr><td>Charts</td><td>Recharts</td><td>2.x</td><td>Admin analytics, usage charts, revenue graphs</td></tr>
+      <tr><td>State</td><td>Zustand</td><td>4.x</td><td>Lightweight global state for auth, credits, search</td></tr>
+      <tr><td>Data Fetching</td><td>React Query</td><td>5.x</td><td>Server state caching, background refetch, optimistic UI</td></tr>
+      <tr><td>Forms</td><td>React Hook Form + Zod</td><td>Latest</td><td>Type-safe form validation and submission handling</td></tr>
+      <tr><td>HTTP Client</td><td>Axios</td><td>1.x</td><td>API calls with interceptors for auth token injection</td></tr>
+    </tbody>
+  </table>
+  <h2 class="sub-title">4.2 Backend &amp; Infrastructure</h2>
+  <table class="doc-table">
+    <thead><tr><th>Service</th><th>Technology</th><th>Role</th></tr></thead>
+    <tbody>
+      <tr><td>Primary BaaS</td><td>Supabase</td><td>PostgreSQL database, Auth, Storage, Realtime websockets, RLS</td></tr>
+      <tr><td>API Layer</td><td>Next.js API Routes</td><td>Server-side intelligence proxy, credit logic, audit logging</td></tr>
+      <tr><td>OTP / SMS</td><td>MSG91 (primary) / Twilio</td><td>Phone OTP dispatch and verification for 2FA</td></tr>
+      <tr><td>File Storage</td><td>Supabase Storage</td><td>Private bucket for ID proof documents with signed URLs</td></tr>
+      <tr><td>Cache / Rate Limit</td><td>Redis via Upstash</td><td>Session cache, module metadata, rate limiting</td></tr>
+      <tr><td>Payments</td><td>Razorpay</td><td>Credit top-up payments, INR transactions, webhook handling</td></tr>
+      <tr><td>Email</td><td>Resend</td><td>Transactional emails: welcome, activation, password reset</td></tr>
+      <tr><td>Device Fingerprint</td><td>FingerprintJS Pro</td><td>MAC address binding, device identification</td></tr>
+      <tr><td>Error Tracking</td><td>Sentry</td><td>Production error monitoring, alerting, stack traces</td></tr>
+      <tr><td>Analytics</td><td>Vercel Analytics</td><td>Page views, performance metrics, user flows</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ── 5. MODULES ── -->
+<section class="section" id="s5">
+  <h1 class="sec-title"><span class="sec-num">5</span> Intelligence Tool Modules</h1>
+  <p>The platform organises intelligence capabilities into clearly defined module categories, each containing sub-modules with individual credit costs and access level requirements.</p>
+  <h2 class="sub-title">5.1 Module Overview</h2>
+  <table class="doc-table">
+    <thead><tr><th>Module Category</th><th>Sub-modules</th><th>Level Access</th><th>APIs Used</th></tr></thead>
+    <tbody>
+      <tr><td>Phone Intelligence</td><td>8 sub-modules</td><td>All Levels</td><td><code>PHONE_API_ENDPOINT</code></td></tr>
+      <tr><td>Email Intelligence</td><td>3 sub-modules</td><td>All Levels</td><td>Email provider APIs</td></tr>
+      <tr><td>Vehicle Intelligence</td><td>3 sub-modules</td><td>Level 2+</td><td><code>VEHICLE_API, VNUM_API, CHALLAN_API</code></td></tr>
+      <tr><td>Corporate Intelligence</td><td>3 sub-modules</td><td>Level 3 Only</td><td><code>GST_API, PAN_GST_API</code></td></tr>
+      <tr><td>Intel Modules</td><td>4 sub-modules</td><td>Level 2+</td><td>PAN, UPI, TELEGRAM, Crypto APIs</td></tr>
+      <tr><td>Standalone Modules</td><td>10 individual tools</td><td>Level 1–3 (varies)</td><td>AADHAAR, IFSC, IP, IMEI, FAMILY, CNIC, PINCODE</td></tr>
+    </tbody>
+  </table>
+  <h2 class="sub-title">5.2 Phone Intelligence — 8 Sub-Modules</h2>
+  <ul class="doc-list">
+    <li>Director Phone Number — retrieve company director contact from corporate registries <strong>(30 credits)</strong></li>
+    <li>Mobile Number to Vehicle Details — lookup vehicle registered to a mobile number <strong>(16 credits)</strong></li>
+    <li>Mobile Breach Data Search — check if mobile number appears in data breaches <strong>(3 credits)</strong></li>
+    <li>Mobile to Bank Details — access linked bank account information <strong>(7 credits)</strong></li>
+    <li>Mobile to Multiple UPI Accounts — discover all UPI handles for a phone number <strong>(8 credits)</strong></li>
+    <li>Mobile Identity Advanced — advanced identity verification and cross-reference <strong>(15 credits)</strong></li>
+    <li>Mobile to LPG Details — retrieve LPG gas connection details <strong>(25 credits)</strong></li>
+    <li>Mobile Universal Intelligence — comprehensive 360-degree mobile intelligence <strong>(50 credits)</strong></li>
+  </ul>
+  <h2 class="sub-title">5.3 Email Intelligence — 3 Sub-Modules</h2>
+  <ul class="doc-list">
+    <li>Email to Social Profiles — discover all social media accounts linked to an email address <strong>(5 credits)</strong></li>
+    <li>Email Breach Lookup — check if email appears in known data breaches or leaks <strong>(3 credits)</strong></li>
+    <li>Email Universal Intelligence — complete email profiling with domain analysis <strong>(12 credits)</strong></li>
+  </ul>
+  <h2 class="sub-title">5.4 Vehicle Intelligence — 3 Sub-Modules (Level 2+)</h2>
+  <ul class="doc-list">
+    <li>Vehicle Details — comprehensive vehicle information including owner, specifications, insurance, permits <strong>(7 credits)</strong></li>
+    <li>Vehicle Owner History — complete ownership history, previous owners, transfer dates <strong>(8 credits)</strong></li>
+    <li>Vehicle to Mobile Number — discover mobile numbers associated with vehicle registration <strong>(18 credits)</strong></li>
+  </ul>
+  <h2 class="sub-title">5.5 Corporate Intelligence — 3 Sub-Modules (Level 3 Exclusive)</h2>
+  <ul class="doc-list">
+    <li>GST Details Advanced — deep GST profile including promoters, directors, and contact data <strong>(15 credits)</strong></li>
+    <li>GST from PAN — retrieve all GSTIN registrations associated with a PAN number <strong>(8 credits)</strong></li>
+    <li>PAN to DIN — retrieve DIN numbers linked to a provided PAN number <strong>(10 credits)</strong></li>
+  </ul>
+  <h2 class="sub-title">5.7 Standalone Modules</h2>
+  <table class="doc-table">
+    <thead><tr><th>Module</th><th>Level</th><th>Credit Cost</th><th>API Endpoint</th></tr></thead>
+    <tbody>
+      <tr><td>Aadhaar Card Lookup</td><td>Level 3 Only</td><td>5 credits</td><td><code>AADHAAR_API_ENDPOINT</code></td></tr>
+      <tr><td>Family Member Details</td><td>Level 2+</td><td>5 credits</td><td><code>FAMILY_INFO_API_ENDPOINT</code></td></tr>
+      <tr><td>IFSC Code Details</td><td>Level 2+</td><td>3 credits</td><td><code>IFSC_API_ENDPOINT</code></td></tr>
+      <tr><td>IP Address Geolocation</td><td>Level 2+</td><td>3 credits</td><td><code>IP_API_ENDPOINT</code></td></tr>
+      <tr><td>IMEI Number Info</td><td>Level 2+</td><td>5 credits</td><td><code>PHONE_API_ENDPOINT</code></td></tr>
+      <tr><td>Check Owner Mobile Number</td><td>Level 2+</td><td>10 credits</td><td><code>PHONE_API_ENDPOINT</code></td></tr>
+      <tr><td>GST Number Details</td><td>Level 3 Only</td><td>5 credits</td><td><code>GST_API_ENDPOINT</code></td></tr>
+      <tr><td>Pincode Lookup</td><td>All Levels</td><td>1 credit</td><td><code>PINCODE_API_ENDPOINT</code></td></tr>
+      <tr><td>CNIC Lookup</td><td>Level 2+</td><td>5 credits</td><td><code>CNIC_API_ENDPOINT</code></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ── 6. AUTH ── -->
+<section class="section" id="s6">
+  <h1 class="sec-title"><span class="sec-num">6</span> User Authentication &amp; Access Control</h1>
+  <h2 class="sub-title">6.1 Registration Flow</h2>
+  <ul class="doc-list">
+    <li>User navigates to platform URL — redirected directly to login page (no public landing page)</li>
+    <li>Step 1 — Personal Information: full name, email address, phone number, and role selection</li>
+    <li>Step 2 — Phone Verification: 6-digit SMS OTP sent; user must verify phone ownership before proceeding</li>
+    <li>Step 3 — Password Creation: user sets a secure password paired with email for future logins</li>
+    <li>Step 4 — ID Proof Upload: identity document uploaded for admin review</li>
+    <li>Step 5 — Device Registration: MAC address / device fingerprint captured and stored</li>
+    <li>Account placed in "Pending Admin Approval" status until admin reviews and assigns a level</li>
+    <li>User receives SMS and email confirmation on approval</li>
+  </ul>
+  <h2 class="sub-title">6.2 Login &amp; Session Management</h2>
+  <ul class="doc-list">
+    <li>User enters email and password — validated against the database</li>
+    <li>System performs MAC address check against user's registered devices</li>
+    <li>Unrecognised devices are blocked: "This device is not registered. Please contact your administrator."</li>
+    <li>Recognised devices proceed to SMS OTP dispatch (6-digit, valid for 5 minutes, single-use)</li>
+    <li>On OTP verification, user is routed to their level-appropriate dashboard</li>
+    <li>Inactivity timer begins immediately — 5 minutes triggers auto-logout</li>
+    <li>30-second warning displayed at 4 minutes 30 seconds of inactivity</li>
+    <li>After 5 failed OTP attempts, account is locked and requires admin intervention</li>
+    <li>After 5 failed login attempts, account is locked for 15 minutes</li>
+  </ul>
+  <h2 class="sub-title">6.3 Roles &amp; Permissions</h2>
+  <table class="doc-table">
+    <thead><tr><th>Role</th><th>Access Level</th><th>Key Capabilities</th></tr></thead>
+    <tbody>
+      <tr><td>Super Admin</td><td>Full system access</td><td>Manage all users, tools, credits, configs, audit logs</td></tr>
+      <tr><td>Admin</td><td>Elevated internal access</td><td>Manage users, approve registrations, device management, API management</td></tr>
+      <tr><td>Level 3 — Full</td><td>Digital forensic analysts</td><td>All modules including Corporate Intelligence, Aadhaar, GST; Case ID; downloads</td></tr>
+      <tr><td>Level 2 — Advanced</td><td>Law enforcement officers</td><td>Vehicle, Intel, and Standalone modules; Case ID field; PDF/CSV export</td></tr>
+      <tr><td>Level 1 — Basic</td><td>Students</td><td>Phone and Email intelligence modules; no Case ID; no download/export</td></tr>
+      <tr><td>Pending</td><td>Awaiting admin approval</td><td>No access until admin approves and assigns a level</td></tr>
+    </tbody>
+  </table>
+  <h2 class="sub-title">6.4 Functional Requirements — Authentication</h2>
+  <table class="doc-table">
+    <thead><tr><th>ID</th><th>Requirement</th><th>Priority</th></tr></thead>
+    <tbody>
+      <tr><td>FR-01</td><td>System shall authenticate users via email + password as the primary credential factor</td><td><span class="tag crit">Critical</span></td></tr>
+      <tr><td>FR-02</td><td>System shall dispatch a 6-digit SMS OTP as a second factor after successful password verification</td><td><span class="tag crit">Critical</span></td></tr>
+      <tr><td>FR-03</td><td>System shall verify the MAC address / device fingerprint before dispatching OTP — unknown devices are blocked</td><td><span class="tag crit">Critical</span></td></tr>
+      <tr><td>FR-04</td><td>OTP shall expire 5 minutes after dispatch and be single-use only</td><td><span class="tag crit">Critical</span></td></tr>
+      <tr><td>FR-05</td><td>System shall auto-logout any session inactive for 5 consecutive minutes</td><td><span class="tag crit">Critical</span></td></tr>
+      <tr><td>FR-06</td><td>System shall display a warning at 4 minutes 30 seconds of inactivity</td><td><span class="tag high">High</span></td></tr>
+      <tr><td>FR-07</td><td>After 5 failed OTP attempts, account shall be locked and require admin intervention</td><td><span class="tag high">High</span></td></tr>
+      <tr><td>FR-08</td><td>After 5 failed login attempts, account shall be locked for 15 minutes</td><td><span class="tag high">High</span></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ── 7. CREDITS ── -->
+<section class="section" id="s7">
+  <h1 class="sec-title"><span class="sec-num">7</span> Credit System</h1>
+  <p>Cyber Chitragupta operates on a prepaid credit model. Users purchase credits and spend them to execute tool queries. Credits do not expire. Every transaction is recorded in the credit ledger for full transparency.</p>
+  <h2 class="sub-title">7.1 Credit Packs</h2>
+  <table class="doc-table">
+    <thead><tr><th>Pack</th><th>Credits</th><th>Price</th><th>Notes</th></tr></thead>
+    <tbody>
+      <tr><td>Starter</td><td>100 credits</td><td>₹[X]</td><td>Entry-level — ideal for individual researchers / students</td></tr>
+      <tr><td>Basic</td><td>500 credits</td><td>₹[X]</td><td>[X]% bonus credits included</td></tr>
+      <tr><td>Pro</td><td>2,000 credits</td><td>₹[X]</td><td>[X]% bonus credits; priority support</td></tr>
+      <tr><td>Enterprise</td><td>Custom</td><td>Custom</td><td>Volume pricing, SLA, dedicated account manager</td></tr>
+    </tbody>
+  </table>
+  <h2 class="sub-title">7.2 Credit Deduction Rules</h2>
+  <ul class="doc-list">
+    <li>Credits deducted atomically at query submission via database transaction — before tool execution begins</li>
+    <li>Platform-side failures trigger automatic credit refund</li>
+    <li>Successful tool execution that returns no results still consumes credits</li>
+    <li>Admin can manually grant, adjust, or revoke credits for any user account</li>
+    <li>Low balance alerts: in-app notification when credits fall below a configured threshold</li>
+  </ul>
+</section>
+
+<!-- ── 8. ARCHITECTURE ── -->
+<section class="section" id="s8">
+  <h1 class="sec-title"><span class="sec-num">8</span> System Architecture</h1>
+  <h2 class="sub-title">8.1 High-Level Overview</h2>
+  <p>Cyber Chitragupta follows a modern three-tier architecture with clear separation between the presentation layer, application logic, and data storage. All sensitive operations are performed exclusively on the server side.</p>
+  <div class="arch-box">
+    <div class="arch-row">
+      <div class="arch-layer">CLIENT LAYER <span>— Browser / App</span></div>
+      <div>Next.js 14 (SSR + CSR) · Tailwind CSS · Framer Motion · Three.js · Zustand · React Query · FingerprintJS</div>
+    </div>
+    <div class="arch-row">
+      <div class="arch-layer">API LAYER <span>— Next.js API Routes (server-side only)</span></div>
+      <div>JWT validation · MAC check · Level enforcement · Rate limiting · Credit deduction · External API proxy · Audit logging</div>
+    </div>
+    <div class="arch-row">
+      <div class="arch-layer">DATA LAYER <span>— Supabase + Redis</span></div>
+      <div>Supabase PostgreSQL · Supabase Auth · Supabase Storage (ID proofs) · Redis/Upstash (cache) · Supabase Realtime</div>
+    </div>
+    <div class="arch-row">
+      <div class="arch-layer">EXTERNAL <span>— Third-party services</span></div>
+      <div>16 Intelligence API endpoints · MSG91/Twilio (SMS) · Razorpay (payments) · Resend (email)</div>
+    </div>
+  </div>
+  <h2 class="sub-title">8.2 Core Components</h2>
+  <table class="doc-table">
+    <thead><tr><th>Component</th><th>Description</th></tr></thead>
+    <tbody>
+      <tr><td><code>AuthProvider</code></td><td>Wraps application; manages JWT lifecycle, inactivity timer, and refresh token rotation</td></tr>
+      <tr><td><code>LevelGuard</code></td><td>Higher-order component that validates user level before rendering any protected module page</td></tr>
+      <tr><td><code>ModuleCard</code></td><td>Reusable card displaying sub-module name, description, credit cost, avg time, and Launch button</td></tr>
+      <tr><td><code>SearchForm</code></td><td>Query input form with optional Case ID field (conditionally rendered based on user level)</td></tr>
+      <tr><td><code>ResultsViewer</code></td><td>Structured data display with copy button and level-gated download/export options</td></tr>
+      <tr><td><code>CreditWidget</code></td><td>Sidebar component showing real-time balance via Supabase Realtime subscription</td></tr>
+      <tr><td><code>InactivityTimer</code></td><td>Global 5-minute countdown with warning modal at 4:30 and auto-logout trigger</td></tr>
+      <tr><td><code>AdminTable</code></td><td>Reusable paginated and filterable table used across all admin list views</td></tr>
+      <tr><td><code>APIHealthDashboard</code></td><td>Live status grid for all 16 endpoints with response times and success rates</td></tr>
+      <tr><td><code>NebulaBackground</code></td><td>Three.js particle system rendering the animated space nebula background</td></tr>
+    </tbody>
+  </table>
+
+  <!-- ── 8.3 FLOWS ── -->
+  <div id="s8-flows">
+  <h2 class="sub-title">8.3 Application Flow Diagrams</h2>
+  <p>The following diagrams cover the complete user journey across all access levels — from first-time registration through to authenticated intelligence searches, admin operations, and API management.</p>
+
+  <!-- Flow A -->
+  <div class="flow-section">
+    <span class="flow-title purple">Flow A — Login &amp; Entry</span>
+    <div class="flow-label">New User — Registration</div>
+    <div class="flow-grid g2" style="margin-bottom:20px">
+      <div class="flow-card purple">
+        <div class="card-title">Step 1 — Fill registration form</div>
+        <ul>
+          <li>Enter full name</li>
+          <li>Enter email address <em>[Login identifier — locked permanently]</em></li>
+          <li>Enter phone number <em>[OTP only — locked permanently]</em></li>
+          <li>Select role: Student · Law Enforcement · Digital Forensic</li>
+          <li>Upload ID / proof document</li>
+        </ul>
+      </div>
+      <div class="flow-card purple">
+        <div class="card-title">Step 2 — Verify and submit</div>
+        <ul>
+          <li>Verify phone via OTP <em>[SMS to entered number]</em></li>
+          <li>Set password <em>[Used with email to login]</em></li>
+          <li>MAC address recorded <em>[Device fingerprinted]</em></li>
+          <li>Pending admin approval <em>[Admin reviews ID + assigns level]</em></li>
+          <li>Account activated <em>[Confirmation by email + SMS]</em></li>
+        </ul>
+      </div>
+    </div>
+    <div class="flow-label">Returning User — Login Flow</div>
+    <div class="step-block" style="background:#f8f9fb">1 → User goes to login page <em>[No landing page — direct redirect]</em></div>
+    <div class="step-block purple">2 → Enter email + password <em>[Email is the permanent login identifier]</em></div>
+    <div class="step-block" style="background:#f8f9fb">3 → Check MAC address of device <em>[Is this a registered device for this account?]</em></div>
+    <div class="flow-grid g2" style="margin:4px 0">
+      <div class="step-block green">4a → KNOWN DEVICE → Proceed to OTP step</div>
+      <div class="step-block red">4b → UNKNOWN DEVICE → BLOCKED — Contact admin to register device</div>
+    </div>
+    <div class="step-block purple">5 → Phone OTP sent via SMS <em>[6-digit · expires 5 min · to registered phone]</em></div>
+    <div class="step-block" style="background:#f8f9fb">6 → Enter OTP to verify</div>
+    <div class="step-block purple">7 → Level check → route to Level 1 / Level 2 / Level 3 / Admin dashboard</div>
+    <div class="flow-label" style="margin-top:20px">Inactivity Timeout — All Levels</div>
+    <div class="inline-chain">
+      <div class="node warn">5 min no activity</div>
+      <div class="arr">→</div>
+      <div class="node warn">Warning at 4:30<br><small>"Logging out in 30s"</small></div>
+      <div class="arr">→</div>
+      <div class="node red">Auto logout<br><small>Session + cookie cleared</small></div>
+      <div class="arr">→</div>
+      <div class="node purple">Redirect to login page</div>
+    </div>
+  </div>
+
+  <!-- Flow B -->
+  <div class="flow-section">
+    <span class="flow-title blue">Flow B — Level 1 (Student — Basic Access)</span>
+    <div class="restrict-bar">
+      <div class="restrict-item">⛔ No Case ID</div>
+      <div class="restrict-item">⛔ No Download / Export</div>
+      <div class="restrict-item">⛔ Screenshot Disabled</div>
+    </div>
+    <div style="margin-bottom:12px;font-size:13px;color:var(--text-sec)"><strong>Sidebar:</strong> Dashboard · Phone Intelligence · Email Intelligence · Search History · Profile (view only) · Wallet · Logout</div>
+    <div class="flow-grid g2" style="margin-bottom:16px">
+      <div class="flow-card blue">
+        <div class="card-title">Phone Intelligence — 8 sub-modules</div>
+        <ul>
+          <li>Director phone number</li><li>Mobile number to vehicle details</li>
+          <li>Mobile breach data search</li><li>Mobile to bank details</li>
+          <li>Mobile to multiple UPI accounts</li><li>Mobile identity advanced</li>
+          <li>Mobile to LPG details</li><li>Mobile universal intelligence</li>
+        </ul>
+      </div>
+      <div class="flow-card purple">
+        <div class="card-title">Email Intelligence — 3 sub-modules</div>
+        <ul>
+          <li>Email to social profiles</li>
+          <li>Email breach lookup</li>
+          <li>Email universal intelligence</li>
+        </ul>
+      </div>
+    </div>
+    <div class="flow-label">Search Flow</div>
+    <div class="inline-chain">
+      <div class="node blue">Pick sub-module<br><small>Credit cost + avg time</small></div>
+      <div class="arr">→</div>
+      <div class="node red">Case ID<br><small>DISABLED L1</small></div>
+      <div class="arr">→</div>
+      <div class="node blue">Enter query<br><small>+ Launch</small></div>
+      <div class="arr">→</div>
+      <div class="node green">Results page<br><small>View only · no export</small></div>
+    </div>
+  </div>
+
+  <!-- Flow C -->
+  <div class="flow-section">
+    <span class="flow-title amber">Flow C — Level 2 (Law Enforcement — Advanced Access)</span>
+    <div style="margin-bottom:12px;font-size:13px;color:var(--text-sec)"><strong>Sidebar:</strong> Dashboard · Phone · Email · Vehicle Intel · Intel Modules · Standalone Modules · Search History · Profile · Wallet · Logout</div>
+    <p style="font-weight:600;color:var(--amber-text);margin-bottom:10px">All Level 1 modules included, plus:</p>
+    <div class="flow-grid g3" style="margin-bottom:16px">
+      <div class="flow-card amber">
+        <div class="card-title">Vehicle Intelligence</div>
+        <ul><li>Vehicle details</li><li>Vehicle owner history</li><li>Vehicle to mobile number</li></ul>
+      </div>
+      <div class="flow-card amber">
+        <div class="card-title">Intel Modules</div>
+        <ul><li>PAN lookup</li><li>UPI investigation</li><li>Telegram intelligence</li><li>Crypto investigation</li></ul>
+      </div>
+      <div class="flow-card amber">
+        <div class="card-title">Standalone Modules</div>
+        <ul><li>IFSC code details</li><li>IP address geolocation</li><li>IMEI number info</li><li>Family member details</li></ul>
+      </div>
+    </div>
+    <div class="flow-label">Search Flow</div>
+    <div class="inline-chain">
+      <div class="node amber">Pick module</div><div class="arr">→</div>
+      <div class="node amber">Case ID<br><small>(optional)</small></div><div class="arr">→</div>
+      <div class="node amber">Enter query<br><small>+ Launch</small></div><div class="arr">→</div>
+      <div class="node green">Results</div><div class="arr">→</div>
+      <div class="node amber">Download<br><small>/ Export</small></div>
+    </div>
+  </div>
+
+  <!-- Flow D -->
+  <div class="flow-section">
+    <span class="flow-title coral">Flow D — Level 3 (Digital Forensic — Full Access)</span>
+    <div style="margin-bottom:12px;font-size:13px;color:var(--text-sec)"><strong>Sidebar:</strong> Dashboard · Phone · Email · Vehicle · Corporate Intel · Intel Modules · Standalone · Search History · Profile · Wallet · Logout</div>
+    <p style="font-weight:600;color:var(--coral-text);margin-bottom:10px">All L1 + L2 modules included, plus L3 exclusive:</p>
+    <div class="flow-grid g2" style="margin-bottom:16px">
+      <div class="flow-card coral">
+        <div class="card-title">Corporate Intelligence — L3 Exclusive</div>
+        <ul><li>GST details advanced</li><li>GST from PAN</li><li>PAN to DIN</li></ul>
+      </div>
+      <div class="flow-card coral">
+        <div class="card-title">Exclusive Standalone — L3 Only</div>
+        <ul><li>Aadhaar card lookup</li><li>Check owner mobile number</li><li>Mobile number owner info</li><li>GST number details</li></ul>
+      </div>
+    </div>
+    <div class="flow-label">Search Flow</div>
+    <div class="inline-chain">
+      <div class="node coral">Pick any module<br><small>(full access)</small></div><div class="arr">→</div>
+      <div class="node coral">Case ID<br><small>(optional)</small></div><div class="arr">→</div>
+      <div class="node coral">Enter query<br><small>+ Launch</small></div><div class="arr">→</div>
+      <div class="node green">Results</div><div class="arr">→</div>
+      <div class="node coral">Export /<br>Download</div>
+    </div>
+  </div>
+
+  <!-- Flow E -->
+  <div class="flow-section">
+    <span class="flow-title gray">Flow E — Admin Panel</span>
+    <div style="margin-bottom:12px;font-size:13px;color:var(--text-sec)"><strong>Sidebar:</strong> Dashboard · User Management · Add Admin/User · MAC Binding · Access Control · Credit Management · API Management · Audit Logs · Reports · Profile · Logout</div>
+    <div class="flow-label">Admin Login</div>
+    <div class="inline-chain" style="margin-bottom:20px">
+      <div class="node gray">Email + password</div><div class="arr">→</div>
+      <div class="node gray">MAC check<br><small>(known admin device)</small></div><div class="arr">→</div>
+      <div class="node gray">Phone OTP via SMS</div><div class="arr">→</div>
+      <div class="node green">Admin dashboard</div>
+    </div>
+    <div class="flow-grid g3">
+      <div class="flow-card gray">
+        <div class="card-title">User Management</div>
+        <ul><li>Review pending registrations</li><li>Approve / reject with level assignment</li><li>Block / suspend / reactivate users</li><li>Change user level (1→2→3)</li><li>Cannot change email or phone</li></ul>
+      </div>
+      <div class="flow-card gray">
+        <div class="card-title">Add Admin / User (Direct)</div>
+        <ul><li>Fill user form: name · email · phone · role</li><li>Assign level (1 / 2 / 3)</li><li>Set temporary password</li><li>Account created instantly</li><li>Credentials sent via SMS + email</li></ul>
+      </div>
+      <div class="flow-card gray">
+        <div class="card-title">MAC Binding Management</div>
+        <ul><li>View all registered devices per user</li><li>Approve new device request</li><li>Revoke / block specific MAC</li><li>Force logout all sessions</li><li>Flag suspicious device attempts</li></ul>
+      </div>
+      <div class="flow-card gray">
+        <div class="card-title">Access Control</div>
+        <ul><li>Set module visibility per level</li><li>Enable / disable modules globally</li><li>Level 1 locks: Case ID off · Downloads off</li><li>5 min inactivity rule — all levels</li><li>Force logout any user</li></ul>
+      </div>
+      <div class="flow-card gray">
+        <div class="card-title">Credit Management</div>
+        <ul><li>View balance per user</li><li>Add / deduct / adjust credits manually</li><li>Refund failed query credits</li><li>All transactions + revenue by date</li><li>Export credit reports</li></ul>
+      </div>
+      <div class="flow-card gray">
+        <div class="card-title">Audit Logs</div>
+        <ul><li>Search logs: user · module · query · time</li><li>Credits deducted · Case ID per search</li><li>All logins: MAC + email + OTP attempts</li><li>Auto-logout events · unknown device blocks</li><li>Immutable — append-only</li></ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- Flow F -->
+  <div class="flow-section">
+    <span class="flow-title teal">Flow F — API Management</span>
+    <div class="flow-label">Current Active APIs — 16 Endpoints</div>
+    <table class="doc-table">
+      <thead><tr><th>Environment Variable</th><th>Module Category</th><th>Level</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr><td><code>PHONE_API_ENDPOINT</code></td><td>Phone Intelligence · 8 sub-modules</td><td>1+</td><td><span class="tag ok">Active</span></td></tr>
+        <tr><td><code>AADHAAR_API_ENDPOINT</code></td><td>Standalone · Aadhaar Lookup</td><td>3</td><td><span class="tag ok">Active</span></td></tr>
+        <tr><td><code>FAMILY_INFO_API_ENDPOINT</code></td><td>Standalone · Family Member Details</td><td>2+</td><td><span class="tag ok">Active</span></td></tr>
+        <tr><td><code>IFSC_API_ENDPOINT</code></td><td>Standalone · IFSC Code Details</td><td>2+</td><td><span class="tag ok">Active</span></td></tr>
+        <tr><td><code>IP_API_ENDPOINT</code></td><td>Standalone · IP Address Geolocation</td><td>2+</td><td><span class="tag ok">Active</span></td></tr>
+        <tr><td><code>TELEGRAM_INFO_API_ENDPOINT</code></td><td>Intel Modules · Telegram</td><td>2+</td><td><span class="tag ok">Active</span></td></tr>
+        <tr><td><code>GST_API_ENDPOINT</code></td><td>Corporate Intel · L3 + Standalone GST</td><td>3</td><td><span class="tag ok">Active</span></td></tr>
+        <tr><td><code>PAN_API_ENDPOINT</code></td><td>Intel Modules · PAN Lookup</td><td>2+</td><td><span class="tag ok">Active</span></td></tr>
+        <tr><td><code>PAN_GST_API_ENDPOINT</code></td><td>Corporate Intel · GST from PAN</td><td>3</td><td><span class="tag ok">Active</span></td></tr>
+        <tr><td><code>VNUM_API_ENDPOINT</code></td><td>Vehicle Intelligence · Vehicle Number</td><td>2+</td><td><span class="tag ok">Active</span></td></tr>
+        <tr><td><code>PINCODE_API_ENDPOINT</code></td><td>Standalone · Pincode Lookup</td><td>1+</td><td><span class="tag ok">Active</span></td></tr>
+        <tr><td><code>CNIC_API_ENDPOINT</code></td><td>Standalone · CNIC Lookup</td><td>2+</td><td><span class="tag ok">Active</span></td></tr>
+        <tr><td><code>UPI_API_ENDPOINT</code></td><td>Intel Modules · UPI Investigation</td><td>2+</td><td><span class="tag ok">Active</span></td></tr>
+        <tr><td><code>CHALLAN_API_ENDPOINT</code></td><td>Vehicle Intel · Challan History</td><td>2+</td><td><span class="tag ok">Active</span></td></tr>
+        <tr><td><code>SMS_BOMBER_API_ENDPOINT</code></td><td>Admin Only · Restricted Use</td><td>Admin</td><td><span class="tag rest">Restricted</span></td></tr>
+        <tr><td><code>VEHICLE_API_ENDPOINT</code></td><td>Vehicle Intelligence · Full Details</td><td>2+</td><td><span class="tag ok">Active</span></td></tr>
+      </tbody>
+    </table>
+    <div class="flow-grid g3" style="margin-top:16px">
+      <div class="flow-card teal">
+        <div class="card-title">Add New API</div>
+        <ul><li>Enter API name / key</li><li>Set endpoint URL</li><li>Assign to module / level</li><li>Set credit cost per call</li><li>Test endpoint before activating</li><li>Activate → live immediately</li></ul>
+      </div>
+      <div class="flow-card teal">
+        <div class="card-title">Edit Existing API</div>
+        <ul><li>Select API from list</li><li>Update endpoint URL / key</li><li>Change assigned level</li><li>Change credit cost</li><li>Toggle active / inactive</li><li>Re-test endpoint</li></ul>
+      </div>
+      <div class="flow-card teal">
+        <div class="card-title">Remove API</div>
+        <ul><li>Select API to remove</li><li>Check which modules use it</li><li>Unassign from all modules first</li><li>Confirm removal</li><li>API deactivated + logged in audit trail</li></ul>
+      </div>
+    </div>
+  </div>
+  </div><!-- end s8-flows -->
+</section>
+
+<!-- ── 9. DATABASE ── -->
+<section class="section" id="s9">
+  <h1 class="sec-title"><span class="sec-num">9</span> Database Design</h1>
+  <p>PostgreSQL 15 via Supabase. All tables protected by Row Level Security (RLS) policies. The <code>audit_logs</code> table is append-only — no update or delete policies exist at any level.</p>
+  <div class="info-box red">⚠ <strong>Security Note:</strong> The audit_logs table has NO UPDATE and NO DELETE policy enforced at RLS level — not just application level. This ensures the audit trail remains immutable even if application code is compromised. Only INSERT is permitted.</div>
+  <h2 class="sub-title">users</h2>
+  <table class="doc-table"><thead><tr><th>Column</th><th>Type</th><th>Constraint</th><th>Description</th></tr></thead><tbody>
+    <tr><td><code>id</code></td><td>UUID</td><td>PRIMARY KEY</td><td>Generated by Supabase Auth — links to auth.users</td></tr>
+    <tr><td><code>email</code></td><td>TEXT</td><td>UNIQUE, NOT NULL</td><td>Login identifier — IMMUTABLE after creation</td></tr>
+    <tr><td><code>phone</code></td><td>TEXT</td><td>UNIQUE, NOT NULL</td><td>OTP recipient — IMMUTABLE after creation</td></tr>
+    <tr><td><code>role</code></td><td>ENUM</td><td>NOT NULL</td><td>student | law_enforcement | digital_forensic</td></tr>
+    <tr><td><code>level</code></td><td>SMALLINT</td><td>DEFAULT 0</td><td>0=pending, 1=basic, 2=advanced, 3=full</td></tr>
+    <tr><td><code>status</code></td><td>ENUM</td><td>DEFAULT pending</td><td>pending | active | blocked | suspended</td></tr>
+    <tr><td><code>created_at</code></td><td>TIMESTAMPTZ</td><td>DEFAULT NOW()</td><td>Account creation timestamp</td></tr>
+  </tbody></table>
+  <h2 class="sub-title">devices</h2>
+  <table class="doc-table"><thead><tr><th>Column</th><th>Type</th><th>Constraint</th><th>Description</th></tr></thead><tbody>
+    <tr><td><code>user_id</code></td><td>UUID</td><td>FK users.id</td><td>Owner of this device registration</td></tr>
+    <tr><td><code>fingerprint</code></td><td>TEXT</td><td>NOT NULL</td><td>FingerprintJS visitor ID (device identifier)</td></tr>
+    <tr><td><code>status</code></td><td>ENUM</td><td>NOT NULL</td><td>pending | approved | revoked | blocked</td></tr>
+    <tr><td><code>last_seen_at</code></td><td>TIMESTAMPTZ</td><td>NULL</td><td>Updated on every successful login from this device</td></tr>
+  </tbody></table>
+  <h2 class="sub-title">wallets</h2>
+  <table class="doc-table"><thead><tr><th>Column</th><th>Type</th><th>Constraint</th><th>Description</th></tr></thead><tbody>
+    <tr><td><code>user_id</code></td><td>UUID</td><td>FK users.id, UNIQUE</td><td>One wallet per user</td></tr>
+    <tr><td><code>balance</code></td><td>NUMERIC(10,2)</td><td>DEFAULT 0</td><td>Current available credit balance</td></tr>
+    <tr><td><code>total_used</code></td><td>NUMERIC(10,2)</td><td>DEFAULT 0</td><td>Lifetime credits consumed</td></tr>
+    <tr><td><code>total_topped</code></td><td>NUMERIC(10,2)</td><td>DEFAULT 0</td><td>Lifetime credits purchased</td></tr>
+  </tbody></table>
+  <h2 class="sub-title">audit_logs</h2>
+  <table class="doc-table"><thead><tr><th>Column</th><th>Type</th><th>Constraint</th><th>Description</th></tr></thead><tbody>
+    <tr><td><code>actor_id</code></td><td>UUID</td><td>NOT NULL</td><td>ID of user or admin who performed the action</td></tr>
+    <tr><td><code>actor_type</code></td><td>ENUM</td><td>NOT NULL</td><td>user | admin</td></tr>
+    <tr><td><code>action</code></td><td>TEXT</td><td>NOT NULL</td><td>e.g. LOGIN, SEARCH, APPROVE_USER, API_REMOVED</td></tr>
+    <tr><td><code>details</code></td><td>JSONB</td><td>NOT NULL</td><td>Full context: module, query input, target user, result status</td></tr>
+    <tr><td><code>ip_address</code></td><td>INET</td><td>NULL</td><td>Client IP address at time of action</td></tr>
+    <tr><td><code>created_at</code></td><td>TIMESTAMPTZ</td><td>DEFAULT NOW()</td><td>Immutable — cannot be updated or deleted</td></tr>
+  </tbody></table>
+</section>
+
+<!-- ── 10. SECURITY ── -->
+<section class="section" id="s10">
+  <h1 class="sec-title"><span class="sec-num">10</span> Security Architecture</h1>
+  <h2 class="sub-title">10.1 Authentication Security</h2>
+  <ul class="doc-list">
+    <li>Passwords hashed using bcrypt with minimum 12 salt rounds — never stored in plaintext</li>
+    <li>JWT access tokens: 15-minute expiry, signed with RS256 asymmetric key</li>
+    <li>Refresh tokens: 7-day expiry, stored in httpOnly + Secure + SameSite=Strict cookies</li>
+    <li>OTP: 6-digit cryptographically random, single-use, expires in 5 minutes, max 5 attempts</li>
+    <li>Brute force protection: 5 failed login attempts triggers 15-minute account lockout</li>
+    <li>MAC address binding: stolen credentials are useless on an unregistered device</li>
+    <li>Session timeout: 5-minute inactivity auto-logout prevents unattended session exploitation</li>
+  </ul>
+  <h2 class="sub-title">10.2 Vulnerability Mitigations</h2>
+  <table class="doc-table">
+    <thead><tr><th>Vulnerability</th><th>Mitigation</th><th>Implementation</th></tr></thead>
+    <tbody>
+      <tr><td>SQL Injection</td><td>Parameterised queries only</td><td>Prisma ORM and Supabase client — never raw SQL from user input</td></tr>
+      <tr><td>XSS</td><td>Automatic output encoding</td><td>React auto-escapes all rendered values; <code>dangerouslySetInnerHTML</code> never used</td></tr>
+      <tr><td>CSRF</td><td>SameSite cookie + CSRF token</td><td>SameSite=Strict on all cookies prevents cross-origin request forgery</td></tr>
+      <tr><td>IDOR</td><td>Row Level Security policies</td><td>Users can only read/write their own records — enforced at DB level</td></tr>
+      <tr><td>Credential Stuffing</td><td>Rate limiting + MAC binding</td><td>5-attempt lockout plus device restriction prevents automated attacks</td></tr>
+      <tr><td>Clickjacking</td><td>X-Frame-Options: DENY</td><td>Set via Next.js security headers — prevents iframe embedding</td></tr>
+      <tr><td>Sensitive Data Leakage</td><td>Server-side API proxy</td><td>API keys never reach the client bundle under any circumstances</td></tr>
+      <tr><td>Privilege Escalation</td><td>Backend level enforcement</td><td>User level checked server-side on every single API request</td></tr>
+      <tr><td>Session Hijacking</td><td>httpOnly cookies + timeout</td><td>Tokens unreachable by JS; 5-minute timeout limits exposure window</td></tr>
+      <tr><td>DoS / Rate Abuse</td><td>Redis rate limiter + timeouts</td><td>100 req/min per user; 30-second timeout on all external API calls</td></tr>
+    </tbody>
+  </table>
+  <h2 class="sub-title">10.3 Security Headers</h2>
+  <table class="doc-table">
+    <thead><tr><th>Header</th><th>Value</th><th>Purpose</th></tr></thead>
+    <tbody>
+      <tr><td><code>Strict-Transport-Security</code></td><td>max-age=63072000; includeSubDomains; preload</td><td>Force HTTPS for 2 years</td></tr>
+      <tr><td><code>X-Frame-Options</code></td><td>DENY</td><td>Block all iframe embedding</td></tr>
+      <tr><td><code>X-Content-Type-Options</code></td><td>nosniff</td><td>Prevent MIME-type sniffing</td></tr>
+      <tr><td><code>Referrer-Policy</code></td><td>origin-when-cross-origin</td><td>Limit referrer data on cross-origin requests</td></tr>
+      <tr><td><code>Permissions-Policy</code></td><td>camera=(), microphone=(), geolocation=()</td><td>Block unnecessary browser APIs</td></tr>
+      <tr><td><code>Content-Security-Policy</code></td><td>default-src 'self'; connect-src 'self' *.supabase.co *.upstash.io</td><td>Restrict resource loading origins</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ── 11. ADMIN ── -->
+<section class="section" id="s11">
+  <h1 class="sec-title"><span class="sec-num">11</span> Admin Panel</h1>
+  <p>Restricted to Admin and Super Admin roles. Accessed via separate route or subdomain, requires MAC address verification and phone OTP. All actions immutably logged.</p>
+  <table class="doc-table">
+    <thead><tr><th>Admin Module</th><th>Description</th></tr></thead>
+    <tbody>
+      <tr><td>Admin Dashboard</td><td>Overview stats: pending users, active sessions, credits issued, recent searches, API health summary</td></tr>
+      <tr><td>User Management</td><td>Pending approvals, approve/reject with level assignment, block/unblock, history view, direct user creation</td></tr>
+      <tr><td>MAC Binding Management</td><td>Device list per user, approve/revoke actions, block specific MACs, force logout from device</td></tr>
+      <tr><td>API Management</td><td>Full CRUD for all 16 API endpoints, test runner, health dashboard, add/edit/remove workflow</td></tr>
+      <tr><td>Credit Management</td><td>Per-user credit controls, grant/adjust/revoke credits, revenue overview, export CSV</td></tr>
+      <tr><td>Audit Logs</td><td>Filterable, paginated full log table with search by user, action, and date range</td></tr>
+      <tr><td>Reports &amp; Analytics</td><td>Recharts visualisations: module usage, revenue trends, user activity, API performance</td></tr>
+      <tr><td>System Configuration</td><td>Platform settings, email templates, feature flags, maintenance mode</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ── 12. DEPLOYMENT ── -->
+<section class="section" id="s12">
+  <h1 class="sec-title"><span class="sec-num">12</span> Deployment &amp; Implementation Plan</h1>
+  <h2 class="sub-title">12.1 Environments</h2>
+  <table class="doc-table">
+    <thead><tr><th>Environment</th><th>Purpose</th><th>Access</th><th>URL</th></tr></thead>
+    <tbody>
+      <tr><td>Development</td><td>Local development and unit testing</td><td>Developers only</td><td>localhost</td></tr>
+      <tr><td>Staging / QA</td><td>Integration testing, QA, pre-release validation</td><td>Internal team</td><td>staging.cyberchitragupta.in</td></tr>
+      <tr><td>Production</td><td>Live platform for end users</td><td>All verified users</td><td>cyberchitragupta.in</td></tr>
+    </tbody>
+  </table>
+  <h2 class="sub-title">12.2 Implementation Phases</h2>
+  <table class="doc-table">
+    <thead><tr><th>Phase</th><th>Timeline</th><th>Key Deliverables</th></tr></thead>
+    <tbody>
+      <tr><td>Phase 1 — Setup &amp; Foundation</td><td>Weeks 1–2</td><td>Project scaffolding, Supabase setup, database schema with RLS, CI/CD pipeline, base layout, Redis configuration</td></tr>
+      <tr><td>Phase 2 — Core Features</td><td>Weeks 3–5</td><td>Registration flow, login flow with MAC + OTP, all 16 API proxy routes, module pages, results display, search history, wallet and credit system</td></tr>
+      <tr><td>Phase 3 — Admin Panel</td><td>Weeks 6–7</td><td>Complete admin panel: user management, MAC binding, API management, credit controls, audit logs, analytics dashboard</td></tr>
+      <tr><td>Phase 4 — UI/UX Enhancement</td><td>Weeks 8–9</td><td>Three.js nebula background, 3D coin animation, Framer Motion page transitions, glassmorphism cards, screenshot protection, mobile responsiveness</td></tr>
+      <tr><td>Phase 5 — Deployment</td><td>Week 10</td><td>Production deployment, custom domain, load testing (500 concurrent users), OWASP security audit, backup configuration</td></tr>
+      <tr><td>Phase 6 — Optimisation &amp; Scaling</td><td>Weeks 11–12</td><td>Query indexing, Redis caching, React Query stale-while-revalidate, API response caching, RLS policy review</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ── 13. API REGISTRY ── -->
+<section class="section" id="s13">
+  <h1 class="sec-title"><span class="sec-num">13</span> API Endpoint Registry</h1>
+  <p>All 16 intelligence API endpoints. Endpoint URLs stored as server-side environment variables — never exposed to client-side code.</p>
+  <table class="doc-table">
+    <thead><tr><th>Environment Variable</th><th>Module Category</th><th>Min. Level</th><th>Credit Cost</th></tr></thead>
+    <tbody>
+      <tr><td><code>PHONE_API_ENDPOINT</code></td><td>Phone Intelligence (8 sub-modules)</td><td>1</td><td>3–50 credits</td></tr>
+      <tr><td><code>AADHAAR_API_ENDPOINT</code></td><td>Standalone — Aadhaar Lookup</td><td>3</td><td>5 credits</td></tr>
+      <tr><td><code>FAMILY_INFO_API_ENDPOINT</code></td><td>Standalone — Family Member Details</td><td>2</td><td>5 credits</td></tr>
+      <tr><td><code>IFSC_API_ENDPOINT</code></td><td>Standalone — IFSC Code Details</td><td>2</td><td>3 credits</td></tr>
+      <tr><td><code>IP_API_ENDPOINT</code></td><td>Standalone — IP Address Geolocation</td><td>2</td><td>3 credits</td></tr>
+      <tr><td><code>TELEGRAM_INFO_API_ENDPOINT</code></td><td>Intel Modules — Telegram</td><td>2</td><td>10 credits</td></tr>
+      <tr><td><code>GST_API_ENDPOINT</code></td><td>Corporate Intelligence + Standalone GST</td><td>3</td><td>5–15 credits</td></tr>
+      <tr><td><code>PAN_API_ENDPOINT</code></td><td>Intel Modules — PAN Lookup</td><td>2</td><td>8 credits</td></tr>
+      <tr><td><code>PAN_GST_API_ENDPOINT</code></td><td>Corporate Intelligence — GST from PAN</td><td>3</td><td>8 credits</td></tr>
+      <tr><td><code>VNUM_API_ENDPOINT</code></td><td>Vehicle Intelligence — Vehicle Number</td><td>2</td><td>7 credits</td></tr>
+      <tr><td><code>PINCODE_API_ENDPOINT</code></td><td>Standalone — Pincode Lookup</td><td>1</td><td>1 credit</td></tr>
+      <tr><td><code>CNIC_API_ENDPOINT</code></td><td>Standalone — CNIC Lookup</td><td>2</td><td>5 credits</td></tr>
+      <tr><td><code>UPI_API_ENDPOINT</code></td><td>Intel Modules — UPI Investigation</td><td>2</td><td>10 credits</td></tr>
+      <tr><td><code>CHALLAN_API_ENDPOINT</code></td><td>Vehicle Intelligence — Challan History</td><td>2</td><td>8 credits</td></tr>
+      <tr><td><code>SMS_BOMBER_API_ENDPOINT</code></td><td>Admin Only — Restricted Use</td><td>Admin</td><td>N/A</td></tr>
+      <tr><td><code>VEHICLE_API_ENDPOINT</code></td><td>Vehicle Intelligence — Full Details</td><td>2</td><td>18 credits</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ── 14. UI/UX ── -->
+<section class="section" id="s14">
+  <h1 class="sec-title"><span class="sec-num">14</span> UI/UX Design Guidelines</h1>
+  <p>CyberOS-inspired dark interface drawing from government control room aesthetics, modern SaaS dashboards, and the mythological gravitas of Chitragupta.</p>
+  <h2 class="sub-title">14.1 Colour Palette</h2>
+  <div class="swatch-grid">
+    <div class="swatch" style="background:#0A0A1A;color:#fff;border-color:#333"><div class="token">--bg-deep</div><div class="hex">#0A0A1A</div><div class="desc" style="color:#888">Page background — deepest layer</div></div>
+    <div class="swatch" style="background:#111133;color:#fff;border-color:#333"><div class="token">--bg-card</div><div class="hex">#111133</div><div class="desc" style="color:#888">Card and panel surfaces</div></div>
+    <div class="swatch" style="background:#00D4FF;color:#000a12"><div class="token">--accent-cyan</div><div class="hex">#00D4FF</div><div class="desc">Primary accent — borders, links, headings</div></div>
+    <div class="swatch" style="background:#7B2FBE;color:#fff"><div class="token">--accent-purple</div><div class="hex">#7B2FBE</div><div class="desc" style="color:#ddd">Secondary accent — hover states</div></div>
+    <div class="swatch" style="background:#FFD700;color:#000"><div class="token">--accent-gold</div><div class="hex">#FFD700</div><div class="desc">Logo colour, statistics, critical highlights</div></div>
+    <div class="swatch" style="background:#00FF88;color:#000"><div class="token">--success</div><div class="hex">#00FF88</div><div class="desc">Success states, active indicators</div></div>
+    <div class="swatch" style="background:#FF9500;color:#fff"><div class="token">--warning</div><div class="hex">#FF9500</div><div class="desc" style="color:#fff">Warning states, inactivity alerts</div></div>
+    <div class="swatch" style="background:#FF3B3B;color:#fff"><div class="token">--error</div><div class="hex">#FF3B3B</div><div class="desc" style="color:#fff">Error states, blocked indicators</div></div>
+  </div>
+  <h2 class="sub-title">14.2 Typography</h2>
+  <table class="doc-table">
+    <thead><tr><th>Font Family</th><th>Usage</th><th>Weights Used</th></tr></thead>
+    <tbody>
+      <tr><td>Inter (variable)</td><td>All body text, UI elements, tables, labels, descriptions</td><td>400 (regular), 500 (medium)</td></tr>
+      <tr><td>Orbitron / Rajdhani</td><td>Display headings, platform logo, module category names, section titles</td><td>700 (bold only)</td></tr>
+      <tr><td>JetBrains Mono</td><td>Query input fields, API names, code snippets, result data values, credit amounts</td><td>400 (regular)</td></tr>
+    </tbody>
+  </table>
+  <h2 class="sub-title">14.3 Animations</h2>
+  <table class="doc-table">
+    <thead><tr><th>Animation</th><th>Technology</th><th>Specification</th></tr></thead>
+    <tbody>
+      <tr><td>Nebula background</td><td>Three.js</td><td>2,000 particles, slow drift at 0.0002 rad/frame rotation, purple/cyan mix</td></tr>
+      <tr><td>Page transitions</td><td>Framer Motion</td><td>AnimatePresence fade + slide-up 20px, 300ms ease-out on route changes</td></tr>
+      <tr><td>Card hover</td><td>CSS + Framer</td><td>Scale 1.02 + border glow intensity increase, 150ms transition</td></tr>
+      <tr><td>3D credit coin</td><td>Three.js + GSAP</td><td>Spinning gold coin on wallet page; GSAP flip animation on top-up success</td></tr>
+      <tr><td>Glitch text effect</td><td>CSS @keyframes</td><td>3-layer text-shadow offset shift at 50ms intervals — triggered on logo hover</td></tr>
+      <tr><td>Inactivity warning</td><td>Framer Motion</td><td>Full-screen backdrop blur overlay with pulsing red countdown timer</td></tr>
+      <tr><td>Result cards</td><td>Framer Motion</td><td>Staggered entrance — each card slides in with 50ms delay from previous</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ── 15. GLOSSARY ── -->
+<section class="section" id="s15">
+  <h1 class="sec-title"><span class="sec-num">15</span> Glossary</h1>
+  <table class="doc-table">
+    <thead><tr><th>Term</th><th>Definition</th></tr></thead>
+    <tbody>
+      <tr><td>OSINT</td><td>Open Source Intelligence — intelligence gathered from publicly available sources</td></tr>
+      <tr><td>MAC Address</td><td>Media Access Control address — a unique hardware identifier for network interfaces; used via browser fingerprinting for device binding</td></tr>
+      <tr><td>OTP</td><td>One-Time Password — a time-limited, single-use code sent via SMS for two-factor authentication</td></tr>
+      <tr><td>RLS</td><td>Row Level Security — a PostgreSQL feature that restricts database row access based on the executing user's identity</td></tr>
+      <tr><td>JWT</td><td>JSON Web Token — a compact, digitally signed token used to represent authenticated user sessions</td></tr>
+      <tr><td>Credit</td><td>The platform's unit of consumption — each API call deducts a defined number of credits from the user's wallet</td></tr>
+      <tr><td>Case ID</td><td>An optional investigator-assigned identifier used to group related searches into a unified case file</td></tr>
+      <tr><td>Level 1</td><td>Basic access — students; restricted to Phone and Email intelligence modules; no Case ID, no downloads</td></tr>
+      <tr><td>Level 2</td><td>Advanced access — law enforcement; all Level 1 modules plus Vehicle, Intel, and partial Standalone modules</td></tr>
+      <tr><td>Level 3</td><td>Full access — digital forensic analysts; all modules including Corporate Intelligence and exclusive standalone tools</td></tr>
+      <tr><td>Audit Ledger</td><td>The immutable audit_logs table — every user and admin action is recorded here and cannot be modified or deleted</td></tr>
+      <tr><td>BaaS</td><td>Backend as a Service — Supabase in this context, providing managed PostgreSQL, auth, storage, and realtime</td></tr>
+      <tr><td>KYC</td><td>Know Your Customer — identity verification process for new users requiring ID proof document upload and admin review</td></tr>
+      <tr><td>CI/CD</td><td>Continuous Integration / Continuous Deployment — automated build, test, and release pipeline via GitHub Actions</td></tr>
+      <tr><td>TLS</td><td>Transport Layer Security — cryptographic protocol for secure communication over a network; version 1.3 enforced</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ── 16. APPENDIX ── -->
+<section class="section" id="s16">
+  <h1 class="sec-title"><span class="sec-num">16</span> Appendix</h1>
+  <h2 class="sub-title">16.1 Related Documents</h2>
+  <ul class="doc-list">
+    <li>System Architecture Diagram — [Link / File Reference]</li>
+    <li>API Developer Reference / Swagger Docs — [Link / File Reference]</li>
+    <li>UI/UX Design Specifications (Figma) — [Link / File Reference]</li>
+    <li>QA Test Plan &amp; Test Cases — [Link / File Reference]</li>
+    <li>Project Timeline / Gantt Chart — [Link / File Reference]</li>
+    <li>Terms of Service &amp; Privacy Policy — [Link / File Reference]</li>
+  </ul>
+  <h2 class="sub-title">16.2 Team Contacts</h2>
+  <table class="meta-table">
+    <tr><td>Product Owner</td><td>[Name, Email]</td></tr>
+    <tr><td>Lead Developer</td><td>[Name, Email]</td></tr>
+    <tr><td>Backend Engineer</td><td>[Name, Email]</td></tr>
+    <tr><td>Frontend Engineer</td><td>[Name, Email]</td></tr>
+    <tr><td>DevOps / Infrastructure</td><td>[Name, Email]</td></tr>
+    <tr><td>QA Lead</td><td>[Name, Email]</td></tr>
+    <tr><td>Document Owner</td><td>[Name, Email]</td></tr>
+  </table>
+  <p style="text-align:center;color:var(--text-muted);margin-top:40px;font-style:italic">— End of Document — · Cyber Chitragupta Full Platform Documentation · v1.0.0 · April 2026 · Confidential</p>
+</section>
+
+</main>
+</body>
+</html>
