@@ -27,10 +27,12 @@ import AdminDashboard from "./pages/admin/AdminDashboard";
 import UserManagement from "./pages/admin/UserManagement";
 import MACBinding from "./pages/admin/MACBinding";
 import AccessControl from "./pages/admin/AccessControl";
+import LevelAccessControl from "./pages/admin/LevelAccessControl";
 import CreditManagement from "./pages/admin/CreditManagement";
 import APIManagement from "./pages/admin/APIManagement";
 import AuditLogs from "./pages/admin/AuditLogs";
 import Reports from "./pages/admin/Reports";
+import Themes from "./pages/admin/Themes";
 
 import GlobalBackground from "@/components/GlobalBackground";
 import GlobalLoader from "@/components/GlobalLoader";
@@ -39,6 +41,13 @@ const queryClient = new QueryClient();
 
 import { isSupabaseConnected } from "./lib/supabase";
 import { AlertCircle, Terminal, HelpCircle } from "lucide-react";
+
+import { useTheme } from "./hooks/useTheme";
+
+const ThemeInitializer = () => {
+  useTheme();
+  return null;
+};
 
 const App = () => {
   const [isAppVisible, setIsAppVisible] = useState(false);
@@ -94,6 +103,7 @@ const App = () => {
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <AuthProvider>
+          <ThemeInitializer />
           <AnimatePresence mode="wait">
             {!isAppVisible && <GlobalLoader onComplete={() => setIsAppVisible(true)} />}
           </AnimatePresence>
@@ -127,10 +137,12 @@ const App = () => {
                   <Route path="/admin/users" element={<UserManagement />} />
                   <Route path="/admin/mac-binding" element={<MACBinding />} />
                   <Route path="/admin/access-control" element={<AccessControl />} />
+                  <Route path="/admin/access-control/:level" element={<LevelAccessControl />} />
                   <Route path="/admin/credits" element={<CreditManagement />} />
                   <Route path="/admin/api" element={<APIManagement />} />
                   <Route path="/admin/audit" element={<AuditLogs />} />
                   <Route path="/admin/reports" element={<Reports />} />
+                  <Route path="/admin/themes" element={<Themes />} />
                 </Route>
                 
                 <Route path="*" element={<Navigate to="/dashboard" replace />} />

@@ -5,16 +5,18 @@ import { Search, Menu, Bell, User, Shield, Wallet, FileText, Zap, ChevronRight, 
 import { useLocation, Outlet, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { supabase } from "@/lib/supabase";
+import { useAccessControl } from "@/hooks/useAccessControl";
 
 const NAV_ITEMS = [
-  { name: "Phone Intelligence", path: "/phone-intel", category: "Engine", icon: Phone },
-  { name: "Email Intelligence", path: "/email-intel", category: "Engine", icon: Mail },
-  { name: "Vehicle Intelligence", path: "/vehicle-intel", category: "Engine", icon: Hash },
-  { name: "Corporate Intelligence", path: "/corporate-intel", category: "Engine", icon: Zap },
+  { id: "phone", name: "Phone Intelligence", path: "/phone-intel", category: "Engine", icon: Phone },
+  { id: "email", name: "Email Intelligence", path: "/email-intel", category: "Engine", icon: Mail },
+  { id: "vehicle", name: "Vehicle Intelligence", path: "/vehicle-intel", category: "Engine", icon: Hash },
+  { id: "corporate", name: "Corporate Intelligence", path: "/corporate-intel", category: "Engine", icon: Zap },
   { name: "Admin Dashboard", path: "/admin", category: "Admin", icon: Shield },
   { name: "User Management", path: "/admin/users", category: "Admin", icon: Shield },
   { name: "Audit Logs", path: "/admin/audit", category: "Admin", icon: FileText },
   { name: "Reports", path: "/admin/reports", category: "Admin", icon: FileText },
+  { name: "Themes", path: "/admin/themes", category: "Admin", icon: Shield },
   { name: "Wallet/Credits", path: "/wallet", category: "System", icon: Wallet },
   { name: "Profile Settings", path: "/profile", category: "System", icon: User },
 ];
@@ -26,6 +28,7 @@ export function DashboardLayout() {
   const [isRightOpen, setIsRightOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [currentTime, setCurrentTime] = useState(new Date());
+  const { hasAccess } = useAccessControl();
 
   // Search State
   const [searchQuery, setSearchQuery] = useState("");
@@ -64,18 +67,19 @@ export function DashboardLayout() {
       const isPhone = /^\d+$/.test(query) && query.length > 5;
       const isEmail = query.includes('@');
 
-      if (isPhone) {
+      if (isPhone && hasAccess("phone")) {
         results.push({ type: "Directive", name: `Analyze Phone: ${query}`, path: "/phone-intel", icon: Phone });
       }
-      if (isEmail) {
+      if (isEmail && hasAccess("email")) {
         results.push({ type: "Directive", name: `Trace Email: ${query}`, path: "/email-intel", icon: Mail });
       }
 
       // B. Static Nav Search
-      const navMatches = NAV_ITEMS.filter(item => 
-        item.name.toLowerCase().includes(query) || 
-        item.category.toLowerCase().includes(query)
-      ).map(item => ({ type: "Engine", name: item.name, path: item.path, icon: item.icon }));
+      const navMatches = NAV_ITEMS.filter(item => {
+        if ("id" in item && !hasAccess(item.id as string)) return false;
+        return item.name.toLowerCase().includes(query) || 
+               item.category.toLowerCase().includes(query)
+      }).map(item => ({ type: "Engine", name: item.name, path: item.path, icon: item.icon }));
 
       // C. Database Subject Query
       try {

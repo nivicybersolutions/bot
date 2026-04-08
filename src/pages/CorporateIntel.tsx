@@ -1,6 +1,7 @@
 import { useNavigate } from "react-router-dom";
 import { Building2, ChevronRight } from "lucide-react";
 import { motion } from "framer-motion";
+import { useAccessControl } from "@/hooks/useAccessControl";
 
 const subModules = [
   { id: "gst-advanced", name: "GST Details Advanced", cost: 8, avgTime: "2.5s" },
@@ -10,11 +11,17 @@ const subModules = [
 
 const CorporateIntel = () => {
   const navigate = useNavigate();
+  const { hasAccess } = useAccessControl();
+
+  if (!hasAccess("corporate")) return null;
+
   return (
     <div className="space-y-4 w-full h-full">
       <p className="text-[10px] uppercase font-bold tracking-widest text-warning/60 mb-2 drop-shadow-[0_0_8px_rgba(251,191,36,0.2)] ml-1">Level 3 Clearance Required</p>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {subModules.map((mod, index) => (
+        {subModules
+          .filter((mod) => hasAccess(`corporate_${mod.id}`))
+          .map((mod, index) => (
           <motion.button 
             key={mod.id} 
             initial={{ opacity: 0, x: -15 }}

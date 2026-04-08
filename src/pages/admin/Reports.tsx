@@ -52,7 +52,38 @@ const ReportCard = ({ title, value, change, icon: Icon, color, delay }: { title:
 const Reports = () => {
   const [isExporting, setIsExporting] = useState(false);
 
-  const handleExport = (format: string) => {
+  const handleExport = async (format: string) => {
+    if (format === 'PDF') {
+      setIsExporting(true);
+      try {
+        const response = await fetch('/api/reports/download');
+        if (!response.ok) throw new Error('Network response was not ok');
+        
+        const blob = await response.blob();
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'Reports.pdf';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.URL.revokeObjectURL(url);
+        
+        toast.success("Intelligence Dossier Downloaded.");
+      } catch (error: any) {
+        console.group("❌ Backend Connection Failure");
+        console.error("Error Name:", error.name);
+        console.error("Error Message:", error.message);
+        console.error("Full Error Object:", error);
+        console.groupEnd();
+        
+        toast.error(`Connection Error: ${error.message}. Check console for details.`);
+      } finally {
+        setIsExporting(false);
+      }
+      return;
+    }
+
     setIsExporting(true);
     setTimeout(() => {
         setIsExporting(false);
@@ -175,7 +206,7 @@ const Reports = () => {
           </motion.div>
        </div>
 
-       {/* 📉 EXPORT HUD */}
+       {/* 📈 EXPORT HUD */}
        <div className="glass-panel-subtle p-8 border border-white/10 bg-black/30 backdrop-blur-3xl rounded-[2rem] flex flex-col md:flex-row items-center justify-between gap-10">
            <div className="flex items-center gap-6">
               <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center border border-primary/20"><FileText className="w-6 h-6 text-primary" /></div>
@@ -185,8 +216,8 @@ const Reports = () => {
               </div>
            </div>
            <div className="flex gap-4 w-full md:w-auto">
-              <button onClick={() => handleExport('CSV')} disabled={isExporting} className="flex-1 md:flex-none px-10 py-5 bg-white text-black rounded-2xl text-[10px] font-black uppercase tracking-[0.4em] flex items-center justify-center gap-3 hover:bg-primary transition-all active:scale-95 shadow-xl shadow-white/5">
-                 {isExporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />} Master Sync
+              <button onClick={() => handleExport('PDF')} disabled={isExporting} className="flex-1 md:flex-none px-10 py-5 bg-white text-black rounded-2xl text-[10px] font-mono font-black uppercase tracking-[0.4em] flex items-center justify-center gap-3 hover:bg-primary transition-all active:scale-95 shadow-xl shadow-white/5">
+                 {isExporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />} Download Reports
               </button>
            </div>
        </div>

@@ -2,6 +2,7 @@ import { useNavigate } from "react-router-dom";
 import { Wrench, ChevronRight, Lock } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { motion } from "framer-motion";
+import { useAccessControl } from "@/hooks/useAccessControl";
 
 const modules = [
   { id: "aadhaar", name: "Aadhaar Card Lookup", cost: 10, minLevel: 3 },
@@ -20,11 +21,16 @@ const Standalone = () => {
   const navigate = useNavigate();
   const { user, profile } = useAuth();
   const level = profile?.level ?? 1;
+  const { hasAccess } = useAccessControl();
+
+  if (!hasAccess("standalone")) return null;
 
   return (
     <div className="space-y-4 w-full h-full">
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {modules.map((mod, index) => {
+        {modules
+          .filter((mod) => hasAccess(`std_${mod.id}`))
+          .map((mod, index) => {
           const locked = level < mod.minLevel;
           return (
             <motion.button

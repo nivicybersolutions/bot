@@ -232,3 +232,187 @@
 ::-webkit-scrollbar-thumb:hover {
   background: hsl(var(--primary));
 }
+
+/* Custom Animated Switch Toggle - MuhammadHasann Style (Refined) */
+.toggle-cont {
+  --primary: #b0e4cc; /* Moonlight Mint / White Light */
+  --light: #ffffff;    /* Pure White for sparkles */
+  --dark: #000000;
+  --gray: #1a1a1a;
+
+  position: relative;
+  z-index: 10;
+  width: fit-content;
+  height: auto;
+  transform: scale(0.6); /* Scale down for table integration */
+  transform-origin: center left;
+  container-type: style;
+}
+
+.toggle-cont .toggle-input {
+  display: none;
+}
+
+.toggle-cont .toggle-label {
+  --gap: 5px;
+  --width: 44px;
+
+  cursor: pointer;
+  position: relative;
+  display: inline-block;
+  padding: 0.4rem;
+  width: calc((var(--width) + var(--gap)) * 1.8);
+  height: 42px; /* Slightly taller for better balance */
+  background: linear-gradient(180deg, #0a0a0a 0%, #000000 100%);
+  border: 1px solid rgba(182, 230, 206, 0.15);
+  border-radius: 9999px;
+  box-sizing: content-box;
+  transition: all 0.4s cubic-bezier(0.23, 1, 0.32, 1);
+  box-shadow: 
+    0 4px 12px rgba(0, 0, 0, 0.5),
+    inset 0 1px 1px rgba(182, 230, 204, 0.05);
+}
+
+.toggle-label::before {
+  content: "";
+  position: absolute;
+  z-index: -10;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: calc(100% + 1rem);
+  height: calc(100% + 1rem);
+  background-color: rgba(182, 230, 206, 0.03);
+  border: 1px solid rgba(182, 230, 206, 0.1);
+  border-radius: 9999px;
+  transition: all 0.3s ease-in-out;
+}
+
+.toggle-label::after {
+  content: "";
+  position: absolute;
+  z-index: -10;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 100%;
+  height: 100%;
+  background-image: radial-gradient(
+    circle at 50% -100%,
+    rgba(182, 230, 206, 0.1) 0%,
+    rgba(0, 0, 0, 0) 80%
+  );
+  border-radius: 9999px;
+}
+
+.toggle-cont .toggle-label .cont-icon {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: var(--width);
+  height: 100%;
+  background: linear-gradient(145deg, #2a2a2a, #0a0a0a);
+  border: 1px solid rgba(182, 230, 206, 0.4);
+  border-radius: 9999px;
+  box-shadow: 
+    0 2px 5px rgba(0, 0, 0, 0.8),
+    inset 0 -1px 2px rgba(182, 230, 206, 0.2),
+    inset 0 1px 2px rgba(255, 255, 255, 0.1);
+  transition: transform 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275), background 0.3s;
+}
+
+.cont-icon .icon {
+  width: 1.2rem;
+  height: 1.2rem;
+  fill: var(--light);
+  opacity: 0.6;
+  transition: all 0.3s ease;
+}
+
+.cont-icon .sparkle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: block;
+  width: calc(var(--width) * 2px); 
+  aspect-ratio: 1;
+  background-color: #ffffff;
+  border-radius: 50%;
+  transform-origin: 50% 50%;
+  rotate: calc(1deg * var(--deg));
+  transform: translate(-50%, -50%);
+  animation: sparkle-move calc(60s / var(--duration)) linear infinite;
+  box-shadow: 0 0 6px #ffffff, 0 0 12px var(--primary); /* Stronger glow */
+  opacity: 0.9;
+  filter: blur(0.2px); /* Sharper but glowing */
+}
+
+@keyframes sparkle-move {
+  to {
+    width: calc(var(--width) * 1px);
+    transform: translate(2500%, -50%);
+  }
+}
+
+.toggle-cont:has(.toggle-input:checked) {
+  --checked: true;
+}
+
+/* Fallback & Enhanced Styling for Checked State */
+.toggle-cont:has(.toggle-input:checked) .toggle-label {
+  border-color: rgba(34, 197, 94, 0.4);
+}
+
+.toggle-cont:has(.toggle-input:checked) .toggle-label::before {
+  box-shadow: 0 1rem 2.5rem -1.5rem var(--primary);
+}
+
+.toggle-cont:has(.toggle-input:checked) .cont-icon {
+  background: linear-gradient(135deg, #ffffff 0%, var(--primary) 100%);
+  border-color: #ffffff;
+  transform: translateX(calc((var(--gap) * 2) + 100%)) rotate(-45deg);
+  box-shadow: 
+    0 0 25px rgba(182, 230, 206, 0.6),
+    inset 0 -1px 4px rgba(0, 0, 0, 0.2);
+}
+
+.toggle-cont:has(.toggle-input:checked) .icon {
+  fill: #ffffff;
+  opacity: 1;
+  transform: rotate(45deg);
+}
+
+@container style(--checked: true) {
+  .toggle-cont .toggle-label {
+    background-color: transparent;
+    border-color: rgba(34, 197, 94, 0.4);
+  }
+
+  .toggle-cont .toggle-label .cont-icon {
+    overflow: visible;
+    background-image: radial-gradient(
+      circle at 50% 0%,
+      #1a3a3a 0%,
+      var(--primary) 100%
+    );
+    border: 1px solid #ffffff;
+    transform: translateX(calc((var(--gap) * 2) + 100%)) rotate(-45deg);
+    box-shadow: 0 0 20px rgba(182, 230, 206, 0.5);
+  }
+
+  .toggle-cont .toggle-label .cont-icon .sparkle {
+    z-index: -10;
+    width: calc(var(--width) * 3px);
+    background-color: #ffffff;
+    animation: sparkle-move-checked calc(80s / var(--duration)) linear infinite;
+    filter: blur(0.5px);
+  }
+
+  @keyframes sparkle-move-checked {
+    to {
+      width: calc(var(--width) * 1px);
+      transform: translate(5000%, -50%);
+    }
+  }
+}

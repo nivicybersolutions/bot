@@ -5,23 +5,24 @@ import { motion } from "framer-motion";
 import {
   LayoutDashboard, Phone, Mail, Car, Building2, Cpu, Wrench,
   History, User, Wallet, LogOut, Shield, Users, Key, FileText,
-  BarChart3, Settings, MonitorSmartphone, Zap,
+  BarChart3, Settings, MonitorSmartphone, Zap, Palette
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
+import { useAccessControl } from "@/hooks/useAccessControl";
 import logo from "@/assets/logo.png";
 import { Skeleton } from "@/components/ui/skeleton";
 
 const userNav = [
-  { icon: LayoutDashboard, label: "Dashboard", path: "/dashboard" },
-  { icon: Phone, label: "Phone Intel", path: "/phone-intel", minLevel: 1 },
-  { icon: Mail, label: "Email Intel", path: "/email-intel", minLevel: 1 },
-  { icon: Car, label: "Vehicle Intel", path: "/vehicle-intel", minLevel: 2 },
-  { icon: Building2, label: "Corporate Intel", path: "/corporate-intel", minLevel: 3 },
-  { icon: Cpu, label: "Intel Modules", path: "/intel-modules", minLevel: 2 },
-  { icon: Wrench, label: "Standalone", path: "/standalone", minLevel: 1 },
-  { icon: History, label: "History", path: "/search-history" },
-  { icon: User, label: "Profile", path: "/profile" },
-  { icon: Wallet, label: "Wallet", path: "/wallet" },
+  { id: "dashboard", icon: LayoutDashboard, label: "Dashboard", path: "/dashboard" },
+  { id: "phone", icon: Phone, label: "Phone Intel", path: "/phone-intel", minLevel: 1 },
+  { id: "email", icon: Mail, label: "Email Intel", path: "/email-intel", minLevel: 1 },
+  { id: "vehicle", icon: Car, label: "Vehicle Intel", path: "/vehicle-intel", minLevel: 2 },
+  { id: "corporate", icon: Building2, label: "Corporate Intel", path: "/corporate-intel", minLevel: 3 },
+  { id: "modules", icon: Cpu, label: "Intel Modules", path: "/intel-modules", minLevel: 2 },
+  { id: "standalone", icon: Wrench, label: "Standalone", path: "/standalone", minLevel: 1 },
+  { id: "history", icon: History, label: "History", path: "/search-history" },
+  { id: "profile", icon: User, label: "Profile", path: "/profile" },
+  { id: "wallet", icon: Wallet, label: "Wallet", path: "/wallet" },
 ];
 
 const adminNav = [
@@ -33,12 +34,14 @@ const adminNav = [
   { icon: Key, label: "API Mgmt", path: "/admin/api" },
   { icon: FileText, label: "Audit Logs", path: "/admin/audit" },
   { icon: BarChart3, label: "Reports", path: "/admin/reports" },
+  { icon: Palette, label: "Themes", path: "/admin/themes" },
 ];
 
 export function LeftPanel() {
   const location = useLocation();
   const navigate = useNavigate();
   const { user, profile, logout, isLoading: authLoading } = useAuth();
+  const { hasAccess } = useAccessControl();
   const isAdminRoute = location.pathname.startsWith("/admin");
   const navItems = isAdminRoute ? adminNav : userNav;
   const level = profile?.level ?? 1;
@@ -102,7 +105,11 @@ export function LeftPanel() {
             </Link>
           )}
           {navItems
-            .filter((item) => !("minLevel" in item) || level >= (item as any).minLevel)
+            .filter((item) => {
+               if ("minLevel" in item && level < (item as any).minLevel) return false;
+               if (!isAdminRoute && "id" in item) return hasAccess(item.id as string);
+               return true;
+            })
             .map((item, index) => {
               const isActive = location.pathname === item.path || (item.path !== "/dashboard" && item.path !== "/admin" && location.pathname.startsWith(item.path));
               return (

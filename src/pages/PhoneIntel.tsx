@@ -1,6 +1,7 @@
 import { useNavigate } from "react-router-dom";
 import { Phone, ChevronRight } from "lucide-react";
 import { motion } from "framer-motion";
+import { useAccessControl } from "@/hooks/useAccessControl";
 
 const subModules = [
   { id: "director-phone", name: "Director Phone Number", cost: 3, avgTime: "1.2s" },
@@ -15,10 +16,16 @@ const subModules = [
 
 const PhoneIntel = () => {
   const navigate = useNavigate();
+  const { hasAccess } = useAccessControl();
+  
+  if (!hasAccess("phone")) return null;
+
   return (
     <div className="space-y-4 w-full h-full">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {subModules.map((mod, index) => (
+        {subModules
+          .filter((mod) => hasAccess(`phone_${mod.id}`))
+          .map((mod, index) => (
           <motion.button
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}

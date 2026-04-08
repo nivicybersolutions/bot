@@ -1,9 +1,11 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { ShieldCheck, UserCheck, ShieldAlert, Key, Zap, Lock, Unlock, BadgeCheck, Loader2 } from "lucide-react";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
 
 const AccessControl = () => {
+  const navigate = useNavigate();
   const [isBypassActive, setIsBypassActive] = useState(false);
   const [clearingNodes, setClearingNodes] = useState(false);
 
@@ -80,13 +82,17 @@ const AccessControl = () => {
               { level: "L2", label: "Officer", desc: "Forensics, unlimited links.", color: "text-primary" },
               { level: "L3", label: "Forensic", desc: "Total mastery, bypass rights.", color: "text-indigo-400" }
             ].map((role) => (
-               <div key={role.level} className="p-6 bg-black/40 rounded-[1.5rem] border border-white/5 hover:border-white/20 transition-all group flex items-start gap-5">
+               <button 
+                 key={role.level} 
+                 onClick={() => navigate(`/admin/access-control/${role.level.toLowerCase()}`)}
+                 className="p-6 bg-black/40 rounded-[1.5rem] border border-white/5 hover:border-white/20 transition-all group flex items-start gap-5 text-left w-full cursor-pointer"
+               >
                   <div className={`text-2xl font-black ${role.color} opacity-40 group-hover:opacity-100 transition-all`}>{role.level}</div>
                   <div>
                     <h4 className="text-[10px] font-black text-foreground uppercase tracking-widest mb-1.5">{role.label}</h4>
                     <p className="text-[8px] text-muted-foreground uppercase leading-tight font-bold opacity-40">{role.desc}</p>
                   </div>
-               </div>
+               </button>
             ))}
          </div>
       </motion.div>

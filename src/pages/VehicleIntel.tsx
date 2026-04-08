@@ -1,6 +1,7 @@
 import { useNavigate } from "react-router-dom";
 import { Car, ChevronRight } from "lucide-react";
 import { motion } from "framer-motion";
+import { useAccessControl } from "@/hooks/useAccessControl";
 
 const subModules = [
   { id: "vehicle-details", name: "Vehicle Details", cost: 5, avgTime: "2.0s" },
@@ -10,10 +11,16 @@ const subModules = [
 
 const VehicleIntel = () => {
   const navigate = useNavigate();
+  const { hasAccess } = useAccessControl();
+
+  if (!hasAccess("vehicle")) return null;
+
   return (
     <div className="space-y-4 w-full h-full">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {subModules.map((mod, index) => (
+        {subModules
+           .filter((mod) => hasAccess(`vehicle_${mod.id}`))
+           .map((mod, index) => (
           <motion.button 
             key={mod.id} 
             initial={{ opacity: 0, y: 15 }}

@@ -11,8 +11,9 @@ const GlobalBackground = () => {
       zIndex: -1, 
       pointerEvents: 'none',
       overflow: 'hidden',
-      background: '#000000',
-      backgroundImage: 'radial-gradient(circle at 20% 20%, rgba(182, 230, 206, 0.05) 0%, transparent 40%), radial-gradient(circle at 80% 80%, rgba(108, 99, 255, 0.05) 0%, transparent 40%)'
+      backgroundColor: 'var(--background, #000000)',
+      backgroundImage: 'var(--bg-image, radial-gradient(circle at 20% 20%, rgba(182, 230, 206, 0.05) 0%, transparent 40%), radial-gradient(circle at 80% 80%, rgba(108, 99, 255, 0.05) 0%, transparent 40%))',
+      backgroundSize: 'cover'
     }}>
       <LightRays
         raysOrigin="top-center"

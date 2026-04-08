@@ -1,6 +1,7 @@
 import { useNavigate } from "react-router-dom";
 import { Cpu, ChevronRight } from "lucide-react";
 import { motion } from "framer-motion";
+import { useAccessControl } from "@/hooks/useAccessControl";
 
 const subModules = [
   { id: "pan-lookup", name: "PAN Lookup", cost: 5, avgTime: "1.5s" },
@@ -11,10 +12,16 @@ const subModules = [
 
 const IntelModules = () => {
   const navigate = useNavigate();
+  const { hasAccess } = useAccessControl();
+
+  if (!hasAccess("modules")) return null;
+
   return (
     <div className="space-y-4 w-full h-full">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {subModules.map((mod, index) => (
+        {subModules
+          .filter((mod) => hasAccess(`modules_${mod.id}`))
+          .map((mod, index) => (
           <motion.button 
             key={mod.id} 
             initial={{ opacity: 0, scale: 0.95 }}

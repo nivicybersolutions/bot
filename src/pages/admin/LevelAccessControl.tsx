@@ -1,0 +1,247 @@
+import { useState, useEffect } from "react";
+import { useParams, useNavigate } from "react-router-dom";
+import { ShieldCheck, Phone, Mail, Box, ArrowLeft, ChevronDown, ChevronUp, Car, Building2, Cpu } from "lucide-react";
+import { motion, AnimatePresence } from "framer-motion";
+import { toast } from "sonner";
+import { Switch } from "@/components/ui/switch";
+
+export const MODULES_DATA = [
+  {
+    id: "phone",
+    icon: Phone,
+    title: "Phone Intelligence",
+    desc: "Access to CDRs, Tower Dumps, and Subscriber Intel",
+    subModules: [
+      { id: "phone_director-phone", name: "Director Phone Number" },
+      { id: "phone_vehicle-details", name: "Mobile to Vehicle Details" },
+      { id: "phone_breach-data", name: "Mobile Breach Data Search" },
+      { id: "phone_bank-details", name: "Mobile to Bank Details" },
+      { id: "phone_upi-accounts", name: "Mobile to Multiple UPI Accounts" },
+      { id: "phone_identity-advanced", name: "Mobile Identity Advanced" },
+      { id: "phone_lpg-details", name: "Mobile to LPG Details" },
+      { id: "phone_universal-intel", name: "Mobile Universal Intelligence" },
+    ]
+  },
+  {
+    id: "email",
+    icon: Mail,
+    title: "Email Intelligence",
+    desc: "Access to Email Tracing and IP lookups",
+    subModules: [
+      { id: "email_social-profiles", name: "Email to Social Profiles" },
+      { id: "email_breach-lookup", name: "Email Breach Lookup" },
+      { id: "email_universal-intel", name: "Email Universal Intelligence" },
+    ]
+  },
+  {
+    id: "vehicle",
+    icon: Car,
+    title: "Vehicle Intelligence",
+    desc: "Access to Vehicle Ownership and History",
+    subModules: [
+      { id: "vehicle_vehicle-details", name: "Vehicle Details" },
+      { id: "vehicle_owner-history", name: "Vehicle Owner History" },
+      { id: "vehicle_vehicle-to-mobile", name: "Vehicle to Mobile Number" },
+    ]
+  },
+  {
+    id: "corporate",
+    icon: Building2,
+    title: "Corporate Intelligence",
+    desc: "Access to Company and GST Records",
+    subModules: [
+      { id: "corporate_gst-advanced", name: "GST Details Advanced" },
+      { id: "corporate_gst-from-pan", name: "GST from PAN" },
+      { id: "corporate_pan-to-din", name: "PAN to DIN" },
+    ]
+  },
+  {
+    id: "modules",
+    icon: Cpu,
+    title: "Intel Modules",
+    desc: "Access to specialized investigative tools",
+    subModules: [
+      { id: "modules_pan-lookup", name: "PAN Lookup" },
+      { id: "modules_upi-investigation", name: "UPI Investigation" },
+      { id: "modules_telegram", name: "Telegram Investigation" },
+      { id: "modules_crypto", name: "Crypto Investigation" },
+    ]
+  },
+  {
+    id: "standalone",
+    icon: Box,
+    title: "Standalone Modules",
+    desc: "Bypass typical dependencies and run ad-hoc scripts",
+    subModules: [
+      { id: "std_aadhaar", name: "Aadhaar Card Lookup" },
+      { id: "std_family-member", name: "Family Member Details" },
+      { id: "std_ifsc", name: "IFSC Code Details" },
+      { id: "std_ip-geolocation", name: "IP Address Geolocation" },
+      { id: "std_imei", name: "IMEI Number Info" },
+      { id: "std_owner-mobile", name: "Check Owner Mobile Number" },
+      { id: "std_mobile-owner", name: "Mobile Number Owner Info" },
+      { id: "std_gst-details", name: "GST Number Details" },
+      { id: "std_pincode", name: "Pincode Lookup" },
+      { id: "std_cnic", name: "CNIC Lookup" },
+    ]
+  }
+];
+
+const LevelAccessControl = () => {
+  const { level } = useParams<{ level: string }>();
+  const navigate = useNavigate();
+  const normalizedLevel = level?.toUpperCase() || "L1";
+
+  // Record<moduleId, boolean>
+  const [accessState, setAccessState] = useState<Record<string, boolean>>(() => {
+    const saved = localStorage.getItem(`access-control-${normalizedLevel}`);
+    if (saved) return JSON.parse(saved);
+    
+    // By default, turn everything ON
+    const defaults: Record<string, boolean> = {};
+    MODULES_DATA.forEach(mod => {
+        defaults[mod.id] = true;
+        mod.subModules.forEach(sub => {
+            defaults[sub.id] = true;
+        });
+    });
+    return defaults;
+  });
+
+  const [expandedSection, setExpandedSection] = useState<string | null>(null);
+
+  useEffect(() => {
+    // We MUST reconstruct the defaults every time to prevent missing keys from old states
+    const defaults: Record<string, boolean> = {};
+    MODULES_DATA.forEach(mod => {
+        defaults[mod.id] = true;
+        mod.subModules.forEach(sub => { defaults[sub.id] = true; });
+    });
+
+    const saved = localStorage.getItem(`access-control-${normalizedLevel}`);
+    if (saved) {
+       // Merge defaults with saved so any newly invented IDs don't become 'undefined'
+       setAccessState({ ...defaults, ...JSON.parse(saved) });
+    } else {
+       setAccessState(defaults);
+    }
+  }, [normalizedLevel]);
+
+  // Synchronize subsequent valid state changes to localStorage
+  useEffect(() => {
+    localStorage.setItem(`access-control-${normalizedLevel}`, JSON.stringify(accessState));
+    window.dispatchEvent(new Event("accessControlUpdated"));
+  }, [accessState, normalizedLevel]);
+
+  const handleToggle = (id: string, e: React.MouseEvent | boolean, itemName: string) => {
+    if (typeof e === 'object' && 'stopPropagation' in e) {
+      e.stopPropagation();
+    }
+    setAccessState(prev => {
+      const newState = { ...prev, [id]: !prev[id] };
+      toast.success(`${normalizedLevel} Access: ${itemName.toUpperCase()} is now ${newState[id] ? 'ENABLED' : 'DISABLED'}`);
+      return newState;
+    });
+  };
+
+  return (
+    <div className="space-y-6 w-full h-full pb-20 no-scrollbar animate-fade-in relative z-10">
+      <div className="flex items-center justify-between mb-8">
+         <div className="flex items-center gap-4">
+            <button 
+              onClick={() => navigate('/admin/access-control')} 
+              className="w-12 h-12 rounded-2xl bg-white/5 hover:bg-white/10 flex items-center justify-center border border-white/10 transition-all text-muted-foreground hover:text-white"
+            >
+                <ArrowLeft className="w-5 h-5" />
+            </button>
+            <div className="w-12 h-12 rounded-2xl bg-primary/10 flex items-center justify-center border border-primary/20 shadow-[0_0_20px_rgba(var(--primary),0.1)]">
+                <ShieldCheck className="w-6 h-6 text-primary" />
+            </div>
+            <div>
+               <h1 className="text-xl font-black text-foreground uppercase tracking-tight">{normalizedLevel} Access Configuration</h1>
+               <p className="text-[9px] text-muted-foreground uppercase font-bold tracking-[0.3em] mt-1 opacity-50">Node Permissions Tuning</p>
+            </div>
+         </div>
+      </div>
+
+      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="glass-panel-subtle p-8 border border-white/5 bg-card/5 rounded-[2.5rem]">
+         <div className="flex items-center justify-between mb-10">
+            <h3 className="text-[11px] font-black text-foreground uppercase tracking-[0.3em] flex items-center gap-3">Configurations</h3>
+            <div className="h-px bg-white/5 flex-1 mx-8" />
+         </div>
+         
+         <div className="space-y-4">
+           {MODULES_DATA.map((section) => {
+             const SectionIcon = section.icon;
+             const isEnabled = accessState[section.id] ?? true;
+             const isExpanded = expandedSection === section.id;
+             
+             return (
+               <div key={section.id} className="rounded-[1.5rem] border border-white/5 overflow-hidden transition-all bg-black/40">
+                  {/* Master Header */}
+                  <div 
+                    onClick={() => setExpandedSection(isExpanded ? null : section.id)}
+                    className="p-6 flex items-center justify-between gap-5 cursor-pointer hover:bg-white/5 transition-colors"
+                  >
+                     <div className="flex items-center gap-5">
+                       <div className={`p-3 rounded-xl border transition-colors ${isEnabled ? 'bg-success/10 border-success/20 shadow-[0_0_15px_rgba(34,197,94,0.1)]' : 'bg-white/5 border-white/10'}`}>
+                          <SectionIcon className={`w-5 h-5 transition-colors ${isEnabled ? 'text-success' : 'text-muted-foreground opacity-50'}`} />
+                       </div>
+                       <div>
+                         <h4 className={`text-[11px] font-black uppercase tracking-widest mb-1.5 transition-colors ${isEnabled ? 'text-foreground' : 'text-muted-foreground'}`}>{section.title}</h4>
+                         <p className="text-[9px] text-muted-foreground uppercase leading-relaxed font-bold opacity-50">{section.desc}</p>
+                       </div>
+                     </div>
+                     
+                     <div className="flex items-center gap-6">
+                        <div onClick={(e) => e.stopPropagation()}>
+                           <Switch 
+                             checked={isEnabled} 
+                             onCheckedChange={(c) => handleToggle(section.id, c, section.title)} 
+                           />
+                        </div>
+                        <div className="w-8 h-8 rounded-full border border-white/10 flex items-center justify-center bg-black/40 text-muted-foreground">
+                            {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                        </div>
+                     </div>
+                  </div>
+
+                  {/* Expandable Sub-Modules */}
+                  <AnimatePresence>
+                     {isExpanded && (
+                       <motion.div 
+                         initial={{ height: 0, opacity: 0 }}
+                         animate={{ height: "auto", opacity: 1 }}
+                         exit={{ height: 0, opacity: 0 }}
+                         className="border-t border-white/5 bg-black/20"
+                       >
+                         <div className="p-4 px-6 space-y-2">
+                            {section.subModules.map(subItem => {
+                                const isSubEnabled = accessState[subItem.id] ?? true;
+                                return (
+                                   <div key={subItem.id} className="flex flex-row items-center justify-between p-4 py-3 rounded-xl bg-white/5 border border-white/5 hover:border-white/10 transition-colors">
+                                      <span className={`text-[10px] uppercase font-bold tracking-widest ${isSubEnabled ? 'text-foreground' : 'text-muted-foreground opacity-60'}`}>
+                                         {subItem.name}
+                                      </span>
+                                      <Switch 
+                                        checked={isSubEnabled} 
+                                        onCheckedChange={(c) => handleToggle(subItem.id, c, subItem.name)} 
+                                        disabled={!isEnabled} // Optional: Disable children if master is OFF
+                                      />
+                                   </div>
+                                );
+                            })}
+                         </div>
+                       </motion.div>
+                     )}
+                  </AnimatePresence>
+               </div>
+             );
+           })}
+         </div>
+      </motion.div>
+    </div>
+  );
+};
+
+export default LevelAccessControl;
