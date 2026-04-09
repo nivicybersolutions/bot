@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { 
   Zap, 
   Search, 
@@ -60,7 +60,19 @@ interface Node {
 const STORAGE_KEY = "cyberchitragupta_api_nodes";
 
 // --- HELPERS ---
-const generateId = () => Math.random().toString(36).substr(2, 9).toUpperCase();
+const generateId = () => Math.random().toString(36).substring(2, 11).toUpperCase();
+
+const getEndpointsForModule = (moduleName: string) => {
+  const normalized = moduleName.toUpperCase();
+  // Check direct match
+  if (moduleEndpoints[moduleName]) return moduleEndpoints[moduleName];
+  
+  // Case-insensitive search in apiModules
+  const found = apiModules.find(m => m.name.toUpperCase() === normalized);
+  if (found && moduleEndpoints[found.name]) return moduleEndpoints[found.name];
+  
+  return moduleEndpoints[moduleName] || [];
+};
 
 const APIManagement = () => {
   // --- STATE ---
@@ -83,12 +95,14 @@ const APIManagement = () => {
   // Detailed Drawer Editing State
   const [editingNode, setEditingNode] = useState<Node | null>(null);
   const [showKey, setShowKey] = useState(false);
-  const [diagnosticLog, setDiagnosticLog] = useState<string[]>([]);
+  const [diagnosticLog, setDiagnosticLog] = useState<{message: string, timestamp: string}[]>([]);
   const [isRunningDiagnostic, setIsRunningDiagnostic] = useState(false);
 
   // --- PERSISTENCE ---
   useEffect(() => {
     const saved = localStorage.getItem(STORAGE_KEY);
+    const savedModules = localStorage.getItem("cyberchitragupta_custom_modules");
+    
     if (saved) {
       try {
         setNodes(JSON.parse(saved));
@@ -96,7 +110,6 @@ const APIManagement = () => {
         console.error("Failed to parse saved nodes", e);
       }
     } else {
-      // Initial nodes if none saved
       const initial: Node[] = [
         {
           id: generateId(),
@@ -105,7 +118,7 @@ const APIManagement = () => {
           action: "Director Phone Number",
           status: "CONNECTED",
           latency: 42,
-          key: "SK-B928X-9921-ML0P",
+          key: "MASKED_IN_FRONTEND",
           envKey: "RAPIDAPI_IP_LOCATION",
           backups: [],
           latencyHistory: [45, 42, 38, 41, 44, 42, 40, 42],
@@ -121,8 +134,16 @@ const APIManagement = () => {
         }
       ];
       setNodes(initial);
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
     }
+
+    if (savedModules) {
+      try {
+        setCustomModules(JSON.parse(savedModules));
+      } catch (e) {
+        console.error("Failed to parse custom modules", e);
+      }
+    }
+    
     setHasLoaded(true);
   }, []);
 
@@ -133,19 +154,13 @@ const APIManagement = () => {
     }
   }, [nodes, customModules, hasLoaded]);
 
-  useEffect(() => {
-    const savedModules = localStorage.getItem("cyberchitragupta_custom_modules");
-    if (savedModules) {
-      setCustomModules(JSON.parse(savedModules));
-    }
-  }, []);
-
   // --- STATS ---
   const stats = useMemo(() => {
     const totalNodes = nodes.length;
     const activeNodes = nodes.filter(n => n.status === 'CONNECTED').length;
-    const avgLatency = nodes.length > 0 && activeNodes > 0
-      ? Math.round(nodes.filter(n => n.latency).reduce((acc, n) => acc + (n.latency || 0), 0) / activeNodes)
+    const connectedWithLatency = nodes.filter(n => n.status === 'CONNECTED' && n.latency);
+    const avgLatency = connectedWithLatency.length > 0
+      ? Math.round(connectedWithLatency.reduce((acc, n) => acc + (n.latency || 0), 0) / connectedWithLatency.length)
       : 0;
 
     return [
@@ -167,10 +182,24 @@ const APIManagement = () => {
   }, [nodes, searchTerm, selectedCategory]);
 
   // --- HANDLERS ---
+  const timeoutsRef = useRef<Set<any>>(new Set());
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    return () => {
+      // Cleanup all pending timeouts
+      timeoutsRef.current.forEach(id => clearTimeout(id));
+      timeoutsRef.current.clear();
+      mountedRef.current = false;
+    };
+  }, []);
+
   const handleTestNode = (id: string) => {
     setNodes(prev => prev.map(n => n.id === id ? { ...n, status: 'PENDING' } : n));
     
-    setTimeout(() => {
+    const timeoutId = setTimeout(() => {
+      if (!mountedRef.current) return;
+      
       const success = Math.random() > 0.1;
       const latency = Math.floor(Math.random() * 100) + 20;
       
@@ -193,7 +222,11 @@ const APIManagement = () => {
       } else {
         toast.error("Handshake vector failed");
       }
+      
+      timeoutsRef.current.delete(timeoutId);
     }, 1500);
+
+    timeoutsRef.current.add(timeoutId);
   };
 
   const handleToggleConnect = (id: string) => {
@@ -205,10 +238,13 @@ const APIManagement = () => {
       toast.info("Node disconnected");
     } else {
       setNodes(prev => prev.map(n => n.id === id ? { ...n, status: 'PENDING' } : n));
-      setTimeout(() => {
+      const timeoutId = setTimeout(() => {
+        if (!mountedRef.current) return;
         setNodes(prev => prev.map(n => n.id === id ? { ...n, status: 'CONNECTED', latency: 45 } : n));
         toast.success("Node synchronized");
+        timeoutsRef.current.delete(timeoutId);
       }, 1000);
+      timeoutsRef.current.add(timeoutId);
     }
   };
 
@@ -222,6 +258,23 @@ const APIManagement = () => {
     setEditingNode({ ...node });
     setDiagnosticLog([]);
     setIsRunningDiagnostic(false);
+  };
+
+  const isDirty = useMemo(() => {
+    if (!editingNode) return false;
+    const original = nodes.find(n => n.id === editingNode.id);
+    if (!original) return false;
+    return JSON.stringify(original) !== JSON.stringify(editingNode);
+  }, [editingNode, nodes]);
+
+  const closeDrawer = () => {
+    if (isDirty) {
+      if (confirm("DISCARD PENDING HANDSHAKE UPDATES?")) {
+        setSelectedNodeId(null);
+      }
+    } else {
+      setSelectedNodeId(null);
+    }
   };
 
   const handleSaveChanges = () => {
@@ -247,7 +300,7 @@ const APIManagement = () => {
 
     for (const log of logs) {
       await new Promise(r => setTimeout(r, 500));
-      setDiagnosticLog(prev => [...prev, log]);
+      setDiagnosticLog(prev => [...prev, { message: log, timestamp: new Date().toLocaleTimeString() }]);
     }
     setIsRunningDiagnostic(false);
   };
@@ -441,14 +494,14 @@ const APIManagement = () => {
                     <div className="flex items-center justify-between gap-4">
                       <div className="flex items-center gap-4 flex-shrink-0">
                         <div className="w-14 h-14 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center">
-                          <Network size={22} className={node.status === 'CONNECTED' ? 'text-primary' : 'text-zinc-600'} />
+                          <StatusBadge status={node.status} />
                         </div>
                         <div>
                           <h3 className="text-sm font-black tracking-widest uppercase mb-1">{node.name}</h3>
                           <div className="flex items-center gap-2">
                             <div className={`w-1.5 h-1.5 rounded-full ${node.status === 'CONNECTED' ? 'bg-primary' : node.status === 'PENDING' ? 'bg-yellow-400 animate-pulse' : 'bg-red-500'}`} />
                             <span className="text-[10px] text-zinc-500 uppercase font-black tracking-widest">
-                              {node.status === 'CONNECTED' ? 'System Live' : node.status === 'PENDING' ? 'Syncing...' : 'Disconnected'}
+                               {node.status === 'CONNECTED' ? 'System Live' : node.status === 'PENDING' ? 'Syncing...' : node.status === 'ERROR' ? 'Protocol Error' : 'Offline'}
                             </span>
                           </div>
                         </div>
@@ -516,7 +569,7 @@ const APIManagement = () => {
                 <h2 className="text-sm font-black uppercase tracking-widest">Node Detail</h2>
               </div>
               <button 
-                onClick={() => setSelectedNodeId(null)}
+                onClick={closeDrawer}
                 className="p-2 text-zinc-500 hover:text-white transition-colors"
               >
                 <X size={20} />
@@ -624,9 +677,9 @@ const APIManagement = () => {
                     onChange={e => setEditingNode({ ...editingNode, action: e.target.value })}
                     className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-[10px] font-bold text-zinc-400 outline-none"
                   >
-                     {(moduleEndpoints[editingNode?.module || ""] || moduleEndpoints[apiModules.find(m => m.name.toUpperCase() === editingNode?.module)?.name || ""] || [])?.map(a => (
-                       <option key={a} value={a}>{a}</option>
-                     ))}
+                      {getEndpointsForModule(editingNode?.module || "").map(a => (
+                        <option key={a} value={a}>{a}</option>
+                      ))}
                   </select>
                 </div>
               </div>
@@ -669,9 +722,9 @@ const APIManagement = () => {
                     <div className="text-zinc-700 italic">No diagnostic data available. Run scan to initiate.</div>
                   ) : (
                     diagnosticLog.map((log, i) => (
-                      <div key={i} className={log.includes("SUCCESS") ? "mint-text" : "text-zinc-500"}>
-                        <span className="opacity-30 mr-2">[{new Date().toLocaleTimeString()}]</span>
-                        {log}
+                      <div key={i} className={log.message.includes("SUCCESS") ? "mint-text" : "text-zinc-500"}>
+                        <span className="opacity-30 mr-2">[{log.timestamp}]</span>
+                        {log.message}
                       </div>
                     ))
                   )}
@@ -854,9 +907,13 @@ const UniversalHandshakeModal = ({ onClose, onAdd, allModules }: { onClose: () =
     setTestResult("PROBING MATRIX... ESTABLISHING SECURE TUNNEL");
 
     try {
-      const response = await fetch('http://localhost:3001/api/execute', {
+      const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
+      const response = await fetch(`${API_BASE_URL}/api/execute`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${import.meta.env.VITE_ADMIN_API_KEY || 'ADMIN_DEV_KEY'}`
+        },
         body: JSON.stringify({
           config: {
             ...formData,
@@ -874,7 +931,7 @@ const UniversalHandshakeModal = ({ onClose, onAdd, allModules }: { onClose: () =
         toast.success("SECURE HANDSHAKE ESTABLISHED");
       } else {
         setTestStatus('FAILURE');
-        setTestResult(`FAILURE: ${data.error || "Uknown protocol violation"}`);
+        setTestResult(`FAILURE: ${data.error || "Unknown protocol violation"}`);
         toast.error("HANDSHAKE REJECTED BY HOST");
       }
     } catch (err: any) {
@@ -905,15 +962,22 @@ const UniversalHandshakeModal = ({ onClose, onAdd, allModules }: { onClose: () =
     setErrors([]);
 
     // Register Key with Backend first
+    let registrationSuccess = false;
     try {
-      await fetch('http://localhost:3001/api/register-vector', {
+      const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
+      const response = await fetch(`${API_BASE_URL}/api/register-vector`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${import.meta.env.VITE_ADMIN_API_KEY || 'ADMIN_DEV_KEY'}`
+        },
         body: JSON.stringify({
           key: formData.name, // The envKey
-          value: formData.key // The actual secret
+          value: formData.key, // The actual secret
+          overwrite: true
         })
       });
+      registrationSuccess = response.ok;
     } catch (err) {
       console.error("Backend Registry Failure:", err);
       toast.warning("Vector registered locally only. Backend sync failed.");
@@ -924,12 +988,12 @@ const UniversalHandshakeModal = ({ onClose, onAdd, allModules }: { onClose: () =
       name: formData.name.toUpperCase(),
       module: formData.module,
       action: formData.action,
-      status: 'CONNECTED',
-      latency: 42,
+      status: registrationSuccess ? 'CONNECTED' : 'DISCONNECTED',
+      latency: registrationSuccess ? 42 : null,
       key: "MASKED_IN_FRONTEND", // Don't store actual key in localStorage for security
       envKey: formData.name,
       backups: formData.backups,
-      latencyHistory: [42],
+      latencyHistory: registrationSuccess ? [42] : [],
       lastTested: new Date().toLocaleString(),
       method: formData.method,
       url: formData.url,
@@ -1051,7 +1115,7 @@ const UniversalHandshakeModal = ({ onClose, onAdd, allModules }: { onClose: () =
                 onChange={e => setFormData({ ...formData, action: e.target.value })}
                 className="w-full bg-[#0a0a0f] border border-white/10 rounded-xl px-4 py-3 text-[10px] font-black text-zinc-400 outline-none focus:border-[#a8f0c6]/30 appearance-none uppercase"
               >
-                {(moduleEndpoints[formData.module] || moduleEndpoints[apiModules.find(m => m.name.toUpperCase() === formData.module)?.name || ""] || [])?.map(a => (
+                {getEndpointsForModule(formData.module).map(a => (
                   <option key={a} value={a}>{a}</option>
                 ))}
               </select>
@@ -1202,7 +1266,7 @@ const UniversalHandshakeModal = ({ onClose, onAdd, allModules }: { onClose: () =
           {testStatus === 'TESTING' ? 'SCANNING...' : 'Test Vector'}
         </Button>
         <Button 
-          onClick={handleSubmit}
+          type="submit"
           className="flex-[2] bg-[#a8f0c6] hover:bg-[#8ee0af] text-black py-5 rounded-xl text-[11px] font-black uppercase tracking-[0.2em] shadow-[0_10px_30px_rgba(168,240,198,0.2)]"
         >
           Establish Vector

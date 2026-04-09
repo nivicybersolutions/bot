@@ -35,10 +35,10 @@ const SubModuleLaunch = () => {
         moduleId?.toLowerCase().replace(/-/g, ' ').includes(name.toLowerCase())
       );
 
-      const searchAction = (resolvedAction || moduleId?.replace(/-/g, ' ')).toString().toUpperCase().trim();
+      const searchAction = String(resolvedAction ?? moduleId ?? '').replace(/-/g, ' ').toUpperCase().trim();
 
       const node = nodes.find((n: any) => 
-        n.action.toString().toUpperCase().trim() === searchAction
+        String(n.action ?? '').toUpperCase().trim() === searchAction
       );
 
       if (!node) {
@@ -46,14 +46,29 @@ const SubModuleLaunch = () => {
       }
 
       // 3. Execute via Backend Proxy
-      const response = await fetch('http://localhost:3001/api/execute', {
+      const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
+      const response = await fetch(`${API_BASE_URL}/api/execute`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${import.meta.env.VITE_ADMIN_API_KEY || 'ADMIN_DEV_KEY'}`
+        },
         body: JSON.stringify({
           config: node,
           input: query
         })
       });
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        let errorData;
+        try {
+          errorData = JSON.parse(errorText);
+        } catch (e) {
+          errorData = { error: `HTTP ${response.status}: ${response.statusText}` };
+        }
+        throw new Error(errorData.error || errorData.details || "Neural Handshake Failed");
+      }
 
       const data = await response.json();
 
@@ -66,9 +81,9 @@ const SubModuleLaunch = () => {
         query,
         module: moduleId,
         caseId: caseId || null,
-        data: data.intel, // FIXED: Proxy returns normalized 'intel'
+        data: data.intel || {}, // FIXED: Proxy returns normalized 'intel'
         creditsUsed: 5,
-        latency: data.latency,
+        latency: data.latency ?? null,
         timestamp: new Date().toISOString(),
       });
     } catch (err: any) {
@@ -126,7 +141,7 @@ const SubModuleLaunch = () => {
               <div className="flex items-center justify-between mb-4">
                 <h3 className="text-sm font-semibold text-foreground">Results</h3>
                 <div className="flex items-center gap-2">
-                   <span className="text-[10px] text-primary font-bold">{result.latency}ms</span>
+                   <span className="text-[10px] text-primary font-bold">{result.latency ? `${result.latency}ms` : 'N/A'}</span>
                   <span className="text-[10px] px-2 py-0.5 rounded-full bg-green-500/10 text-green-500 border border-green-500/20">Active Hit</span>
                   <span className="text-[10px] text-muted-foreground">{result.creditsUsed} credits used</span>
                 </div>

@@ -53,10 +53,10 @@ The platform interacts with over 16+ external API endpoints seamlessly:
 # Clone the repository
 git clone <repository_url>
 
-# Install frontend dependencies
+# Install dependencies 
 npm install
 
-# Start the development server
+# Start the full environment (Frontend + Backend)
 npm run dev
 ```
 

@@ -8,10 +8,22 @@ import path from 'path';
 const app = express();
 const port = 3001;
 
+const ALLOWED_ORIGINS = process.env.ALLOWED_ORIGINS 
+  ? process.env.ALLOWED_ORIGINS.split(',') 
+  : ['http://localhost:8080', 'http://127.0.0.1:8080', 'http://localhost:5173', 'http://127.0.0.1:5173'];
+
 app.use(cors({
-  origin: '*',
+  origin: (origin, callback) => {
+    // In development or if origin matches, allow it
+    if (!origin || ALLOWED_ORIGINS.includes(origin) || process.env.NODE_ENV !== 'production') {
+      callback(null, true);
+    } else {
+      callback(new Error('Not allowed by CORS'));
+    }
+  },
   methods: ['GET', 'POST', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'x-api-key']
+  allowedHeaders: ['Content-Type', 'Authorization', 'x-api-key'],
+  credentials: true
 }));
 app.use(express.json());
 
@@ -22,8 +34,8 @@ const loadVectors = () => {
     return fs.readJsonSync(VECTORS_FILE);
   }
   return {
-    "RAPIDAPI_IP_LOCATION": "e604a53272mshe83210981966237p1463bdjsnfcf742918e97",
-    "PHONE_INTEL_KEY": "INTEL_SYS_55291X_0092"
+    "RAPIDAPI_IP_LOCATION": process.env.RAPIDAPI_IP_LOCATION || "",
+    "PHONE_INTEL_KEY": process.env.PHONE_INTEL_KEY || ""
   };
 };
 
@@ -31,6 +43,30 @@ let SECURE_VECTORS = loadVectors();
 
 const saveVectors = () => {
   fs.writeJsonSync(VECTORS_FILE, SECURE_VECTORS, { spaces: 2 });
+};
+
+// --- AUTH MIDDLEWARE ---
+const validateApiKey = (req, res, next) => {
+  const apiKey = req.headers['x-api-key'] || req.headers['authorization']?.split(' ')[1];
+  const serverKey = process.env.ADMIN_API_KEY || "ADMIN_DEV_KEY";
+  
+  if (!apiKey || apiKey !== serverKey) {
+    return res.status(401).json({ error: "UNAUTHORIZED", details: "Invalid or missing API key" });
+  }
+  next();
+};
+
+const ensureAdmin = (req, res, next) => {
+  // Simple admin check: check if a specific header or token property exists
+  // For now, reuse API key logic or check for admin-specific key
+  const adminSecret = req.headers['x-admin-secret'];
+  if (adminSecret && adminSecret === process.env.ADMIN_SECRET) {
+    return next();
+  }
+  
+  // Alternative: if using JWT, check req.user.isAdmin
+  // For this demo, we'll just check the standard API key
+  validateApiKey(req, res, next);
 };
 
 // --- LOGGING & MONITORING ---
@@ -44,8 +80,11 @@ const injectTemplate = (str, data) => {
   if (!str) return str;
   let result = str;
   Object.keys(data).forEach(key => {
+    const value = data[key];
     const placeholder = `{{${key}}}`;
-    result = result.replace(new RegExp(placeholder, 'g'), data[key]);
+    // Escape regex special characters in placeholder
+    const escapedPlaceholder = placeholder.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    result = result.replace(new RegExp(escapedPlaceholder, 'g'), value);
   });
   return result;
 };
@@ -59,9 +98,9 @@ const normalizeResponse = (data, mapping) => {
     
     Object.keys(mapObj).forEach(key => {
       const path = mapObj[key];
-      // Basic path resolver (e.g., "data.user.name")
-      const val = path.split('.').reduce((obj, p) => obj && obj[p], data);
-      normalized[key] = val || "NOT_FOUND";
+      // Basic path resolver with optional chaining
+      const val = path.split('.').reduce((obj, p) => obj?.[p], data);
+      normalized[key] = val ?? "NOT_FOUND";
     });
     
     return normalized;
@@ -72,11 +111,31 @@ const normalizeResponse = (data, mapping) => {
 };
 
 // --- EXECUTION ENGINE (PROXY) ---
-app.post('/api/execute', async (req, res) => {
+app.post('/api/execute', validateApiKey, async (req, res) => {
   const { config, input } = req.body;
 
   if (!config || !config.url) {
     return res.status(400).json({ error: "INVALID_CONFIG", details: "API vector incomplete" });
+  }
+
+  // SSRF Protection & URL Validation
+  try {
+    const urlObj = new URL(config.url);
+    if (!['http:', 'https:'].includes(urlObj.protocol)) {
+      return res.status(400).json({ error: "INVALID_PROTOCOL", details: "Only HTTP/HTTPS protocols allowed" });
+    }
+    
+    // Simple allowlist check or private IP rejection
+    const privateIpPatterns = [
+      /^127\./, /^10\./, /^172\.(1[6-9]|2[0-9]|3[0-1])\./, /^192\.168\./, 
+      /^169\.254\./, /^localhost/
+    ];
+    
+    if (privateIpPatterns.some(pattern => pattern.test(urlObj.hostname))) {
+      return res.status(403).json({ error: "SSRF_PROTECTION", details: "Internal or private addresses are restricted" });
+    }
+  } catch (e) {
+    return res.status(400).json({ error: "INVALID_URL", details: "Malformed API URL" });
   }
 
   try {
@@ -87,10 +146,26 @@ app.post('/api/execute', async (req, res) => {
       API_KEY: apiKey
     };
 
-    // 2. Resolve templates
+    // 2. Resolve templates safely
     const finalUrl = injectTemplate(config.url, injectionData);
-    const finalHeaders = config.headers ? JSON.parse(injectTemplate(config.headers, injectionData)) : {};
-    const finalBody = config.bodyTemplate ? JSON.parse(injectTemplate(config.bodyTemplate, injectionData)) : (config.method === 'POST' ? { input } : undefined);
+    
+    let finalHeaders = {};
+    try {
+      finalHeaders = config.headers ? JSON.parse(injectTemplate(config.headers, injectionData)) : {};
+    } catch (e) {
+      console.error("[PARSE_ERROR] Headers template invalid:", e.message);
+      finalHeaders = {};
+    }
+
+    let finalBody = undefined;
+    try {
+      finalBody = config.bodyTemplate 
+        ? JSON.parse(injectTemplate(config.bodyTemplate, injectionData)) 
+        : (config.method === 'POST' ? { input } : undefined);
+    } catch (e) {
+      console.error("[PARSE_ERROR] Body template invalid:", e.message);
+      finalBody = config.method === 'POST' ? { input } : undefined;
+    }
 
     console.log(`[EXEC] Routing request to: ${config.method || 'GET'} ${finalUrl.split('?')[0]}...`);
 
@@ -112,7 +187,7 @@ app.post('/api/execute', async (req, res) => {
       success: response.status >= 200 && response.status < 300,
       status: response.status,
       intel: normalizedData,
-      latency: response.headers['x-response-time'] || 'N/A', // Axial latency
+      latency: response.headers['x-response-time'] || 'N/A',
       timestamp: new Date().toISOString()
     });
 
@@ -127,19 +202,32 @@ app.post('/api/execute', async (req, res) => {
 });
 
 // --- VECTOR REGISTRATION ---
-app.post('/api/register-vector', (req, res) => {
-  const { key, value } = req.body;
-  if (!key || !value) return res.status(400).json({ error: "KEY_VALUE_REQUIRED" });
+app.post('/api/register-vector', ensureAdmin, (req, res) => {
+  const { key, value, overwrite } = req.body;
   
-  SECURE_VECTORS[key] = value;
+  if (!key || !value) {
+    return res.status(400).json({ error: "KEY_VALUE_REQUIRED" });
+  }
+  
+  // Sanitize key (remove spaces, special chars)
+  const sanitizedKey = key.trim().toUpperCase().replace(/[^A-Z0-9_]/g, '');
+  
+  if (SECURE_VECTORS[sanitizedKey] && !overwrite) {
+    return res.status(409).json({ 
+      error: "ALREADY_EXISTS", 
+      details: `Vector ${sanitizedKey} already registered. Use overwrite:true to update.` 
+    });
+  }
+  
+  SECURE_VECTORS[sanitizedKey] = value;
   saveVectors();
   
-  console.log(`[VECTOR_VAULT] Node key registered for: ${key}`);
-  res.json({ success: true, message: `Vector ${key} registered` });
+  console.log(`[VECTOR_VAULT] Node key registered for: ${sanitizedKey} | Actor: ${req.headers['x-admin-id'] || 'ADMIN'}`);
+  res.json({ success: true, message: `Vector ${sanitizedKey} registered successfully` });
 });
 
 // Health Check
-app.get('/', (req, res) => {
+app.get('/api/health', (req, res) => {
   res.send('Chitragupta Backend is Online');
 });
 
@@ -197,6 +285,11 @@ app.get('/api/reports/download', (req, res) => {
   doc.end();
 });
 
-app.listen(port, '0.0.0.0', () => {
-  console.log(`Backend server running at http://0.0.0.0:${port}`);
-});
+export default app;
+
+if (process.env.NODE_ENV !== 'production' && process.argv[1] && process.argv[1].endsWith('index.js')) {
+  const host = process.env.HOST || '127.0.0.1';
+  app.listen(port, host, () => {
+    console.log(`Backend server running at http://${host}:${port}`);
+  });
+}

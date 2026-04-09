@@ -1,3 +1,0 @@
-echo Starting Chitragupta Backend Server...
-node server/index.js
-pause

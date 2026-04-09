@@ -17,9 +17,15 @@ export interface APIDefinition {
   url?: string; // Full URL or template
   headers?: string; // JSON String
   bodyTemplate?: string; // JSON String template
-  responseMapping?: string; // JSON String for mapping output
+  /**
+   * JSON string representing the output mapping.
+   * Format: { "frontendFieldName": "api.response.dot.notation.path" }
+   * Example: { "userName": "data.user.profile.name" }
+   */
+  responseMapping?: string; 
   authType?: "apiKey" | "bearer" | "none" | "custom";
   timeout?: number;
+  redact?: boolean; // If true, sensitive input should be redacted from logs
 }
 
 export const apiModules: APIModule[] = [
@@ -118,7 +124,46 @@ export const initialApis: APIDefinition[] = [
     }, null, 2),
     authType: "bearer"
   },
-  { name: "Aadhaar System", envKey: "AADHAAR_KEY", module: "Standalone", cost: 10, status: "active", calls: 2340, successRate: 99.1, mode: "Verification", method: "GET", url: "https://verify.gov.in/aadhaar/{{input}}" },
-  { name: "Vehicle Registry", envKey: "VEHICLE_KEY", module: "Vehicle Intelligence", cost: 5, status: "active", calls: 5670, successRate: 97.2, mode: "Vehicle Details", method: "GET", url: "https://vahan.nic.in/api/v1/search?reg={{input}}" },
-  { name: "GST Validator", envKey: "GST_KEY", module: "Corporate Intelligence", cost: 8, status: "active", calls: 1890, successRate: 96.8, mode: "GST Details Advanced", method: "POST", url: "https://gst.gov.in/api/validate", bodyTemplate: JSON.stringify({ "gstin": "{{input}}" }) },
+  { 
+    name: "Aadhaar System", 
+    envKey: "AADHAAR_KEY", 
+    module: "Standalone", 
+    cost: 10, 
+    status: "active", 
+    calls: 2340, 
+    successRate: 99.1, 
+    mode: "Verification", 
+    method: "POST", 
+    url: "https://verify.gov.in/aadhaar",
+    bodyTemplate: JSON.stringify({ "uid": "{{input}}" }),
+    authType: "none",
+    redact: true
+  },
+  { 
+    name: "Vehicle Registry", 
+    envKey: "VEHICLE_KEY", 
+    module: "Vehicle Intelligence", 
+    cost: 5, 
+    status: "active", 
+    calls: 5670, 
+    successRate: 97.2, 
+    mode: "Vehicle Details", 
+    method: "GET", 
+    url: "https://vahan.nic.in/api/v1/search?reg={{input}}",
+    authType: "none"
+  },
+  { 
+    name: "GST Validator", 
+    envKey: "GST_KEY", 
+    module: "Corporate Intelligence", 
+    cost: 8, 
+    status: "active", 
+    calls: 1890, 
+    successRate: 96.8, 
+    mode: "GST Details Advanced", 
+    method: "POST", 
+    url: "https://gst.gov.in/api/validate", 
+    bodyTemplate: JSON.stringify({ "gstin": "{{input}}" }),
+    authType: "none"
+  },
 ];
