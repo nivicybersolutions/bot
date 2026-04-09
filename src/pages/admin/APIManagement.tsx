@@ -94,7 +94,7 @@ const DEFAULT_TEMPLATES: Record<string, Partial<Node>> = {
   },
   "zephrexdigital.site": {
     headers: "{\n  \"Content-Type\": \"application/json\"\n}",
-    responseMapping: "{\n  \"success\": \"success\",\n  \"intel\": \"data\"\n}",
+    responseMapping: "{\n  \"success\": \"status\",\n  \"intel\": \"data\"\n}",
     method: "GET"
   }
 };
