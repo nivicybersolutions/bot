@@ -60,7 +60,7 @@ interface Node {
 }
 
 // --- HELPERS ---
-const generateId = () => Math.random().toString(36).substring(2, 11).toUpperCase();
+const generateId = () => crypto.randomUUID();
 
 const mapDbToNode = (dbNode: any): Node => ({
   id: dbNode.id,
@@ -938,9 +938,20 @@ const APIManagement = () => {
               onClose={() => setIsAddModalOpen(false)} 
               allModules={allModules}
               protocolRegistry={protocolRegistry}
-              onAdd={(node) => {
-                setNodes(prev => [node, ...prev]);
-                setIsAddModalOpen(false);
+              onAdd={async (node) => {
+                try {
+                  const { error } = await supabase
+                    .from('api_nodes')
+                    .upsert(mapNodeToDb(node));
+                  
+                  if (error) throw error;
+
+                  setNodes(prev => [node, ...prev]);
+                  setIsAddModalOpen(false);
+                  toast.success("Node Vector Synchronized with Matrix");
+                } catch (e: any) {
+                  toast.error("Handshake Registry Failed: " + e.message);
+                }
               }}
             />
           </div>
@@ -1059,15 +1070,25 @@ const UniversalHandshakeModal = ({ onClose, onAdd, allModules, protocolRegistry 
         setDetected('URL');
         try {
           const urlObj = new URL(cleanText);
-          const keyParam = urlObj.searchParams.get('key') || urlObj.searchParams.get('apikey') || urlObj.searchParams.get('token') || urlObj.searchParams.get('auth');
+          const keyParam = urlObj.searchParams.get('key') || 
+                          urlObj.searchParams.get('apikey') || 
+                          urlObj.searchParams.get('token') || 
+                          urlObj.searchParams.get('auth') ||
+                          urlObj.searchParams.get('api_key');
           
+          // Auto-Generate a clean Identity Tag from the host
+          const rawHost = urlObj.hostname.replace('www.', '').split('.')[0];
+          const autoTag = (rawHost || "VECTOR").toUpperCase() + "_" + Math.random().toString(36).substring(2, 5).toUpperCase();
+
           setFormData(prev => ({
             ...prev,
             url: cleanText.replace(/{term}/g, '{{input}}').replace(/{input}/g, '{{input}}').replace(/{data}/g, '{{input}}'),
             key: keyParam || prev.key,
-            authType: keyParam ? 'apiKey' : prev.authType,
-            name: (prev.name || urlObj.hostname.split('.')[1] || "VECTOR_NODE").toUpperCase().replace(/-/g, '_')
+            name: (prev.name && prev.name !== "" ? prev.name : autoTag),
+            authType: keyParam ? 'apiKey' : prev.authType
           }));
+
+          toast.info("NEURAL MAPPING: Target & Identity Lock Established");
         } catch (e) {
           setFormData(prev => ({ ...prev, url: cleanText }));
         }
@@ -1106,40 +1127,50 @@ const UniversalHandshakeModal = ({ onClose, onAdd, allModules, protocolRegistry 
     }
 
     setTestStatus('TESTING');
-    setTestResult("PROBING MATRIX... ESTABLISHING SECURE TUNNEL");
+    setTestResult("PROBING MATRIX... ESTABLISHING SECURE TUNNEL VIA PROXY");
 
     try {
-      const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
-      const response = await fetch(`${API_BASE_URL}/api/execute`, {
-        method: 'POST',
-        headers: { 
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${import.meta.env.VITE_ADMIN_API_KEY || 'ADMIN_DEV_KEY'}`
-        },
-        body: JSON.stringify({
-          config: {
-            ...formData,
-            envKey: formData.name // Using name as proxy for envKey in test
-          },
-          input: testInput || "127.0.0.1"
-        })
+      const resolveTemplate = (template: string, val: string) => {
+        return template
+          .replace(/{term}/g, encodeURIComponent(val))
+          .replace(/{{term}}/g, encodeURIComponent(val))
+          .replace(/{{input}}/g, encodeURIComponent(val));
+      };
+
+      let finalUrl = resolveTemplate(formData.url, testInput || "127.0.0.1");
+      const proxyPath = finalUrl.replace(/^https?:\/\/[^\/]+/, "/api-proxy");
+      
+      let headers: any = {};
+      try {
+        headers = JSON.parse(formData.headers || "{}");
+      } catch (e) {}
+
+      // Apply key to headers if applicable
+      Object.keys(headers).forEach(k => {
+        if (typeof headers[k] === 'string' && headers[k].includes("{{API_KEY}}")) {
+          headers[k] = headers[k].replace("{{API_KEY}}", formData.key);
+        }
       });
 
-      const data = await response.json();
-      
-      if (data.success) {
+      const response = await fetch(proxyPath, {
+        method: formData.method,
+        headers: headers
+      });
+
+      if (response.ok) {
         setTestStatus('SUCCESS');
-        setTestResult(`HANDSHAKE SUCCESSFUL: ${data.latency}ms | Response Normalized`);
+        const data = await response.json();
+        setTestResult(`HANDSHAKE SUCCESSFUL: 200 OK | Response Received\n\n${JSON.stringify(data, null, 2).substring(0, 200)}...`);
         toast.success("SECURE HANDSHAKE ESTABLISHED");
       } else {
         setTestStatus('FAILURE');
-        setTestResult(`FAILURE: ${data.error || "Unknown protocol violation"}`);
-        toast.error("HANDSHAKE REJECTED BY HOST");
+        setTestResult(`FAILURE: ${response.status} ${response.statusText}`);
+        toast.error(`HANDSHAKE REJECTED: ${response.status}`);
       }
     } catch (err: any) {
       setTestStatus('FAILURE');
-      setTestResult(`ERROR: ${err.message}`);
-      toast.error("COMMAND EXECUTION FAILED");
+      setTestResult(`LOCAL PROXY ERROR: ${err.message}`);
+      toast.error("COMMAND EXECUTION FAILED: Ensure server is running");
     }
   };
 
@@ -1163,27 +1194,8 @@ const UniversalHandshakeModal = ({ onClose, onAdd, allModules, protocolRegistry 
 
     setErrors([]);
 
-    // Register Key with Backend first
-    let registrationSuccess = false;
-    try {
-      const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
-      const response = await fetch(`${API_BASE_URL}/api/register-vector`, {
-        method: 'POST',
-        headers: { 
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${import.meta.env.VITE_ADMIN_API_KEY || 'ADMIN_DEV_KEY'}`
-        },
-        body: JSON.stringify({
-          key: formData.name, // The envKey
-          value: formData.key, // The actual secret
-          overwrite: true
-        })
-      });
-      registrationSuccess = response.ok;
-    } catch (err) {
-      console.error("Backend Registry Failure:", err);
-      toast.warning("Vector registered locally only. Backend sync failed.");
-    }
+    // Local Handshake Success (no backend registration needed anymore)
+    const registrationSuccess = true;
 
     const newNode: Node = {
       id: generateId(),
@@ -1477,25 +1489,25 @@ const UniversalHandshakeModal = ({ onClose, onAdd, allModules, protocolRegistry 
               />
             </div>
           </div>
-        </form>
-      </div>
 
-      <div className="p-6 border-t border-[#1e1e2e] bg-black/20 flex gap-4">
-        <Button 
-          type="button" 
-          variant="outline"
-          onClick={handleTest}
-          disabled={testStatus === 'TESTING'}
-          className="flex-1 border-[#1e1e2e] text-zinc-400 hover:text-white py-5 rounded-xl text-[10px] font-black uppercase tracking-widest"
-        >
-          {testStatus === 'TESTING' ? 'SCANNING...' : 'Test Vector'}
-        </Button>
-        <Button 
-          type="submit"
-          className="flex-[2] bg-[#a8f0c6] hover:bg-[#8ee0af] text-black py-5 rounded-xl text-[11px] font-black uppercase tracking-[0.2em] shadow-[0_10px_30px_rgba(168,240,198,0.2)]"
-        >
-          Establish Vector
-        </Button>
+          <div className="pt-6 mt-6 border-t border-[#1e1e2e] bg-black/20 flex gap-4">
+            <Button 
+              type="button" 
+              variant="outline"
+              onClick={handleTest}
+              disabled={testStatus === 'TESTING'}
+              className="flex-1 border-[#1e1e2e] text-zinc-400 hover:text-white py-5 rounded-xl text-[10px] font-black uppercase tracking-widest"
+            >
+              {testStatus === 'TESTING' ? 'SCANNING...' : 'Test Vector'}
+            </Button>
+            <Button 
+              type="submit"
+              className="flex-[2] bg-[#a8f0c6] hover:bg-[#8ee0af] text-black py-5 rounded-xl text-[11px] font-black uppercase tracking-[0.2em] shadow-[0_10px_30px_rgba(168,240,198,0.2)]"
+            >
+              Establish Vector
+            </Button>
+          </div>
+        </form>
       </div>
     </motion.div>
   );

@@ -12,19 +12,8 @@ export default defineConfig(({ mode }: { mode: string }) => ({
     hmr: {
       overlay: false,
     },
-    proxy: {
-      '/api-proxy': {
-        target: 'https://www.zephrexdigital.site', // Default base, will be overridden by full URL rewrite
-        changeOrigin: true,
-        secure: false,
-        rewrite: (path) => path.replace(/^\/api-proxy/, ''),
-        configure: (proxy, options) => {
-          proxy.on('proxyReq', (proxyReq, req, res) => {
-            proxyReq.setHeader('User-Agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36');
-          });
-        }
-      }
-    }
+    // Proxy is now handled dynamically by Express middleware in server/index.js
+    // See the /api-proxy route there
   },
 
   plugins: [

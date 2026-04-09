@@ -1,6 +1,6 @@
 import express from 'express';
 import cors from 'cors';
-import axios from 'axios';
+
 import path from 'path';
 import fs from 'fs-extra';
 import 'dotenv/config';
@@ -216,6 +216,54 @@ app.post('/api/register-vector', async (req, res) => {
   SECURE_VECTORS[key] = value;
   fs.writeJsonSync(VECTORS_FILE, SECURE_VECTORS, { spaces: 2 });
   res.json({ success: true });
+});
+
+
+// Forwards requests to ANY external API, bypassing CORS.
+// Frontend sends: /api-proxy?target=https://some-api.com/endpoint?key=abc&num=123
+app.all('/api-proxy', async (req, res) => {
+  const targetUrl = req.query.target;
+  
+  if (!targetUrl) {
+    return res.status(400).json({ error: 'Missing target URL parameter' });
+  }
+
+  console.log(`[PROXY BRIDGE] Forwarding to: ${targetUrl}`);
+
+  try {
+    const targetHost = new URL(targetUrl).host;
+    const response = await fetch(targetUrl, {
+      method: req.method || 'GET',
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36',
+        'Accept': 'application/json, text/plain, */*',
+        'Accept-Language': 'en-US,en;q=0.9',
+        'Referer': `https://${targetHost}/`,
+        'Origin': `https://${targetHost}`,
+        'Connection': 'keep-alive',
+      },
+      signal: AbortSignal.timeout(15000)
+    });
+
+    const contentType = response.headers.get('content-type') || '';
+    
+    if (contentType.includes('application/json')) {
+      const data = await response.json();
+      return res.status(response.status).json(data);
+    } else {
+      const text = await response.text();
+      // Try to parse as JSON anyway
+      try {
+        const data = JSON.parse(text);
+        return res.status(response.status).json(data);
+      } catch {
+        return res.status(response.status).send(text);
+      }
+    }
+  } catch (err) {
+    console.error(`[PROXY ERROR]`, err.message);
+    return res.status(502).json({ error: `Proxy bridge failure: ${err.message}` });
+  }
 });
 
 app.get('/api/health', (req, res) => {
