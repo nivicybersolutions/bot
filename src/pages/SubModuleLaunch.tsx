@@ -120,8 +120,9 @@ const SubModuleLaunch = () => {
       });
 
       // 6. Routing via Stealth Proxy (Bypass CORS)
-      const proxyPath = finalUrl.replace(/^https?:\/\/[^\/]+/, "/api-proxy");
-      console.log(`[Neural Bridge] Routing via Link: ${proxyPath}`);
+      // Encode the FULL target URL so the proxy knows exactly where to forward
+      const proxyPath = `/api-proxy?target=${encodeURIComponent(finalUrl)}`;
+      console.log(`[Neural Bridge] Routing via Proxy: ${proxyPath}`);
 
       const response = await fetch(proxyPath, {
         method,

@@ -60,7 +60,7 @@ interface Node {
 }
 
 // --- HELPERS ---
-const generateId = () => Math.random().toString(36).substring(2, 11).toUpperCase();
+const generateId = () => crypto.randomUUID();
 
 const mapDbToNode = (dbNode: any): Node => ({
   id: dbNode.id,
@@ -1070,15 +1070,25 @@ const UniversalHandshakeModal = ({ onClose, onAdd, allModules, protocolRegistry 
         setDetected('URL');
         try {
           const urlObj = new URL(cleanText);
-          const keyParam = urlObj.searchParams.get('key') || urlObj.searchParams.get('apikey') || urlObj.searchParams.get('token') || urlObj.searchParams.get('auth');
+          const keyParam = urlObj.searchParams.get('key') || 
+                          urlObj.searchParams.get('apikey') || 
+                          urlObj.searchParams.get('token') || 
+                          urlObj.searchParams.get('auth') ||
+                          urlObj.searchParams.get('api_key');
           
+          // Auto-Generate a clean Identity Tag from the host
+          const rawHost = urlObj.hostname.replace('www.', '').split('.')[0];
+          const autoTag = (rawHost || "VECTOR").toUpperCase() + "_" + Math.random().toString(36).substring(2, 5).toUpperCase();
+
           setFormData(prev => ({
             ...prev,
             url: cleanText.replace(/{term}/g, '{{input}}').replace(/{input}/g, '{{input}}').replace(/{data}/g, '{{input}}'),
             key: keyParam || prev.key,
-            authType: keyParam ? 'apiKey' : prev.authType,
-            name: (prev.name || urlObj.hostname.split('.')[1] || "VECTOR_NODE").toUpperCase().replace(/-/g, '_')
+            name: (prev.name && prev.name !== "" ? prev.name : autoTag),
+            authType: keyParam ? 'apiKey' : prev.authType
           }));
+
+          toast.info("NEURAL MAPPING: Target & Identity Lock Established");
         } catch (e) {
           setFormData(prev => ({ ...prev, url: cleanText }));
         }
@@ -1479,25 +1489,25 @@ const UniversalHandshakeModal = ({ onClose, onAdd, allModules, protocolRegistry 
               />
             </div>
           </div>
-        </form>
-      </div>
 
-      <div className="p-6 border-t border-[#1e1e2e] bg-black/20 flex gap-4">
-        <Button 
-          type="button" 
-          variant="outline"
-          onClick={handleTest}
-          disabled={testStatus === 'TESTING'}
-          className="flex-1 border-[#1e1e2e] text-zinc-400 hover:text-white py-5 rounded-xl text-[10px] font-black uppercase tracking-widest"
-        >
-          {testStatus === 'TESTING' ? 'SCANNING...' : 'Test Vector'}
-        </Button>
-        <Button 
-          type="submit"
-          className="flex-[2] bg-[#a8f0c6] hover:bg-[#8ee0af] text-black py-5 rounded-xl text-[11px] font-black uppercase tracking-[0.2em] shadow-[0_10px_30px_rgba(168,240,198,0.2)]"
-        >
-          Establish Vector
-        </Button>
+          <div className="pt-6 mt-6 border-t border-[#1e1e2e] bg-black/20 flex gap-4">
+            <Button 
+              type="button" 
+              variant="outline"
+              onClick={handleTest}
+              disabled={testStatus === 'TESTING'}
+              className="flex-1 border-[#1e1e2e] text-zinc-400 hover:text-white py-5 rounded-xl text-[10px] font-black uppercase tracking-widest"
+            >
+              {testStatus === 'TESTING' ? 'SCANNING...' : 'Test Vector'}
+            </Button>
+            <Button 
+              type="submit"
+              className="flex-[2] bg-[#a8f0c6] hover:bg-[#8ee0af] text-black py-5 rounded-xl text-[11px] font-black uppercase tracking-[0.2em] shadow-[0_10px_30px_rgba(168,240,198,0.2)]"
+            >
+              Establish Vector
+            </Button>
+          </div>
+        </form>
       </div>
     </motion.div>
   );
