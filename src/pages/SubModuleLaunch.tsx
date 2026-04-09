@@ -102,14 +102,9 @@ const SubModuleLaunch = () => {
         } catch (e) { console.error("Header Parse Error", e); }
         if (node.body_template) body = node.body_template;
       } else {
-        // Hardcoded Fallback for Phone Intelligence (System Core)
-        if (category === 'phone-intel') {
-          finalUrl = "https://www.zephrexdigital.site/api?key=ZEPH-OT3C5&type=PHONE&term={term}";
-          method = "GET";
-        } else {
-          throw new Error(`NO ACTIVE VECTOR FOUND FOR ${categoryDisplayName}. PLEASE CONFIGURE IN ADMIN PANEL.`);
-        }
+        throw new Error(`NO ACTIVE VECTOR FOUND FOR ${categoryDisplayName}. PLEASE CONFIGURE IN ADMIN PANEL.`);
       }
+
 
       // 5. Apply Dynamic Placeholders
       finalUrl = resolveTemplate(finalUrl, query);
