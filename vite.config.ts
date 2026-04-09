@@ -1,9 +1,7 @@
-import { defineConfig, ViteDevServer } from "vite";
+import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import path from "path";
 import { componentTagger } from "lovable-tagger";
-// @ts-ignore
-import expressApp from "./server/index.js";
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => ({
@@ -13,16 +11,17 @@ export default defineConfig(({ mode }) => ({
     hmr: {
       overlay: false,
     },
+    proxy: {
+      '/api-proxy': {
+        target: 'https://www.zephrexdigital.site',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api-proxy/, '')
+      }
+    }
   },
   plugins: [
     react(), 
     mode === "development" && componentTagger(),
-    {
-      name: 'express-plugin',
-      configureServer(server: ViteDevServer) {
-        server.middlewares.use(expressApp);
-      }
-    }
   ].filter(Boolean),
   resolve: {
     alias: {

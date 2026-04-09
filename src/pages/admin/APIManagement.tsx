@@ -74,6 +74,31 @@ const getEndpointsForModule = (moduleName: string) => {
   return moduleEndpoints[moduleName] || [];
 };
 
+const getHostname = (url: string) => {
+  try {
+    const u = url.includes('://') ? url : `https://${url}`;
+    return new URL(u).hostname.replace('www.', '');
+  } catch (e) {
+    return "";
+  }
+};
+
+const DEFAULT_TEMPLATES: Record<string, Partial<Node>> = {
+  "rapidapi.com": {
+    headers: JSON.stringify({
+      "x-rapidapi-key": "{{API_KEY}}",
+      "x-rapidapi-host": "REPLACE_WITH_HOST"
+    }, null, 2),
+    responseMapping: "{\n  \"status\": \"success\",\n  \"data\": \"intel\"\n}",
+    method: "GET"
+  },
+  "zephrexdigital.site": {
+    headers: "{\n  \"Content-Type\": \"application/json\"\n}",
+    responseMapping: "{\n  \"success\": \"success\",\n  \"intel\": \"data\"\n}",
+    method: "GET"
+  }
+};
+
 const APIManagement = () => {
   // --- STATE ---
   const [nodes, setNodes] = useState<Node[]>([]);
@@ -97,11 +122,14 @@ const APIManagement = () => {
   const [showKey, setShowKey] = useState(false);
   const [diagnosticLog, setDiagnosticLog] = useState<{message: string, timestamp: string}[]>([]);
   const [isRunningDiagnostic, setIsRunningDiagnostic] = useState(false);
+  const [protocolRegistry, setProtocolRegistry] = useState<Record<string, Partial<Node>>>(DEFAULT_TEMPLATES);
+  const [lastAnalyzedHost, setLastAnalyzedHost] = useState("");
 
   // --- PERSISTENCE ---
   useEffect(() => {
     const saved = localStorage.getItem(STORAGE_KEY);
     const savedModules = localStorage.getItem("cyberchitragupta_custom_modules");
+    const savedRegistry = localStorage.getItem("cyberchitragupta_protocol_registry");
     
     if (saved) {
       try {
@@ -143,6 +171,14 @@ const APIManagement = () => {
         console.error("Failed to parse custom modules", e);
       }
     }
+
+    if (savedRegistry) {
+      try {
+        setProtocolRegistry(JSON.parse(savedRegistry));
+      } catch (e) {
+        console.error("Failed to parse saved registry", e);
+      }
+    }
     
     setHasLoaded(true);
   }, []);
@@ -151,8 +187,9 @@ const APIManagement = () => {
     if (hasLoaded) {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(nodes));
       localStorage.setItem("cyberchitragupta_custom_modules", JSON.stringify(customModules));
+      localStorage.setItem("cyberchitragupta_protocol_registry", JSON.stringify(protocolRegistry));
     }
-  }, [nodes, customModules, hasLoaded]);
+  }, [nodes, customModules, protocolRegistry, hasLoaded]);
 
   // --- STATS ---
   const stats = useMemo(() => {
@@ -256,6 +293,7 @@ const APIManagement = () => {
   const handleOpenDrawer = (node: Node) => {
     setSelectedNodeId(node.id);
     setEditingNode({ ...node });
+    setLastAnalyzedHost(getHostname(node.url || ""));
     setDiagnosticLog([]);
     setIsRunningDiagnostic(false);
   };
@@ -280,6 +318,21 @@ const APIManagement = () => {
   const handleSaveChanges = () => {
     if (editingNode) {
       setNodes(prev => prev.map(n => n.id === editingNode.id ? editingNode : n));
+      
+      // Smart Learning Logic
+      const host = getHostname(editingNode.url || "");
+      if (host && !protocolRegistry[host]) {
+        setProtocolRegistry(prev => ({
+          ...prev,
+          [host]: {
+            headers: editingNode.headers,
+            responseMapping: editingNode.responseMapping,
+            method: editingNode.method
+          }
+        }));
+        toast.info(`PROTOCOL LEARNED: Templates saved for ${host}`);
+      }
+      
       toast.success("Changes saved to matrix");
     }
   };
@@ -609,12 +662,51 @@ const APIManagement = () => {
 
               <div className="grid grid-cols-1 gap-4">
                 <div className="space-y-2">
-                  <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Protocol Endpoint (URL)</label>
+                  <div className="flex items-center justify-between">
+                    <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Protocol Endpoint (URL)</label>
+                    {editingNode.url && protocolRegistry[Object.keys(protocolRegistry).find(h => getHostname(editingNode.url || "").includes(h)) || "NONE"] && (
+                      <Badge className="bg-primary/20 text-primary border-none text-[8px] h-4">AUTO-SYNC ACTIVE</Badge>
+                    )}
+                  </div>
                   <input 
                     value={editingNode.url}
-                    onChange={e => setEditingNode({ ...editingNode, url: e.target.value })}
-                    className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-xs font-mono text-[#a8f0c6] outline-none"
+                    onChange={e => {
+                      const newUrl = e.target.value;
+                      const newHost = getHostname(newUrl);
+                      let updatedNode = { ...editingNode, url: newUrl };
+                      
+                      // Auto-Protocol Sync Logic (Zero-Click)
+                      const templateKey = Object.keys(protocolRegistry).find(h => newHost.includes(h));
+                      if (templateKey && newHost !== lastAnalyzedHost) {
+                        const template = protocolRegistry[templateKey];
+                        updatedNode = {
+                          ...updatedNode,
+                          headers: template.headers || updatedNode.headers,
+                          responseMapping: template.responseMapping || updatedNode.responseMapping,
+                          method: template.method || updatedNode.method
+                        };
+                        toast.info(`AUTO-PROTOCOL: Templates synced for ${newHost}`);
+                      }
+                      
+                      setEditingNode(updatedNode);
+                      setLastAnalyzedHost(newHost);
+                    }}
+                    className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-xs font-mono text-[#a8f0c6] outline-none focus:border-primary/50"
                   />
+                  {editingNode.url && lastAnalyzedHost && !Object.keys(protocolRegistry).find(h => lastAnalyzedHost.includes(h)) && (
+                    <div className="flex items-center justify-between px-1">
+                      <p className="text-[8px] text-yellow-500/60 uppercase font-black tracking-widest italic animate-pulse">Unknown Infrastructure - Preservation Active</p>
+                      <button 
+                        onClick={() => {
+                          setEditingNode({ ...editingNode, headers: "{\n  \n}", responseMapping: "{\n  \n}" });
+                          toast.info("Protocols Wiped to Blank");
+                        }}
+                        className="text-[8px] text-zinc-600 hover:text-white underline uppercase font-black"
+                      >
+                        [Wipe Stale Data]
+                      </button>
+                    </div>
+                  )}
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-2">
@@ -642,19 +734,51 @@ const APIManagement = () => {
 
               <div className="grid grid-cols-1 gap-4">
                 <div className="space-y-2">
-                  <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Headers Template (JSON)</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Headers Template (JSON)</label>
+                    <button 
+                      onClick={() => {
+                        try {
+                          const parsed = JSON.parse(editingNode.headers || "{}");
+                          setEditingNode({ ...editingNode, headers: JSON.stringify(parsed, null, 2) });
+                          toast.success("JSON Formatted");
+                        } catch (e) {
+                          toast.error("Invalid JSON Schema");
+                        }
+                      }}
+                      className="text-[8px] text-zinc-600 hover:text-white uppercase font-black"
+                    >
+                      [Format]
+                    </button>
+                  </div>
                   <textarea 
                     value={editingNode.headers}
                     onChange={e => setEditingNode({ ...editingNode, headers: e.target.value })}
-                    className="w-full bg-black/40 border border-white/10 rounded-xl p-4 text-[10px] font-mono text-zinc-500 h-24 outline-none"
+                    className="w-full bg-black/40 border border-white/10 rounded-xl p-4 text-[10px] font-mono text-zinc-500 h-24 outline-none focus:border-primary/30"
                   />
                 </div>
                 <div className="space-y-2">
-                  <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Response Mapping (JSON)</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Response Mapping (JSON)</label>
+                    <button 
+                      onClick={() => {
+                        try {
+                          const parsed = JSON.parse(editingNode.responseMapping || "{}");
+                          setEditingNode({ ...editingNode, responseMapping: JSON.stringify(parsed, null, 2) });
+                          toast.success("JSON Formatted");
+                        } catch (e) {
+                          toast.error("Invalid JSON Schema");
+                        }
+                      }}
+                      className="text-[8px] text-zinc-600 hover:text-white uppercase font-black"
+                    >
+                      [Format]
+                    </button>
+                  </div>
                   <textarea 
                     value={editingNode.responseMapping}
                     onChange={e => setEditingNode({ ...editingNode, responseMapping: e.target.value })}
-                    className="w-full bg-black/40 border border-white/10 rounded-xl p-4 text-[10px] font-mono text-zinc-500 h-24 outline-none"
+                    className="w-full bg-black/40 border border-white/10 rounded-xl p-4 text-[10px] font-mono text-zinc-500 h-24 outline-none focus:border-primary/30"
                   />
                 </div>
               </div>
@@ -757,6 +881,7 @@ const APIManagement = () => {
             <UniversalHandshakeModal 
               onClose={() => setIsAddModalOpen(false)} 
               allModules={allModules}
+              protocolRegistry={protocolRegistry}
               onAdd={(node) => {
                 setNodes(prev => [node, ...prev]);
                 setIsAddModalOpen(false);
@@ -827,7 +952,12 @@ const RemoveButton = ({ onRemove }: { onRemove: () => void }) => {
   );
 };
 
-const UniversalHandshakeModal = ({ onClose, onAdd, allModules }: { onClose: () => void, onAdd: (node: Node) => void, allModules: string[] }) => {
+const UniversalHandshakeModal = ({ onClose, onAdd, allModules, protocolRegistry }: { 
+  onClose: () => void, 
+  onAdd: (node: Node) => void, 
+  allModules: string[],
+  protocolRegistry: Record<string, Partial<Node>>
+}) => {
   const [activeTab, setActiveTab] = useState<'AUTO' | 'URL' | 'KEY' | 'CODE'>('AUTO');
   const [ingestionText, setIngestionText] = useState("");
   const [detected, setDetected] = useState<string | null>(null);
@@ -894,8 +1024,24 @@ const UniversalHandshakeModal = ({ onClose, onAdd, allModules }: { onClose: () =
       } else {
         setDetected(null);
       }
+
+      // Auto-Protocol Sync for Ingested URL
+      if (cleanText.startsWith('http')) {
+        const host = getHostname(cleanText);
+        const templateKey = Object.keys(protocolRegistry).find(h => host.includes(h));
+        if (templateKey) {
+          const template = protocolRegistry[templateKey];
+          setFormData(prev => ({
+            ...prev,
+            headers: template.headers || prev.headers,
+            responseMapping: template.responseMapping || prev.responseMapping,
+            method: template.method || prev.method
+          }));
+          toast.info(`AUTO-PROTOCOL: Templates synced for ingested host ${host}`);
+        }
+      }
     }
-  }, [ingestionText, activeTab]);
+  }, [ingestionText, activeTab, protocolRegistry]);
 
   const handleTest = async () => {
     if (!formData.url) {
@@ -1124,10 +1270,33 @@ const UniversalHandshakeModal = ({ onClose, onAdd, allModules }: { onClose: () =
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-1.5">
-              <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Protocol Endpoint (URL)</label>
+              <div className="flex items-center justify-between">
+                <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Protocol Endpoint (URL)</label>
+                {formData.url && protocolRegistry[Object.keys(protocolRegistry).find(h => getHostname(formData.url || "").includes(h)) || "NONE"] && (
+                   <span className="text-[8px] font-black text-primary animate-pulse">AUTO-CONFIG ACTIVE</span>
+                )}
+              </div>
               <input 
                 value={formData.url}
-                onChange={e => setFormData({ ...formData, url: e.target.value })}
+                onChange={e => {
+                  const newUrl = e.target.value;
+                  const newHost = getHostname(newUrl);
+                  let updatedData = { ...formData, url: newUrl };
+                  
+                  const templateKey = Object.keys(protocolRegistry).find(h => newHost.includes(h));
+                  if (templateKey && newUrl.length > 8) {
+                    const template = protocolRegistry[templateKey];
+                    updatedData = {
+                      ...updatedData,
+                      headers: template.headers || updatedData.headers,
+                      responseMapping: template.responseMapping || updatedData.responseMapping,
+                      method: template.method || updatedData.method
+                    };
+                    toast.info(`AUTO-PROTOCOL: Metadata synced for ${newHost}`);
+                  }
+                  
+                  setFormData(updatedData);
+                }}
                 placeholder="HTTPS://API.EXAMPLE.COM/V1/{{INPUT}}"
                 className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-xs font-mono text-[#a8f0c6] outline-none focus:border-[#a8f0c6]/30"
               />

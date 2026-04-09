@@ -3,6 +3,7 @@ import { useParams, useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { Search, ArrowLeft, Loader2 } from "lucide-react";
 import { moduleEndpoints } from "@/config/api-registry";
+import { toast } from "sonner";
 
 const SubModuleLaunch = () => {
   const { category, moduleId } = useParams();
@@ -17,18 +18,22 @@ const SubModuleLaunch = () => {
 
   const STORAGE_KEY = "cyberchitragupta_api_nodes";
 
+  const resolveTemplate = (template: string, val: string) => {
+    return template
+      .replace(/{term}/g, encodeURIComponent(val))
+      .replace(/{{term}}/g, encodeURIComponent(val))
+      .replace(/{{input}}/g, encodeURIComponent(val));
+  };
+
   const handleLaunch = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setError(null);
 
     try {
-      // 1. Load active nodes
       const savedNodes = localStorage.getItem(STORAGE_KEY);
       const nodes = savedNodes ? JSON.parse(savedNodes) : [];
       
-      // 2. Find matching node for this module action
-      // Normalize everything for comparison
       const allActionNames = Object.values(moduleEndpoints).flat();
       const resolvedAction = allActionNames.find(name => 
         name.toLowerCase().replace(/\s/g, '-').includes(moduleId?.toLowerCase() || "") ||
@@ -36,54 +41,69 @@ const SubModuleLaunch = () => {
       );
 
       const searchAction = String(resolvedAction ?? moduleId ?? '').replace(/-/g, ' ').toUpperCase().trim();
-
       const node = nodes.find((n: any) => 
         String(n.action ?? '').toUpperCase().trim() === searchAction
       );
 
-      if (!node) {
-        throw new Error(`NO ACTIVE VECTOR FOUND FOR ${searchAction}. AVAILABLE: ${nodes.map((n:any)=>n.action).join(', ')}`);
+      let executionData;
+      let finalUrl = "";
+      let method = "GET";
+      let headers: Record<string, string> = { "Content-Type": "application/json" };
+      let body: any = null;
+
+      // 1. Resolve Configuration (Node or System Default)
+      if (node) {
+        finalUrl = node.url || "";
+        method = node.method || "GET";
+        try {
+          headers = { ...headers, ...JSON.parse(node.headers || "{}") };
+        } catch (e) { console.error("Header Parse Error", e); }
+        if (node.bodyTemplate) body = node.bodyTemplate;
+      } else {
+        // Hardcoded Fallback for Phone Intelligence (System Core)
+        finalUrl = "https://www.zephrexdigital.site/api?key=ZEPH-OT3C5&type=PHONE&term={term}";
+        method = "GET";
       }
 
-      // 3. Execute via Backend Proxy
-      const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
-      const response = await fetch(`${API_BASE_URL}/api/execute`, {
-        method: 'POST',
-        headers: { 
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${import.meta.env.VITE_ADMIN_API_KEY || 'ADMIN_DEV_KEY'}`
-        },
-        body: JSON.stringify({
-          config: node,
-          input: query
-        })
+      // 2. Apply Dynamic Placeholders
+      finalUrl = resolveTemplate(finalUrl, query);
+      if (body) body = resolveTemplate(body, query);
+      Object.keys(headers).forEach(k => {
+        headers[k] = resolveTemplate(headers[k], query);
+      });
+
+      // 3. Routing via Stealth Proxy (Bypass CORS)
+      // Convert external URL to local proxy path
+      const proxyPath = finalUrl.replace(/^https?:\/\/[^\/]+/, "/api-proxy");
+
+      const response = await fetch(proxyPath, {
+        method,
+        headers,
+        body: method !== "GET" ? body : undefined
       });
 
       if (!response.ok) {
-        const errorText = await response.text();
-        let errorData;
-        try {
-          errorData = JSON.parse(errorText);
-        } catch (e) {
-          errorData = { error: `HTTP ${response.status}: ${response.statusText}` };
-        }
-        throw new Error(errorData.error || errorData.details || "Neural Handshake Failed");
+        throw new Error(`Neural Bridge Failure: ${response.statusText}`);
       }
 
-      const data = await response.json();
+      const rawData = await response.json();
+      
+      // 4. Smart Unwrapping (Find the meat of the response)
+      // Looking for Name, ID, or the data container
+      const meat = rawData.data || rawData.intel || rawData.result || rawData.results || rawData;
+      
+      executionData = typeof meat === 'object' ? meat : { response: meat };
 
-      if (!data.success) {
-        throw new Error(data.error || "Neural Handshake Failed");
-      }
+      toast.success("Intelligence Retreived via Proxy Bridge");
 
       setResult({
         status: "success",
         query,
         module: moduleId,
         caseId: caseId || null,
-        data: data.intel || {}, // FIXED: Proxy returns normalized 'intel'
+        data: executionData,
         creditsUsed: 5,
-        latency: data.latency ?? null,
+        latency: null,
         timestamp: new Date().toISOString(),
       });
     } catch (err: any) {

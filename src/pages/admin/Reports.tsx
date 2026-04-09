@@ -52,38 +52,7 @@ const ReportCard = ({ title, value, change, icon: Icon, color, delay }: { title:
 const Reports = () => {
   const [isExporting, setIsExporting] = useState(false);
 
-  const handleExport = async (format: string) => {
-    if (format === 'PDF') {
-      setIsExporting(true);
-      try {
-        const response = await fetch('/api/reports/download');
-        if (!response.ok) throw new Error('Network response was not ok');
-        
-        const blob = await response.blob();
-        const url = window.URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = 'Reports.pdf';
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        window.URL.revokeObjectURL(url);
-        
-        toast.success("Intelligence Dossier Downloaded.");
-      } catch (error: any) {
-        console.group("❌ Backend Connection Failure");
-        console.error("Error Name:", error.name);
-        console.error("Error Message:", error.message);
-        console.error("Full Error Object:", error);
-        console.groupEnd();
-        
-        toast.error(`Connection Error: ${error.message}. Check console for details.`);
-      } finally {
-        setIsExporting(false);
-      }
-      return;
-    }
-
+  const handleExport = (format: string) => {
     setIsExporting(true);
     setTimeout(() => {
         setIsExporting(false);
