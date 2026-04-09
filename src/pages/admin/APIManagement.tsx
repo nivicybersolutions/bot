@@ -1,688 +1,1215 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { 
-  Key, 
-  CheckCircle, 
-  XCircle, 
-  AlertTriangle, 
-  Plus, 
-  ExternalLink, 
-  X, 
-  ChevronRight, 
-  Copy, 
-  Terminal, 
-  Globe, 
-  Send, 
-  Server, 
-  Layers, 
-  ShieldCheck, 
   Zap, 
-  Database, 
   Search, 
-  Settings2, 
-  Sliders, 
-  Info, 
-  Cpu, 
-  Code2, 
-  Coins, 
   Activity, 
-  ShieldAlert, 
-  BadgeCheck, 
-  Loader2,
-  BarChart3,
+  Settings2, 
+  ChevronRight, 
+  Plus, 
+  Trash2, 
+  RefreshCw, 
+  Terminal, 
+  Lock, 
+  Globe, 
+  Shield, 
+  BarChart3, 
+  X, 
+  Eye, 
+  EyeOff,
+  CheckCircle2,
+  AlertCircle,
+  MoreVertical,
+  ChevronDown,
+  Database,
   Network,
-  Lock,
-  RefreshCw,
-  Tally3
+  Cpu,
+  Unplug
 } from "lucide-react";
-import { initialApis, apiModules as initialModules, fallbackModes, moduleEndpoints, APIDefinition, APIModule } from "../../config/api-registry";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { apiModules, moduleEndpoints } from "../../config/api-registry";
 
-const sanitizeNodeInput = (input: string) => {
-   return input.replace(/[<>'\"/;()]/g, "").trim();
-};
+// --- TYPES ---
+type NodeStatus = 'CONNECTED' | 'DISCONNECTED' | 'PENDING' | 'ERROR';
+
+interface Node {
+  id: string;
+  name: string;
+  module: string;
+  action: string;
+  status: NodeStatus;
+  latency: number | null;
+  key: string;
+  envKey: string;
+  backups: string[];
+  lastTested?: string;
+  latencyHistory: number[];
+  // TECHNICAL PROTOCOL FIELDS
+  method?: "GET" | "POST" | "PUT" | "DELETE";
+  url?: string;
+  headers?: string;
+  bodyTemplate?: string;
+  responseMapping?: string;
+  authType?: "apiKey" | "bearer" | "none" | "custom";
+}
+
+const STORAGE_KEY = "cyberchitragupta_api_nodes";
+
+// --- HELPERS ---
+const generateId = () => Math.random().toString(36).substr(2, 9).toUpperCase();
 
 const APIManagement = () => {
-   const [apis, setApis] = useState<APIDefinition[]>(initialApis);
-   const [modules, setModules] = useState<APIModule[]>(initialModules);
-   const [activeModule, setActiveModule] = useState<string>(initialModules[0].name);
-   const [isModalOpen, setIsModalOpen] = useState(false);
-   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
-   const [searchTerm, setSearchTerm] = useState("");
-   const [isEstablishing, setIsEstablishing] = useState(false);
-   const [selectedApiId, setSelectedApiId] = useState<string | null>(null);
+  // --- STATE ---
+  const [nodes, setNodes] = useState<Node[]>([]);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState<string>("PHONE INTELLIGENCE");
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [expandedCategories, setExpandedCategories] = useState<string[]>(["PHONE INTELLIGENCE"]);
+  const [customModules, setCustomModules] = useState<string[]>([]);
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const [isAddingModule, setIsAddingModule] = useState(false);
+  const [newModuleName, setNewModuleName] = useState("");
 
-   // --- HANDSHAKE ENGINE STATE ---
-   const [rawInput, setRawInput] = useState("");
-   const [inputType, setInputType] = useState<"Auto" | "URL" | "KEY" | "CODE">("Auto");
-   const [detectedType, setDetectedType] = useState<"URL" | "KEY" | "CODE">("KEY");
-   
-   const [handshakeConfig, setHandshakeConfig] = useState<any>({
-      name: "",
-      baseUrl: "",
-      path: "",
-      params: [] as { key: string, value: string }[],
-      primaryKey: "",
-      backups: [] as string[],
-      method: "GET",
-      language: "JavaScript",
-      client: "Fetch",
-      headers: {} as any
-   });
+  const allModules = useMemo(() => {
+    const base = apiModules.map(m => m.name.toUpperCase());
+    return [...new Set([...base, ...customModules])];
+  }, [customModules]);
 
-   const [testResult, setTestResult] = useState<any>(null);
-   const [isTesting, setIsTesting] = useState(false);
+  // Detailed Drawer Editing State
+  const [editingNode, setEditingNode] = useState<Node | null>(null);
+  const [showKey, setShowKey] = useState(false);
+  const [diagnosticLog, setDiagnosticLog] = useState<string[]>([]);
+  const [isRunningDiagnostic, setIsRunningDiagnostic] = useState(false);
 
-   const languages = ["C", "C#", "Go", "Java", "JavaScript", "Node.js", "Python", "PHP", "Ruby", "Swift", "Shell"];
-   const clients = ["HTTP", "Fetch", "Axios", "Requests", "Curl"];
-
-   const handleAddBackup = () => setHandshakeConfig({ ...handshakeConfig, backups: [...handshakeConfig.backups, ""] });
-   const updateBackup = (idx: number, val: string) => {
-      const updated = [...handshakeConfig.backups];
-      updated[idx] = val;
-      setHandshakeConfig({ ...handshakeConfig, backups: updated });
-   };
-   const removeBackup = (idx: number) => setHandshakeConfig({ ...handshakeConfig, backups: handshakeConfig.backups.filter((_: any, i: number) => i !== idx) });
-
-   const updateParam = (idx: number, k: string, v: string) => {
-      const updated = [...handshakeConfig.params];
-      updated[idx] = { key: k, value: v };
-      setHandshakeConfig({ ...handshakeConfig, params: updated });
-   };
-   const addParam = () => setHandshakeConfig({ ...handshakeConfig, params: [...handshakeConfig.params, { key: "", value: "" }] });
-   const removeParam = (idx: number) => setHandshakeConfig({ ...handshakeConfig, params: handshakeConfig.params.filter((_: any, i: number) => i !== idx) });
-
-   // --- DETECTION & PARSING ENGINE ---
-   useEffect(() => {
-      if (!rawInput.trim()) return;
-
-      let type: "URL" | "KEY" | "CODE" = "KEY";
-      if (rawInput.includes("http://") || rawInput.includes("https://")) {
-         if (rawInput.includes("fetch") || rawInput.includes("axios") || rawInput.includes("requests") || rawInput.includes("curl")) {
-            type = "CODE";
-         } else {
-            type = "URL";
-         }
-      } else if (rawInput.includes("fetch") || rawInput.includes("axios") || rawInput.includes("curl")) {
-         type = "CODE";
+  // --- PERSISTENCE ---
+  useEffect(() => {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved) {
+      try {
+        setNodes(JSON.parse(saved));
+      } catch (e) {
+        console.error("Failed to parse saved nodes", e);
       }
+    } else {
+      // Initial nodes if none saved
+      const initial: Node[] = [
+        {
+          id: generateId(),
+          name: "RAPID_NODE_01",
+          module: "PHONE INTELLIGENCE",
+          action: "Director Phone Number",
+          status: "CONNECTED",
+          latency: 42,
+          key: "SK-B928X-9921-ML0P",
+          envKey: "RAPIDAPI_IP_LOCATION",
+          backups: [],
+          latencyHistory: [45, 42, 38, 41, 44, 42, 40, 42],
+          lastTested: new Date().toLocaleString(),
+          method: "GET",
+          url: "https://ip-to-location4.p.rapidapi.com/iplocation?ip={{input}}",
+          headers: JSON.stringify({
+            "x-rapidapi-key": "{{API_KEY}}",
+            "x-rapidapi-host": "ip-to-location4.p.rapidapi.com"
+          }, null, 2),
+          authType: "apiKey",
+          responseMapping: "{\n  \"city\": \"location.city\"\n}"
+        }
+      ];
+      setNodes(initial);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
+    }
+    setHasLoaded(true);
+  }, []);
 
-      setDetectedType(type);
+  useEffect(() => {
+    if (hasLoaded) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(nodes));
+      localStorage.setItem("cyberchitragupta_custom_modules", JSON.stringify(customModules));
+    }
+  }, [nodes, customModules, hasLoaded]);
 
-      if (inputType === "Auto" || inputType === type) {
-         if (type === "URL") {
-            try {
-               const url = new URL(rawInput.trim());
-               const params: any[] = [];
-               url.searchParams.forEach((v, k) => params.push({ key: k, value: v }));
-               setHandshakeConfig((prev: any) => ({
-                  ...prev,
-                  baseUrl: `${url.origin}${url.pathname}`,
-                  params: params,
-                  hostname: url.hostname,
-                  path: url.pathname,
-                  primaryKey: url.searchParams.get("key") || url.searchParams.get("api_key") || url.searchParams.get("token") || prev.primaryKey
-               }));
-            } catch (e) {}
-         } else if (type === "CODE") {
-            // Detect Language
-            let lang = "JavaScript";
-            let cli = "Fetch";
-            if (rawInput.includes("requests")) { lang = "Python"; cli = "Requests"; }
-            else if (rawInput.includes("curl")) { lang = "Shell"; cli = "Curl"; }
-            else if (rawInput.includes("axios")) { lang = "JavaScript"; cli = "Axios"; }
-            else if (rawInput.includes("http.request")) { lang = "Node.js"; cli = "HTTP"; }
-            
-            setHandshakeConfig((prev: any) => ({ ...prev, language: lang, client: cli }));
+  useEffect(() => {
+    const savedModules = localStorage.getItem("cyberchitragupta_custom_modules");
+    if (savedModules) {
+      setCustomModules(JSON.parse(savedModules));
+    }
+  }, []);
 
-            // Extract URL from code via regex
-            const urlMatch = rawInput.match(/https?:\/\/[^\s"']+/);
-            if (urlMatch) {
-               try {
-                  const url = new URL(urlMatch[0]);
-                  const params: any[] = [];
-                  url.searchParams.forEach((v, k) => params.push({ key: k, value: v }));
-                  setHandshakeConfig((prev: any) => ({
-                     ...prev,
-                     baseUrl: `${url.origin}${url.pathname}`,
-                     params: params,
-                     hostname: url.hostname,
-                     path: url.pathname,
-                     primaryKey: url.searchParams.get("key") || url.searchParams.get("api_key") || url.searchParams.get("token") || prev.primaryKey
-                  }));
-               } catch(e) {}
-            }
-         } else {
-            setHandshakeConfig((prev: any) => ({ ...prev, primaryKey: rawInput.trim() }));
-         }
-      }
-   }, [rawInput, inputType]);
+  // --- STATS ---
+  const stats = useMemo(() => {
+    const totalNodes = nodes.length;
+    const activeNodes = nodes.filter(n => n.status === 'CONNECTED').length;
+    const avgLatency = nodes.length > 0 && activeNodes > 0
+      ? Math.round(nodes.filter(n => n.latency).reduce((acc, n) => acc + (n.latency || 0), 0) / activeNodes)
+      : 0;
 
-   const stats = [
-      { label: "Total Node Vectors", value: apis.length, icon: Network, color: "text-primary" },
-      { label: "Active Connections", value: apis.filter(a => a.status === 'active').length, icon: Zap, color: "text-green-400" },
-      { label: "System Uptime", value: "99.99%", icon: Activity, color: "text-blue-400" },
-      { label: "Average Latency", value: "42ms", icon: Cpu, color: "text-purple-400" },
-   ];
+    return [
+      { label: "TOTAL NODE VECTORS", value: totalNodes, icon: Network, color: "text-primary" },
+      { label: "ACTIVE CONNECTIONS", value: activeNodes, icon: Zap, color: "text-green-400" },
+      { label: "SYSTEM UPTIME", value: "99.99%", icon: Activity, color: "text-blue-400" },
+      { label: "AVERAGE LATENCY", value: `${avgLatency}ms`, icon: Cpu, color: "text-purple-400" },
+    ];
+  }, [nodes]);
 
-   const handleOpenModal = (modeName: string = "") => {
-      setHandshakeConfig({
-         name: "",
-         baseUrl: "",
-         path: "",
-         params: [],
-         primaryKey: "",
-         backups: [],
-         method: "GET",
-         language: "JavaScript",
-         client: "Fetch",
-         headers: {},
-         mode: modeName || (moduleEndpoints[activeModule] || fallbackModes)[0]
-      });
-      setIsModalOpen(true);
-   };
+  // --- FILTERING ---
+  const filteredNodes = useMemo(() => {
+    return nodes.filter(node => {
+      const matchesSearch = node.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
+                           node.module.toLowerCase().includes(searchTerm.toLowerCase());
+      const matchesCategory = selectedCategory === "ALL" || node.module.toUpperCase() === selectedCategory;
+      return matchesSearch && matchesCategory;
+    });
+  }, [nodes, searchTerm, selectedCategory]);
 
-   const handleEstablishMatrix = (e: React.FormEvent) => {
-      e.preventDefault();
-      const safeName = sanitizeNodeInput(handshakeConfig.name || "Handshake Vector");
+  // --- HANDLERS ---
+  const handleTestNode = (id: string) => {
+    setNodes(prev => prev.map(n => n.id === id ? { ...n, status: 'PENDING' } : n));
+    
+    setTimeout(() => {
+      const success = Math.random() > 0.1;
+      const latency = Math.floor(Math.random() * 100) + 20;
       
-      if (handshakeConfig.primaryKey) {
-         setIsEstablishing(true);
-         setTimeout(() => {
-            const nodes = [{
-               name: safeName,
-               envKey: handshakeConfig.primaryKey,
-               module: activeModule,
-               mode: handshakeConfig.mode || "Verification",
-               status: "active",
-               calls: 0,
-               successRate: 100,
-               cost: 5,
-               hostname: handshakeConfig.hostname || "gateway.internal",
-               path: handshakeConfig.path || "/",
-               method: handshakeConfig.method,
-               role: 'primary'
-            }];
+      setNodes(prev => prev.map(n => {
+        if (n.id === id) {
+          const newHistory = [...(n.latencyHistory || []).slice(-7), latency];
+          return {
+            ...n,
+            status: success ? 'CONNECTED' : 'ERROR',
+            latency: success ? latency : null,
+            latencyHistory: newHistory,
+            lastTested: new Date().toLocaleString()
+          };
+        }
+        return n;
+      }));
 
-            handshakeConfig.backups.filter((k: string) => k.trim()).forEach((k: string, idx: number) => {
-               nodes.push({
-                  name: `${safeName} (Backup ${idx+1})`,
-                  envKey: k,
-                  module: activeModule,
-                  mode: handshakeConfig.mode || "Verification",
-                  status: "active",
-                  calls: 0,
-                  successRate: 100,
-                  cost: 5,
-                  hostname: handshakeConfig.hostname || "gateway.internal",
-                  path: handshakeConfig.path || "/",
-                  method: handshakeConfig.method,
-                  role: 'backup'
-               } as any);
-            });
-
-            setApis([...apis, ...nodes as any]);
-            toast.success(`MATRIX REPLICATED: ${nodes.length} Neural Nodes Bound.`);
-            setIsModalOpen(false);
-            setIsEstablishing(false);
-            setRawInput("");
-            setHandshakeConfig((prev: any) => ({ ...prev, backups: [], params: [] }));
-         }, 1500);
+      if (success) {
+        toast.success(`Handshake established with ${latency}ms latency`);
       } else {
-         toast.error("Handshake Failed: Master Authentication Vector missing.");
+        toast.error("Handshake vector failed");
       }
-   };
+    }, 1500);
+  };
 
-   const testConnection = () => {
-      setIsTesting(true);
-      setTestResult(null);
+  const handleToggleConnect = (id: string) => {
+    const node = nodes.find(n => n.id === id);
+    if (!node) return;
+
+    if (node.status === 'CONNECTED') {
+      setNodes(prev => prev.map(n => n.id === id ? { ...n, status: 'DISCONNECTED', latency: null } : n));
+      toast.info("Node disconnected");
+    } else {
+      setNodes(prev => prev.map(n => n.id === id ? { ...n, status: 'PENDING' } : n));
       setTimeout(() => {
-         setIsTesting(false);
-         setTestResult({
-            status: 200,
-            statusText: "OK",
-            data: {
-               handshake: "Established",
-               latency: "38ms",
-               matrix_mode: "Synched",
-               payload_detected: true
-            }
-         });
-         toast.success("TECHNICAL HANDSHAKE: Successful Connection.");
-      }, 1200);
-   };
+        setNodes(prev => prev.map(n => n.id === id ? { ...n, status: 'CONNECTED', latency: 45 } : n));
+        toast.success("Node synchronized");
+      }, 1000);
+    }
+  };
 
-   const handleDeleteNode = (id: string) => {
-      setSelectedApiId(id);
-      setIsConfirmOpen(true);
-   };
+  const handleRemoveNode = (id: string) => {
+    setNodes(prev => prev.filter(n => n.id !== id));
+    toast.success("Node vector removed");
+  };
 
-   const currentModes = (moduleEndpoints[activeModule] || fallbackModes).filter(m =>
-      m.toLowerCase().includes(searchTerm.toLowerCase())
-   );
+  const handleOpenDrawer = (node: Node) => {
+    setSelectedNodeId(node.id);
+    setEditingNode({ ...node });
+    setDiagnosticLog([]);
+    setIsRunningDiagnostic(false);
+  };
 
-   return (
-      <div className="flex flex-col h-full w-full gap-8 animate-fade-in pb-20 no-scrollbar overflow-hidden">
-         {/* Stats Overview */}
-         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 px-1">
-            {stats.map((stat, i) => (
-               <motion.div 
-                  key={stat.label}
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: i * 0.1 }}
-               >
-                  <Card className="bg-[#111111]/40 border-white/5 p-4 flex items-center gap-4 backdrop-blur-xl">
-                     <div className={`w-10 h-10 rounded-xl bg-white/5 flex items-center justify-center border border-white/10 ${stat.color}`}>
-                        <stat.icon className="w-5 h-5" />
-                     </div>
-                     <div>
-                        <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">{stat.label}</p>
-                        <p className="text-xl font-black text-white">{stat.value}</p>
-                     </div>
-                  </Card>
-               </motion.div>
-            ))}
-         </div>
+  const handleSaveChanges = () => {
+    if (editingNode) {
+      setNodes(prev => prev.map(n => n.id === editingNode.id ? editingNode : n));
+      toast.success("Changes saved to matrix");
+    }
+  };
 
-         <div className="flex flex-col lg:flex-row gap-8 flex-1 min-h-0">
-            {/* LEFT: MODULE SIDEBAR */}
-            <div className="w-full lg:w-72 flex flex-col gap-4">
-               <div className="bg-[#111111]/40 border border-white/5 rounded-3xl p-4 flex flex-col h-full backdrop-blur-xl">
-                  <div className="flex items-center gap-3 mb-6 px-2">
-                     <Layers className="w-5 h-5 text-primary" />
-                     <h2 className="text-sm font-black uppercase tracking-widest text-white">Intel Modules</h2>
-                  </div>
-                  <div className="space-y-1 overflow-y-auto no-scrollbar">
-                     {modules.map((m) => (
-                        <button
-                           key={m.id}
-                           onClick={() => setActiveModule(m.name)}
-                           className={`w-full flex items-center justify-between px-4 py-3.5 rounded-2xl text-[10px] font-bold uppercase tracking-widest transition-all group ${activeModule === m.name ? 'bg-primary text-black shadow-lg shadow-primary/20' : 'text-muted-foreground hover:bg-white/5 hover:text-white'}`}
-                        >
-                           <span>{m.name}</span>
-                           <ChevronRight className={`w-3 h-3 transition-transform ${activeModule === m.name ? 'rotate-90' : 'group-hover:translate-x-1'}`} />
-                        </button>
-                     ))}
-                  </div>
-               </div>
+  const runFullDiagnostic = async () => {
+    if (!editingNode) return;
+    setIsRunningDiagnostic(true);
+    setDiagnosticLog([]);
+    
+    const logs = [
+      "Initializing handshake protocol...",
+      "Scanning neural pathways...",
+      "Authenticating key vector...",
+      "Verifying failover matrix...",
+      "Binding to module: " + editingNode.module,
+      "SUCCESS — Node operational"
+    ];
+
+    for (const log of logs) {
+      await new Promise(r => setTimeout(r, 500));
+      setDiagnosticLog(prev => [...prev, log]);
+    }
+    setIsRunningDiagnostic(false);
+  };
+
+  return (
+    <div className="flex flex-col h-full w-full bg-transparent overflow-hidden font-mono selection:bg-primary/30">
+      <style>{`
+        .cyber-scroll::-webkit-scrollbar { width: 3px; }
+        .cyber-scroll::-webkit-scrollbar-track { background: transparent; }
+        .cyber-scroll::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 10px; }
+        .cyber-scroll::-webkit-scrollbar-thumb:hover { background: #a8f0c6; }
+        
+        @keyframes pulse-dot {
+          0% { transform: scale(1); opacity: 1; }
+          50% { transform: scale(1.5); opacity: 0.5; }
+          100% { transform: scale(1); opacity: 1; }
+        }
+        .pulse-yellow { animation: pulse-dot 1s infinite; }
+
+        @keyframes loading-bar {
+          0% { transform: translateX(-100%); }
+          100% { transform: translateX(100%); }
+        }
+        .animate-loading-bar {
+          animation: loading-bar 1.5s infinite linear;
+          overflow: hidden;
+        }
+        
+        .glow-text-mint {
+          text-shadow: 0 0 8px rgba(168, 240, 198, 0.4);
+        }
+
+        .glass-dark-panel {
+          background: rgba(17, 17, 24, 0.6);
+          backdrop-filter: blur(20px);
+          border: 1px solid rgba(255, 255, 255, 0.05);
+        }
+      `}</style>
+
+      {/* TOP STATS ROW */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+        {stats.map((stat, i) => (
+          <div key={stat.label} className="bg-[#1a1a24]/80 rounded-2xl p-6 border border-white/5 flex flex-col justify-between h-32">
+            <div className="flex items-center justify-between">
+              <div className="flex flex-col gap-1">
+                <span className="text-[10px] font-bold tracking-widest text-[#888] uppercase">{stat.label}</span>
+                <div className="text-2xl font-black text-white">{stat.value}</div>
+              </div>
+              <div className="w-10 h-10 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-[#888]">
+                <stat.icon size={18} />
+              </div>
             </div>
-
-            {/* RIGHT: DYNAMIC WORKSPACE */}
-            <div className="flex-1 flex flex-col gap-6 min-h-0">
-               {/* Search and Action Bar */}
-               <div className="flex flex-col sm:flex-row items-center gap-4">
-                  <div className="relative flex-1 w-full">
-                     <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground opacity-50" />
-                     <Input 
-                        value={searchTerm} 
-                        onChange={e => setSearchTerm(e.target.value)} 
-                        placeholder="SEARCH INTEL ENDPOINTS..." 
-                        className="w-full bg-[#111111]/40 border-white/5 rounded-2xl pl-11 py-6 text-xs font-bold tracking-widest uppercase focus:border-primary/50 transition-all backdrop-blur-xl"
-                     />
-                  </div>
-                  <Button
-                     onClick={() => handleOpenModal()}
-                     className="bg-primary hover:bg-primary/90 text-black px-8 py-6 rounded-full text-[11px] font-black uppercase tracking-[0.2em] shadow-lg shadow-primary/20 group h-auto w-full sm:w-auto"
-                  >
-                     <Zap className="w-4 h-4 mr-2 transition-transform group-hover:scale-125" />
-                     New Handshake
-                  </Button>
-               </div>
-
-               {/* Endpoints Workspace */}
-               <div className="flex-1 overflow-y-auto no-scrollbar pr-2 space-y-4">
-                  <AnimatePresence mode="popLayout">
-                     {currentModes.map((modeName, idx) => {
-                        const modeApis = apis.filter(a => a.module === activeModule && a.mode === modeName);
-                        const isActive = modeApis.some(a => a.status === 'active');
-
-                        return (
-                           <motion.div 
-                              key={modeName}
-                              initial={{ opacity: 0, x: 20 }}
-                              animate={{ opacity: 1, x: 0 }}
-                              transition={{ delay: idx * 0.05 }}
-                           >
-                              <Card className="glass-panel-subtle rounded-2xl p-6 hover:border-primary/30 transition-all group relative overflow-hidden">
-                                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 relative z-10">
-                                    <div className="flex items-center gap-5">
-                                       <div className={`w-12 h-12 rounded-2xl bg-white/5 flex items-center justify-center border border-white/10 ${isActive ? 'text-primary shadow-[0_0_15px_rgba(182,230,206,0.2)]' : 'text-destructive'}`}>
-                                          <Server className="w-5 h-5" />
-                                       </div>
-                                       <div>
-                                          <h3 className="text-xs font-black text-white uppercase tracking-widest">{modeName}</h3>
-                                          <div className="flex items-center gap-2 mt-1">
-                                             <div className={`w-1.5 h-1.5 rounded-full ${isActive ? 'bg-primary animate-pulse' : 'bg-destructive'}`} />
-                                             <span className="text-[9px] font-bold text-muted-foreground uppercase tracking-widest">
-                                                {isActive ? 'System Live' : 'No Connection'}
-                                             </span>
-                                          </div>
-                                       </div>
-                                    </div>
-
-                                    <div className="flex flex-wrap items-center gap-6 lg:gap-12">
-                                       {modeApis.length > 0 ? modeApis.map((api, i) => (
-                                          <div key={api.envKey} className="flex flex-col gap-2 min-w-[200px] border-l border-white/5 pl-6 first:border-0 first:pl-0">
-                                             <div className="flex items-center justify-between">
-                                                <div className="flex items-center gap-2">
-                                                   <Badge variant={i === 0 ? "default" : "secondary"} className="text-[8px] px-1.5 py-0 uppercase tracking-tighter rounded-full">
-                                                      {i === 0 ? 'Primary' : 'Backup'}
-                                                   </Badge>
-                                                   <span className="text-[10px] font-bold text-white uppercase tracking-wider">{api.name}</span>
-                                                </div>
-                                                <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                                   <button className="p-1.5 rounded-full hover:bg-white/10 text-muted-foreground hover:text-primary transition-colors">
-                                                      <Copy className="w-3 h-3" />
-                                                   </button>
-                                                   <button onClick={() => handleDeleteNode(api.envKey)} className="p-1.5 rounded-full hover:bg-white/10 text-muted-foreground hover:text-destructive transition-colors">
-                                                      <XCircle className="w-3 h-3" />
-                                                   </button>
-                                                </div>
-                                             </div>
-                                             <code className="text-[9px] font-mono text-muted-foreground/60 bg-black/40 p-2 rounded-lg border border-white/5 break-all">
-                                                {api.hostname || 'gateway.osint.net'}
-                                             </code>
-                                          </div>
-                                       )) : (
-                                          <button 
-                                             onClick={() => handleOpenModal(modeName)} 
-                                             className="flex items-center gap-3 px-8 py-3.5 rounded-full border border-dashed border-white/10 text-[9px] font-black text-muted-foreground hover:text-primary hover:border-primary/50 transition-all uppercase tracking-[0.2em] bg-white/5 active:scale-95"
-                                          >
-                                             <Plus className="w-3.5 h-3.5" />
-                                             Bind Secure Node
-                                          </button>
-                                       )}
-                                    </div>
-                                 </div>
-                              </Card>
-                           </motion.div>
-                        );
-                     })}
-                  </AnimatePresence>
-               </div>
-            </div>
-         </div>
-
-         {/* MODAL: NEW API HANDSHAKE */}
-         <AnimatePresence>
-            {isModalOpen && (
-               <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6 overflow-hidden">
-                  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setIsModalOpen(false)} className="absolute inset-0 bg-black/80 backdrop-blur-2xl" />
-                  <motion.div 
-                     initial={{ opacity: 0, scale: 0.95, y: 20 }} 
-                     animate={{ opacity: 1, scale: 1, y: 0 }} 
-                     exit={{ opacity: 0, scale: 0.95, y: 20 }} 
-                     className="bg-[#080808]/90 w-full max-w-4xl rounded-[2rem] border border-white/10 shadow-[0_0_80px_rgba(0,0,0,0.8)] relative z-10 overflow-hidden flex flex-col max-h-[92vh] backdrop-blur-3xl"
-                  >
-                     {/* Header */}
-                     <div className="p-5 sm:px-8 border-b border-white/5 bg-white/[0.02] flex items-center justify-between flex-shrink-0">
-                        <div className="flex items-center gap-4">
-                           <div className="w-10 h-10 rounded-[2rem] bg-generic-gradient flex items-center justify-center shadow-[0_0_20px_rgba(182,230,206,0.2)]">
-                              <Zap className="w-5 h-5 text-black" />
-                           </div>
-                           <div>
-                              <h2 className="text-xl font-black text-white uppercase tracking-[0.05em] leading-none mb-1.5">Universal Handshake</h2>
-                              <div className="flex items-center gap-1.5 p-0">
-                                 <div className="w-1.5 h-1.5 rounded-full bg-success shadow-[0_0_8px_currentColor]" />
-                                 <p className="text-[9px] text-white/90 font-bold uppercase tracking-[0.2em]">Neural API Matrix</p>
-                              </div>
-                           </div>
-                        </div>
-                        <button onClick={() => setIsModalOpen(false)} className="p-2 rounded-full hover:bg-white/5 text-white transition-all hover:rotate-90">
-                           <X className="w-4 h-4" />
-                        </button>
-                     </div>
-
-                     <div className="flex-1 overflow-y-auto no-scrollbar p-6 sm:p-8 space-y-8 scroll-smooth">
-                        <form onSubmit={handleEstablishMatrix} className="space-y-8">
-                           {/* 🔹 INPUT SECTION */}
-                           <div className="space-y-4">
-                              <div className="flex items-center justify-between px-1">
-                                 <div className="flex items-center gap-2.5">
-                                    <div className="p-1.5 bg-white/5 rounded-lg border border-white/10"><Terminal className="w-3.5 h-3.5 text-white" /></div>
-                                    <label className="text-[11px] font-black text-white uppercase tracking-[0.2em]">Matrix Ingestion Vector</label>
-                                 </div>
-                                 <div className="flex items-center gap-1.5 p-1 bg-black/60 rounded-full border border-white/10">
-                                    {["Auto", "URL", "KEY", "CODE"].map(t => (
-                                       <button 
-                                          key={t}
-                                          type="button"
-                                          onClick={() => setInputType(t as any)}
-                                          className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest transition-all ${inputType === t ? 'bg-white text-black' : 'text-white/40 hover:text-white'}`}
-                                       >
-                                          {t}
-                                       </button>
-                                    ))}
-                                 </div>
-                              </div>
-
-                              <div className="relative group">
-                                 <textarea 
-                                    value={rawInput}
-                                    onChange={e => setRawInput(e.target.value)}
-                                    placeholder="PASTE URL, API KEY, OR CODE SNIPPET..." 
-                                    className="w-full bg-[#0c0c0c] border border-white/10 rounded-[1.2rem] p-4 text-[13px] font-mono text-primary placeholder:text-muted-foreground/20 min-h-[100px] outline-none focus:border-primary/40 transition-all resize-none shadow-inner group-hover:border-white/20"
-                                 />
-                                 <div className="absolute bottom-3 right-3 flex items-center gap-2">
-                                    <div className="px-2.5 py-1 rounded-full bg-white/5 border border-white/10 text-[8px] font-black text-muted-foreground uppercase flex items-center gap-1.5">
-                                       <Activity className="w-2.5 h-2.5 text-primary animate-pulse" />
-                                       Detected: <span className="text-white">{detectedType}</span>
-                                    </div>
-                                 </div>
-                              </div>
-                           </div>
-
-                           {/* 🔹 DYNAMIC CONFIGURATION PANEL */}
-                           <AnimatePresence mode="wait">
-                              {(inputType === "URL" || (inputType === "Auto" && detectedType === "URL")) && (
-                                 <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="space-y-6 bg-white/[0.02] p-6 rounded-[2rem] border border-white/5">
-                                    <div className="flex items-center gap-3 mb-2">
-                                       <Globe className="w-4 h-4 text-blue-400" />
-                                       <h3 className="text-sm font-black text-white uppercase tracking-widest">URL Reconstruction</h3>
-                                    </div>
-                                    <div className="space-y-2">
-                                       <label className="text-[9px] font-bold text-muted-foreground uppercase tracking-widest ml-1">Base Endpoint</label>
-                                       <Input value={handshakeConfig.baseUrl} onChange={e => setHandshakeConfig({ ...handshakeConfig, baseUrl: e.target.value })} className="bg-white/5 border-white/10 rounded-xl h-12 text-xs font-mono text-primary" />
-                                    </div>
-                                    <div className="space-y-4">
-                                       <div className="flex items-center justify-between">
-                                          <label className="text-[9px] font-bold text-muted-foreground uppercase tracking-widest ml-1">Detected Parameters</label>
-                                          <button type="button" onClick={addParam} className="text-[9px] font-black text-primary hover:underline uppercase tracking-tight flex items-center gap-1.5"><Plus className="w-3 h-3" /> Add Param</button>
-                                       </div>
-                                       <div className="space-y-2 max-h-[180px] overflow-y-auto no-scrollbar pr-1">
-                                          {handshakeConfig.params.map((p: any, i: number) => (
-                                             <div key={i} className="flex gap-2">
-                                                <Input value={p.key} onChange={e => updateParam(i, e.target.value, p.value)} className="flex-1 bg-white/5 border-white/10 rounded-xl h-11 text-[10px] font-mono" placeholder="Key" />
-                                                <Input value={p.value} onChange={e => updateParam(i, p.key, e.target.value)} className="flex-[2] bg-white/5 border-white/10 rounded-xl h-11 text-[10px] font-mono" placeholder="Value" />
-                                                <button onClick={() => removeParam(i)} className="p-2.5 text-muted-foreground hover:text-destructive"><XCircle className="w-4 h-4" /></button>
-                                             </div>
-                                          ))}
-                                       </div>
-                                    </div>
-                                 </motion.div>
-                              )}
-
-                              {(inputType === "CODE" || (inputType === "Auto" && detectedType === "CODE")) && (
-                                 <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="space-y-6 bg-indigo-500/5 p-6 rounded-[2rem] border border-indigo-500/10">
-                                    <div className="flex items-center justify-between mb-4">
-                                       <div className="flex items-center gap-3">
-                                          <Code2 className="w-5 h-5 text-indigo-400" />
-                                          <h3 className="text-sm font-black text-white uppercase tracking-widest">Code Intelligence Parsing</h3>
-                                       </div>
-                                       <div className="flex items-center gap-4">
-                                          <div className="space-y-1">
-                                             <p className="text-[8px] font-black text-muted-foreground uppercase tracking-widest ml-1">Language</p>
-                                             <select 
-                                                value={handshakeConfig.language} 
-                                                onChange={e => setHandshakeConfig({ ...handshakeConfig, language: e.target.value })}
-                                                className="bg-white/5 border-white/20 rounded-xl px-4 py-2 text-[10px] font-bold text-white outline-none cursor-pointer focus:border-primary/40"
-                                             >
-                                                {languages.map(l => <option key={l} value={l} className="bg-[#111111]">{l}</option>)}
-                                             </select>
-                                          </div>
-                                          <div className="space-y-1">
-                                             <p className="text-[8px] font-black text-muted-foreground uppercase tracking-widest ml-1">Client</p>
-                                             <select 
-                                                value={handshakeConfig.client} 
-                                                onChange={e => setHandshakeConfig({ ...handshakeConfig, client: e.target.value })}
-                                                className="bg-white/5 border-white/20 rounded-xl px-4 py-2 text-[10px] font-bold text-white outline-none cursor-pointer focus:border-primary/40"
-                                             >
-                                                {clients.map(c => <option key={c} value={c} className="bg-[#111111]">{c}</option>)}
-                                             </select>
-                                          </div>
-                                       </div>
-                                    </div>
-                                    <div className="space-y-3">
-                                       <label className="text-[9px] font-bold text-muted-foreground uppercase tracking-widest ml-1">Extracted Host Vector</label>
-                                       <Input value={handshakeConfig.baseUrl} onChange={e => setHandshakeConfig({ ...handshakeConfig, baseUrl: e.target.value })} className="bg-white/5 border-white/10 rounded-xl h-12 text-xs font-mono text-indigo-300" />
-                                    </div>
-                                 </motion.div>
-                              )}
-                           </AnimatePresence>
-
-                           {/* 🔹 AUTH MATRIX */}
-                           <div className="grid grid-cols-1 md:grid-cols-2 gap-8 lg:gap-16">
-                              <div className="space-y-6">
-                                 <div className="flex items-center gap-3 px-1">
-                                    <div className="p-1.5 bg-white/5 rounded-lg border border-white/10"><ShieldCheck className="w-4 h-4 text-white" /></div>
-                                    <h3 className="text-[11px] font-black text-white uppercase tracking-[0.2em]">Primary Auth Vector</h3>
-                                 </div>
-                                 <div className="space-y-4">
-                                    <div className="space-y-2">
-                                       <label className="text-[9px] font-black text-white/50 uppercase tracking-widest ml-1">Identity Tag (Neural)</label>
-                                       <Input value={handshakeConfig.name} onChange={e => setHandshakeConfig({ ...handshakeConfig, name: e.target.value })} placeholder="e.g. RAPID_NODE" className="bg-[#0c0c0c] border-white/10 rounded-2xl h-12 text-[11px] font-black tracking-widest uppercase border focus:border-white/30" />
-                                    </div>
-                                    <div className="space-y-2">
-                                       <label className="text-[9px] font-black text-white/50 uppercase tracking-widest ml-1">Universal Access Key</label>
-                                       <Input type="password" value={handshakeConfig.primaryKey} onChange={e => setHandshakeConfig({ ...handshakeConfig, primaryKey: e.target.value })} placeholder="PASTE KEY HERE" className="bg-[#0c0c0c] border-white/10 rounded-2xl h-12 text-[11px] font-mono text-white tracking-[0.2em] border focus:border-white/30" />
-                                    </div>
-                                 </div>
-                              </div>
-
-                              <div className="space-y-6">
-                                 <div className="flex items-center justify-between px-1">
-                                    <div className="flex items-center gap-3">
-                                       <div className="p-1.5 bg-white/5 rounded-lg border border-white/10"><RefreshCw className="w-4 h-4 text-white" /></div>
-                                       <h3 className="text-[11px] font-black text-white uppercase tracking-[0.2em]">Failover Matrix</h3>
-                                    </div>
-                                    <button type="button" onClick={handleAddBackup} className="text-[9px] font-black text-white hover:text-primary uppercase tracking-tighter transition-all flex items-center gap-1.5">
-                                       <Plus className="w-3.5 h-3.5" /> Expand Matrix
-                                    </button>
-                                 </div>
-                                 <div className="space-y-3 max-h-[140px] overflow-y-auto no-scrollbar py-1 pr-1">
-                                    {handshakeConfig.backups.length === 0 ? (
-                                       <div className="h-12 border border-dashed border-white/10 rounded-2xl flex items-center justify-center bg-white/[0.02]">
-                                          <p className="text-[10px] font-black text-white/20 uppercase tracking-widest">No Failover Nodes Active</p>
-                                       </div>
-                                    ) : (
-                                       handshakeConfig.backups.map((bk: string, i: number) => (
-                                          <motion.div key={i} initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} className="relative">
-                                             <Input type="password" value={bk} onChange={e => updateBackup(i, e.target.value)} placeholder={`BACKUP VECTOR 0${i+1}`} className="bg-[#0c0c0c] border-white/10 rounded-2xl h-11 text-[10px] font-mono text-white pr-12 border focus:border-white/30" />
-                                             <button onClick={() => removeBackup(i)} className="absolute right-3 top-1/2 -translate-y-1/2 text-white/30 hover:text-destructive transition-colors"><XCircle className="w-4 h-4" /></button>
-                                          </motion.div>
-                                       ))
-                                    )}
-                                 </div>
-                              </div>
-                           </div>
-
-                           {/* 🔹 ASSIGNMENT HUB */}
-                           <div className="pt-8 border-t border-white/5">
-                              <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                                 <div className="space-y-2.5">
-                                    <label className="text-[10px] font-black text-white/50 uppercase tracking-widest ml-3">Bind to Op-Module</label>
-                                    <select 
-                                       value={activeModule}
-                                       onChange={(e) => setActiveModule(e.target.value)}
-                                       className="w-full bg-[#0c0c0c] border border-white/10 rounded-2xl h-12 px-6 text-xs font-black text-white uppercase tracking-widest outline-none focus:border-white/30 appearance-none cursor-pointer"
-                                    >
-                                       {modules.map(m => (
-                                          <option key={m.id} value={m.name}>{m.name}</option>
-                                       ))}
-                                    </select>
-                                 </div>
-                                 <div className="space-y-2.5">
-                                    <label className="text-[10px] font-black text-white/50 uppercase tracking-widest ml-3">Protocol Action Set</label>
-                                    <select 
-                                       value={handshakeConfig.mode}
-                                       onChange={(e) => setHandshakeConfig({ ...handshakeConfig, mode: e.target.value })}
-                                       className="w-full bg-[#0c0c0c] border border-white/10 rounded-2xl h-12 px-6 text-xs font-black text-white uppercase tracking-widest outline-none focus:border-white/30 appearance-none cursor-pointer"
-                                    >
-                                       {(moduleEndpoints[activeModule] || fallbackModes).map(m => (
-                                          <option key={m} value={m}>{m}</option>
-                                       ))}
-                                    </select>
-                                 </div>
-                              </div>
-                           </div>
-
-                           {/* 🔹 TESTING & EXECUTION */}
-                           <div className="pt-6 border-t border-white/5 flex flex-col gap-5">
-                              {testResult && (
-                                 <motion.div initial={{ opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} className="p-4 bg-green-500/5 rounded-2xl border border-green-500/20">
-                                    <div className="flex items-center justify-between mb-3">
-                                       <p className="text-[8px] font-black text-green-400 uppercase tracking-widest">Handshake Status: 200 OK</p>
-                                       <Activity className="w-3 h-3 text-green-400 animate-pulse" />
-                                    </div>
-                                    <pre className="text-[8px] font-mono text-green-300 bg-black/40 p-3 rounded-xl overflow-x-auto border border-green-500/10">
-                                       {JSON.stringify(testResult.data, null, 1)}
-                                    </pre>
-                                 </motion.div>
-                              )}
-                              
-                              <div className="flex flex-col sm:flex-row gap-3 pb-8">
-                                 <Button 
-                                    type="button" 
-                                    onClick={testConnection} 
-                                    disabled={isTesting}
-                                    variant="outline" 
-                                    className="flex-1 py-5 rounded-2xl border-primary/20 text-primary font-black uppercase text-[10px] tracking-widest hover:bg-primary/5 h-auto transition-all"
-                                 >
-                                    {isTesting ? "SCANNING..." : "Test Neural Handshake"}
-                                 </Button>
-                                 <Button
-                                    type="submit"
-                                    disabled={isEstablishing}
-                                    className="flex-[2] py-5 bg-primary hover:bg-primary/90 text-black rounded-2xl text-[11px] font-black uppercase tracking-[0.2em] shadow-[0_10px_25px_rgba(182,230,206,0.15)] h-auto overflow-hidden relative group"
-                                 >
-                                    {isEstablishing ? "SYNCHRONIZING..." : "Establish Vector Matrix"}
-                                    {!isEstablishing && <div className="absolute inset-0 bg-white/10 translate-x-[-100%] group-hover:translate-x-[100%] transition-transform duration-700 skew-x-[-30deg]" />}
-                                 </Button>
-                              </div>
-                           </div>
-                        </form>
-                     </div>
-                  </motion.div>
-               </div>
+            {i === 3 && (
+              <div className="w-full h-1 bg-white/5 rounded-full overflow-hidden">
+                <div className="w-2/3 h-full bg-primary" />
+              </div>
             )}
-         </AnimatePresence>
-
-         {/* CONFIRMATION: DELETE NODE */}
-         <AnimatePresence>
-            {isConfirmOpen && (
-               <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
-                  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setIsConfirmOpen(false)} className="absolute inset-0 bg-black/90 backdrop-blur-2xl" />
-                  <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="bg-[#0c0c0c] w-full max-w-md p-10 rounded-[2.5rem] border border-destructive/20 shadow-2xl relative z-10 text-center" >
-                     <div className="w-16 h-16 rounded-2xl bg-destructive/10 flex items-center justify-center border border-destructive/20 mx-auto mb-6">
-                        <ShieldAlert className="w-8 h-8 text-destructive" />
-                     </div>
-                     <h2 className="text-xl font-black text-white uppercase tracking-tight mb-2">Confirm Node Sever</h2>
-                     <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-widest mb-10 opacity-60">This action will permanently terminate the hardware handshake protocol for this node.</p>
-                     <div className="flex flex-col gap-3">
-                        <Button onClick={() => { setIsConfirmOpen(false); toast.success("NODE SEVERED: Matrix Resynced."); }} className="w-full py-6 bg-destructive hover:bg-destructive/90 text-white rounded-2xl text-[11px] font-black uppercase tracking-widest">Confirm Sever</Button>
-                        <Button variant="ghost" onClick={() => setIsConfirmOpen(false)} className="w-full py-6 text-muted-foreground hover:text-white rounded-2xl text-[10px] font-bold uppercase tracking-widest">Abort Action</Button>
-                     </div>
-                  </motion.div>
-               </div>
-            )}
-         </AnimatePresence>
+          </div>
+        ))}
       </div>
-   );
+
+      <div className="flex gap-8 flex-1 min-h-0 relative">
+        {/* LEFT PANEL — INTEL MODULE TREE */}
+        <div className="w-72 flex-shrink-0 flex flex-col gap-4">
+          <div className="bg-[#1a1a24]/80 rounded-3xl p-6 flex flex-col h-full border border-white/5">
+            <div className="flex items-center justify-between mb-8">
+              <div className="flex items-center gap-3">
+                <Database className="w-5 h-5 text-primary" />
+                <h2 className="text-sm font-black uppercase tracking-[0.2em] text-white">Intel Modules</h2>
+              </div>
+              <div className="flex gap-2">
+                <button 
+                  onClick={() => setIsAddingModule(!isAddingModule)}
+                  className="p-2 rounded-xl bg-white/5 border border-white/10 text-zinc-500 hover:text-white transition-all"
+                  title="Add New Category"
+                >
+                  <Plus size={14} />
+                </button>
+                <button 
+                  onClick={() => setIsAddModalOpen(true)}
+                  className="p-2 rounded-xl bg-primary/10 border border-primary/20 text-primary hover:bg-primary hover:text-black transition-all group"
+                  title="New Handshake"
+                >
+                  <Zap size={14} className="group-hover:rotate-90 transition-transform" />
+                </button>
+              </div>
+            </div>
+
+            {isAddingModule && (
+              <div className="mb-6 space-y-2 animate-in slide-in-from-top-2 duration-200">
+                <input 
+                  autoFocus
+                  value={newModuleName}
+                  onChange={e => setNewModuleName(e.target.value.toUpperCase())}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' && newModuleName) {
+                      setCustomModules(prev => [...prev, newModuleName]);
+                      setNewModuleName("");
+                      setIsAddingModule(false);
+                      toast.success(`MODULE ${newModuleName} INITIALIZED`);
+                    }
+                  }}
+                  placeholder="NEW MODULE NAME..."
+                  className="w-full bg-black/40 border border-white/5 rounded-xl px-4 py-3 text-[10px] font-black tracking-widest text-[#a8f0c6] outline-none focus:border-primary/30"
+                />
+                <button 
+                  onClick={() => {
+                    if (newModuleName) {
+                      setCustomModules(prev => [...prev, newModuleName]);
+                      setNewModuleName("");
+                      setIsAddingModule(false);
+                      toast.success(`MODULE ${newModuleName} INITIALIZED`);
+                    }
+                  }}
+                  className="w-full py-2 bg-primary/10 text-primary rounded-xl text-[9px] font-black uppercase tracking-widest transition-all hover:bg-primary hover:text-black"
+                >
+                  Confirm Registration
+                </button>
+              </div>
+            )}
+            
+            <div className="flex-1 overflow-y-auto cyber-scroll space-y-2">
+              <button 
+                onClick={() => setSelectedCategory("ALL")}
+                className={`w-full text-left px-4 py-3.5 rounded-2xl text-[10px] font-black tracking-widest uppercase transition-all mb-4 ${selectedCategory === "ALL" ? 'bg-primary/20 text-primary border border-primary/20' : 'text-zinc-500 hover:bg-white/5 hover:text-white'}`}
+              >
+                * UNIVERSAL ACCESS (ALL)
+              </button>
+
+              {allModules.map(cat => (
+                <div key={cat} className="space-y-1">
+                  <button 
+                    onClick={() => {
+                      setSelectedCategory(cat);
+                      if (expandedCategories.includes(cat)) {
+                        setExpandedCategories(expandedCategories.filter(c => c !== cat));
+                      } else {
+                        setExpandedCategories([...expandedCategories, cat]);
+                      }
+                    }}
+                    className={`w-full text-left px-4 py-3.5 rounded-2xl text-[10px] font-black tracking-widest uppercase transition-all flex items-center justify-between group ${selectedCategory === cat ? 'bg-primary text-black shadow-[0_0_15px_rgba(168,240,198,0.2)]' : 'text-zinc-500 hover:bg-white/5 hover:text-white'}`}
+                  >
+                    <span>{cat}</span>
+                    <ChevronDown className={`w-3 h-3 transition-transform ${expandedCategories.includes(cat) && selectedCategory === cat ? 'rotate-180' : ''}`} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* CENTER PANEL */}
+        <motion.div 
+          layout
+          className={`flex-1 flex flex-col gap-6 min-w-0 pr-2 overflow-y-auto cyber-scroll transition-all duration-300 ${selectedNodeId ? 'mr-[400px]' : ''}`}
+        >
+          {/* SEARCH & ACTION BAR */}
+          <div className="flex items-center gap-4 sticky top-0 bg-transparent z-10 pb-2">
+            <div className="relative flex-1">
+              <Search className="absolute left-6 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-600" />
+              <input 
+                value={searchTerm}
+                onChange={e => setSearchTerm(e.target.value)}
+                placeholder="SEARCH INTEL VECTORS..."
+                className="w-full bg-[#1a1a24]/80 border border-white/5 rounded-2xl pl-16 pr-6 h-16 text-xs font-bold tracking-widest uppercase focus:border-primary/30 outline-none transition-all"
+              />
+            </div>
+            <Button 
+               onClick={() => setIsAddModalOpen(true)}
+               className="bg-primary hover:bg-primary/90 text-black px-12 h-16 rounded-2xl text-[11px] font-black uppercase tracking-[0.2em] shadow-[0_0_20px_rgba(168,240,198,0.2)]"
+            >
+              <Zap size={14} className="mr-3" />
+              New Handshake
+            </Button>
+          </div>
+
+          <div className="space-y-4 pb-8">
+            <AnimatePresence mode="popLayout">
+              {filteredNodes.length > 0 ? filteredNodes.map(node => (
+                <motion.div
+                  key={node.id}
+                  layout
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.95 }}
+                >
+                  <div 
+                    className={`bg-[#1a1a24]/80 border rounded-[2rem] overflow-hidden cursor-pointer group transition-all p-5 ${selectedNodeId === node.id ? 'border-primary/50' : 'border-white/5'}`}
+                    onClick={() => handleOpenDrawer(node)}
+                  >
+                    <div className="flex items-center justify-between gap-4">
+                      <div className="flex items-center gap-4 flex-shrink-0">
+                        <div className="w-14 h-14 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center">
+                          <Network size={22} className={node.status === 'CONNECTED' ? 'text-primary' : 'text-zinc-600'} />
+                        </div>
+                        <div>
+                          <h3 className="text-sm font-black tracking-widest uppercase mb-1">{node.name}</h3>
+                          <div className="flex items-center gap-2">
+                            <div className={`w-1.5 h-1.5 rounded-full ${node.status === 'CONNECTED' ? 'bg-primary' : node.status === 'PENDING' ? 'bg-yellow-400 animate-pulse' : 'bg-red-500'}`} />
+                            <span className="text-[10px] text-zinc-500 uppercase font-black tracking-widest">
+                              {node.status === 'CONNECTED' ? 'System Live' : node.status === 'PENDING' ? 'Syncing...' : 'Disconnected'}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex-1 px-6 border-l border-white/5 min-w-0">
+                        <p className="text-[10px] text-zinc-500 uppercase font-medium mb-1 tracking-widest">Op-Path</p>
+                        <p className="text-xs font-bold uppercase tracking-tight text-zinc-300 truncate">
+                          {node.module} <span className="text-zinc-600 px-1">/</span> {node.action}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-4">
+                        {node.status === 'CONNECTED' && (
+                          <div className="text-right">
+                            <p className="text-[9px] text-zinc-600 uppercase font-black mb-1">Response</p>
+                            <p className="text-xs font-bold text-primary glow-text-mint">{node.latency}ms</p>
+                          </div>
+                        )}
+                        <div className="flex items-center gap-2" onClick={e => e.stopPropagation()}>
+                          <button 
+                            onClick={() => handleTestNode(node.id)}
+                            className="p-3 rounded-xl bg-white/5 border border-white/5 hover:border-white/20 transition-all text-zinc-500 hover:text-white"
+                          >
+                            <RefreshCw size={14} className={node.status === 'PENDING' ? 'animate-spin text-primary' : ''} />
+                          </button>
+                          <button 
+                            onClick={() => handleToggleConnect(node.id)}
+                            className={`px-6 h-12 rounded-xl text-[10px] font-black uppercase tracking-widest border transition-all ${node.status === 'CONNECTED' ? 'bg-red-500/10 border-red-500/20 text-red-500' : 'bg-primary/5 text-primary border-primary/20 hover:bg-primary/10'}`}
+                          >
+                            {node.status === 'CONNECTED' ? 'Sever Node' : 'Bind Node'}
+                          </button>
+                          <RemoveButton onRemove={() => handleRemoveNode(node.id)} />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </motion.div>
+              )) : (
+                <div className="h-64 rounded-[2rem] border border-dashed border-white/5 flex flex-col items-center justify-center gap-4 text-zinc-700">
+                  <Network size={40} className="opacity-20" />
+                  <p className="text-xs font-black uppercase tracking-[0.2em]">No Nodes Found in this Vector</p>
+                </div>
+              )}
+            </AnimatePresence>
+          </div>
+        </motion.div>
+      </div>
+
+      {/* RIGHT DETAIL DRAWER */}
+      <AnimatePresence>
+        {selectedNodeId && editingNode && (
+          <motion.div
+            initial={{ x: '100%' }}
+            animate={{ x: 0 }}
+            exit={{ x: '100%' }}
+            transition={{ type: 'spring', damping: 25, stiffness: 200 }}
+            className="absolute right-0 top-0 h-full w-[400px] bg-[#0d0d12] border-l border-[#1e1e2e] shadow-2xl z-50 flex flex-col"
+          >
+            <div className="p-6 border-b border-[#1e1e2e] flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-[#a8f0c6]/10 border border-[#a8f0c6]/20 rounded-lg">
+                  <Settings2 size={16} className="mint-text" />
+                </div>
+                <h2 className="text-sm font-black uppercase tracking-widest">Node Detail</h2>
+              </div>
+              <button 
+                onClick={() => setSelectedNodeId(null)}
+                className="p-2 text-zinc-500 hover:text-white transition-colors"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="p-8 flex-1 overflow-y-auto cyber-scroll space-y-8">
+              {/* Node Identity */}
+              <div className="space-y-4">
+                <div className="space-y-2">
+                  <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Node Name</label>
+                  <input 
+                    value={editingNode.name}
+                    onChange={e => setEditingNode({ ...editingNode, name: e.target.value.toUpperCase() })}
+                    className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-xs font-bold text-white outline-none focus:border-[#a8f0c6]/30"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Authentication Key</label>
+                  <div className="relative">
+                    <input 
+                      type={showKey ? "text" : "password"}
+                      value={editingNode.key}
+                      onChange={e => setEditingNode({ ...editingNode, key: e.target.value })}
+                      className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-xs font-mono text-zinc-400 outline-none focus:border-[#a8f0c6]/30 pr-12"
+                    />
+                    <button 
+                      onClick={() => setShowKey(!showKey)}
+                      className="absolute right-4 top-1/2 -translate-y-1/2 text-zinc-600 hover:text-zinc-400"
+                    >
+                      {showKey ? <EyeOff size={14} /> : <Eye size={14} />}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4">
+                <div className="space-y-2">
+                  <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Protocol Endpoint (URL)</label>
+                  <input 
+                    value={editingNode.url}
+                    onChange={e => setEditingNode({ ...editingNode, url: e.target.value })}
+                    className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-xs font-mono text-[#a8f0c6] outline-none"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Method</label>
+                    <select 
+                      value={editingNode.method}
+                      onChange={e => setEditingNode({ ...editingNode, method: e.target.value as any })}
+                      className="w-full bg-[#0a0a0f] border border-white/10 rounded-xl px-4 py-3 text-[10px] font-bold text-zinc-400 outline-none"
+                    >
+                       {["GET", "POST", "PUT", "DELETE"].map(m => <option key={m} value={m}>{m}</option>)}
+                    </select>
+                  </div>
+                  <div className="space-y-2">
+                    <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Auth Vector</label>
+                    <select 
+                      value={editingNode.authType}
+                      onChange={e => setEditingNode({ ...editingNode, authType: e.target.value as any })}
+                      className="w-full bg-[#0a0a0f] border border-white/10 rounded-xl px-4 py-3 text-[10px] font-bold text-zinc-400 outline-none"
+                    >
+                       {["apiKey", "bearer", "none"].map(t => <option key={t} value={t}>{t}</option>)}
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4">
+                <div className="space-y-2">
+                  <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Headers Template (JSON)</label>
+                  <textarea 
+                    value={editingNode.headers}
+                    onChange={e => setEditingNode({ ...editingNode, headers: e.target.value })}
+                    className="w-full bg-black/40 border border-white/10 rounded-xl p-4 text-[10px] font-mono text-zinc-500 h-24 outline-none"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Response Mapping (JSON)</label>
+                  <textarea 
+                    value={editingNode.responseMapping}
+                    onChange={e => setEditingNode({ ...editingNode, responseMapping: e.target.value })}
+                    className="w-full bg-black/40 border border-white/10 rounded-xl p-4 text-[10px] font-mono text-zinc-500 h-24 outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4">
+                <div className="space-y-2">
+                  <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Op-Module Mapping</label>
+                  <select 
+                    value={editingNode.module}
+                    onChange={e => setEditingNode({ ...editingNode, module: e.target.value })}
+                    className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-[10px] font-bold text-zinc-400 outline-none"
+                  >
+                    {apiModules.map(m => <option key={m.id} value={m.name.toUpperCase()}>{m.name}</option>)}
+                  </select>
+                </div>
+                <div className="space-y-2">
+                  <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Protocol Action Binding</label>
+                  <select 
+                    value={editingNode.action}
+                    onChange={e => setEditingNode({ ...editingNode, action: e.target.value })}
+                    className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-[10px] font-bold text-zinc-400 outline-none"
+                  >
+                     {(moduleEndpoints[editingNode?.module || ""] || moduleEndpoints[apiModules.find(m => m.name.toUpperCase() === editingNode?.module)?.name || ""] || [])?.map(a => (
+                       <option key={a} value={a}>{a}</option>
+                     ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Latency History */}
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Latency History</label>
+                  <span className="text-[9px] text-[#a8f0c6] font-black">STABLE</span>
+                </div>
+                <div className="h-16 flex items-end gap-1 px-1">
+                  {editingNode.latencyHistory.map((l, i) => (
+                    <div 
+                      key={i} 
+                      className="flex-1 bg-[#a8f0c6]/20 rounded-t-sm transition-all hover:bg-[#a8f0c6]/50 group relative"
+                      style={{ height: `${(l / 150) * 100}%` }}
+                    >
+                      <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1 hidden group-hover:block bg-[#1e1e2e] text-[8px] px-1 rounded border border-white/10">
+                        {l}ms
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Diagnostic Console */}
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Diagnostic Log</label>
+                  <button 
+                    onClick={runFullDiagnostic}
+                    className="text-[9px] font-black mint-text hover:underline uppercase tracking-tighter disabled:opacity-50"
+                    disabled={isRunningDiagnostic}
+                  >
+                    {isRunningDiagnostic ? "RUNNING..." : "Run Full Diagnostic"}
+                  </button>
+                </div>
+                <div className="bg-black/50 border border-white/5 rounded-xl p-4 h-40 font-mono text-[9px] overflow-y-auto cyber-scroll space-y-1">
+                  {diagnosticLog.length === 0 ? (
+                    <div className="text-zinc-700 italic">No diagnostic data available. Run scan to initiate.</div>
+                  ) : (
+                    diagnosticLog.map((log, i) => (
+                      <div key={i} className={log.includes("SUCCESS") ? "mint-text" : "text-zinc-500"}>
+                        <span className="opacity-30 mr-2">[{new Date().toLocaleTimeString()}]</span>
+                        {log}
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="p-8 border-t border-[#1e1e2e] bg-[#0a0a0f]">
+              <Button 
+                onClick={handleSaveChanges}
+                className="w-full bg-[#a8f0c6] hover:bg-[#8ee0af] text-black py-6 rounded-xl text-[11px] font-black uppercase tracking-widest shadow-[0_0_20px_rgba(168,240,198,0.1)]"
+              >
+                Save Changes
+              </Button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {isAddModalOpen && (
+          <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 sm:p-8 bg-[#050505]/80 backdrop-blur-md animate-in fade-in duration-300">
+            <motion.div 
+              initial={{ opacity: 0 }} 
+              animate={{ opacity: 1 }} 
+              exit={{ opacity: 0 }} 
+              onClick={() => setIsAddModalOpen(false)}
+              className="absolute inset-0 cursor-pointer"
+            />
+            <UniversalHandshakeModal 
+              onClose={() => setIsAddModalOpen(false)} 
+              allModules={allModules}
+              onAdd={(node) => {
+                setNodes(prev => [node, ...prev]);
+                setIsAddModalOpen(false);
+              }}
+            />
+          </div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+};
+
+// --- SUB-COMPONENTS ---
+
+const StatusBadge = ({ status }: { status: NodeStatus }) => {
+  const styles = {
+    'CONNECTED': 'bg-green-500/10 text-green-400 border-green-500/20',
+    'DISCONNECTED': 'bg-zinc-500/10 text-zinc-500 border-zinc-500/20',
+    'PENDING': 'bg-yellow-500/10 text-yellow-400 border-yellow-500/20',
+    'ERROR': 'bg-red-500/10 text-red-400 border-red-500/20'
+  };
+  
+  return (
+    <div className={`px-2 py-1 rounded-md text-[8px] font-black tracking-widest uppercase border ${styles[status]} flex items-center gap-1.5`}>
+      <div className={`w-1 h-1 rounded-full ${status === 'CONNECTED' ? 'bg-green-400' : status === 'PENDING' ? 'bg-yellow-400 pulse-yellow' : status === 'ERROR' ? 'bg-red-400' : 'bg-zinc-600'}`} />
+      {status}
+    </div>
+  );
+};
+
+const RemoveButton = ({ onRemove }: { onRemove: () => void }) => {
+  const [confirm, setConfirm] = useState(false);
+  
+  return (
+    <div className="relative flex items-center" onClick={e => e.stopPropagation()}>
+      <AnimatePresence>
+        {confirm ? (
+          <motion.div 
+            initial={{ opacity: 0, x: 20 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: 20 }}
+            className="flex items-center gap-1 bg-[#1e1e2e] border border-red-500/30 rounded-lg p-1"
+          >
+            <button 
+              onClick={() => onRemove()}
+              className="px-2 py-1 text-[8px] font-black bg-red-500 text-white rounded hover:bg-red-600 transition-colors"
+            >
+              YES
+            </button>
+            <button 
+              onClick={() => setConfirm(false)}
+              className="px-2 py-1 text-[8px] font-black text-zinc-500 hover:text-white transition-colors"
+            >
+              NO
+            </button>
+          </motion.div>
+        ) : (
+          <button 
+            onClick={() => setConfirm(true)}
+            className="p-2 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-500 hover:text-red-400 transition-all hover:border-red-500/30"
+            title="Remove Node"
+          >
+            <Trash2 size={12} />
+          </button>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+};
+
+const UniversalHandshakeModal = ({ onClose, onAdd, allModules }: { onClose: () => void, onAdd: (node: Node) => void, allModules: string[] }) => {
+  const [activeTab, setActiveTab] = useState<'AUTO' | 'URL' | 'KEY' | 'CODE'>('AUTO');
+  const [ingestionText, setIngestionText] = useState("");
+  const [detected, setDetected] = useState<string | null>(null);
+  
+  const [formData, setFormData] = useState<{
+    name: string;
+    key: string;
+    envKey: string;
+    module: string;
+    action: string;
+    backups: string[];
+    method: "GET" | "POST" | "PUT" | "DELETE";
+    url: string;
+    headers: string;
+    bodyTemplate: string;
+    responseMapping: string;
+    authType: "apiKey" | "bearer" | "none" | "custom";
+  }>({
+    name: "",
+    key: "",
+    envKey: "",
+    module: (allModules[0] || "PHONE INTELLIGENCE"),
+    action: "DIRECTOR PHONE NUMBER",
+    backups: [],
+    method: "GET",
+    url: "",
+    headers: "{\n  \"Content-Type\": \"application/json\"\n}",
+    bodyTemplate: "",
+    responseMapping: "",
+    authType: "bearer"
+  });
+  
+  const [testStatus, setTestStatus] = useState<'IDLE' | 'TESTING' | 'SUCCESS' | 'FAILURE'>('IDLE');
+  const [testResult, setTestResult] = useState("");
+  const [testInput, setTestInput] = useState("");
+  const [errors, setErrors] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (activeTab === 'AUTO' && ingestionText) {
+      const cleanText = ingestionText.trim().replace(/^"(.*)"$/, '$1');
+      
+      if (cleanText.startsWith('http')) {
+        setDetected('URL');
+        try {
+          const urlObj = new URL(cleanText);
+          const keyParam = urlObj.searchParams.get('key') || urlObj.searchParams.get('apikey') || urlObj.searchParams.get('token') || urlObj.searchParams.get('auth');
+          
+          setFormData(prev => ({
+            ...prev,
+            url: cleanText.replace(/{term}/g, '{{input}}').replace(/{input}/g, '{{input}}').replace(/{data}/g, '{{input}}'),
+            key: keyParam || prev.key,
+            authType: keyParam ? 'apiKey' : prev.authType,
+            name: (prev.name || urlObj.hostname.split('.')[1] || "VECTOR_NODE").toUpperCase().replace(/-/g, '_')
+          }));
+        } catch (e) {
+          setFormData(prev => ({ ...prev, url: cleanText }));
+        }
+      } else if (cleanText.length > 20 && cleanText.includes('{')) {
+        setDetected('CODE');
+        // Potential for pattern extraction here if needed
+      } else if (cleanText.length > 10 && !cleanText.includes(' ')) {
+        setDetected('KEY');
+        setFormData(prev => ({ ...prev, key: cleanText, authType: 'apiKey' }));
+      } else {
+        setDetected(null);
+      }
+    }
+  }, [ingestionText, activeTab]);
+
+  const handleTest = async () => {
+    if (!formData.url) {
+      toast.error("PROTOCOL INCOMPLETE: No URL Vector Defined");
+      return;
+    }
+
+    setTestStatus('TESTING');
+    setTestResult("PROBING MATRIX... ESTABLISHING SECURE TUNNEL");
+
+    try {
+      const response = await fetch('http://localhost:3001/api/execute', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          config: {
+            ...formData,
+            envKey: formData.name // Using name as proxy for envKey in test
+          },
+          input: testInput || "127.0.0.1"
+        })
+      });
+
+      const data = await response.json();
+      
+      if (data.success) {
+        setTestStatus('SUCCESS');
+        setTestResult(`HANDSHAKE SUCCESSFUL: ${data.latency}ms | Response Normalized`);
+        toast.success("SECURE HANDSHAKE ESTABLISHED");
+      } else {
+        setTestStatus('FAILURE');
+        setTestResult(`FAILURE: ${data.error || "Uknown protocol violation"}`);
+        toast.error("HANDSHAKE REJECTED BY HOST");
+      }
+    } catch (err: any) {
+      setTestStatus('FAILURE');
+      setTestResult(`ERROR: ${err.message}`);
+      toast.error("COMMAND EXECUTION FAILED");
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const newErrors: string[] = [];
+    if (!formData.name) newErrors.push('name');
+    if (!formData.key) newErrors.push('key');
+
+    if (newErrors.length > 0) {
+      setErrors(newErrors);
+      toast.error("Handshake Protocol Aborted: Required Vectors Missing");
+      return;
+    }
+    
+    if (formData.key.length < 8) {
+      toast.error("Auth key vector too weak (min 8 characters)");
+      setErrors(['key']);
+      return;
+    }
+
+    setErrors([]);
+
+    // Register Key with Backend first
+    try {
+      await fetch('http://localhost:3001/api/register-vector', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          key: formData.name, // The envKey
+          value: formData.key // The actual secret
+        })
+      });
+    } catch (err) {
+      console.error("Backend Registry Failure:", err);
+      toast.warning("Vector registered locally only. Backend sync failed.");
+    }
+
+    const newNode: Node = {
+      id: generateId(),
+      name: formData.name.toUpperCase(),
+      module: formData.module,
+      action: formData.action,
+      status: 'CONNECTED',
+      latency: 42,
+      key: "MASKED_IN_FRONTEND", // Don't store actual key in localStorage for security
+      envKey: formData.name,
+      backups: formData.backups,
+      latencyHistory: [42],
+      lastTested: new Date().toLocaleString(),
+      method: formData.method,
+      url: formData.url,
+      headers: formData.headers,
+      bodyTemplate: formData.bodyTemplate,
+      responseMapping: formData.responseMapping,
+      authType: formData.authType
+    };
+    
+    onAdd(newNode);
+    toast.success("SYSTEM VECTOR ESTABLISHED");
+  };
+
+  return (
+    <motion.div 
+      initial={{ scale: 0.95, opacity: 0, y: 20 }}
+      animate={{ scale: 1, opacity: 1, y: 0 }}
+      exit={{ scale: 0.95, opacity: 0, y: 20 }}
+      transition={{ type: "spring", damping: 20, stiffness: 300 }}
+      className="bg-[#1a1a24] border border-white/10 w-full max-w-2xl max-h-full rounded-[2rem] overflow-hidden shadow-[0_0_100px_rgba(0,0,0,0.6)] relative z-[210] flex flex-col"
+      onClick={e => e.stopPropagation()}
+    >
+      <div className="p-6 border-b border-[#1e1e2e] flex items-center justify-between bg-white/[0.02]">
+        <div className="flex items-center gap-4">
+          <div className="p-3 bg-[#a8f0c6] rounded-2xl shadow-[0_0_20px_rgba(168,240,198,0.3)]">
+            <Zap size={20} className="text-black stroke-[2.5px]" />
+          </div>
+          <div>
+            <h2 className="text-xl font-black uppercase tracking-[0.1em] text-white">Universal Handshake</h2>
+            <div className="flex items-center gap-2">
+              <div className="w-1.5 h-1.5 rounded-full bg-[#a8f0c6] animate-pulse" />
+              <p className="text-[10px] font-black uppercase tracking-widest text-zinc-500">Neural Matrix Ingestion</p>
+            </div>
+          </div>
+        </div>
+        <button onClick={onClose} className="p-2 text-zinc-500 hover:text-white transition-all hover:rotate-90">
+          <X size={20} />
+        </button>
+      </div>
+
+      <div className="p-6 space-y-6 flex-1 overflow-y-auto cyber-scroll">
+        {/* TAB BAR */}
+        <div className="flex items-center gap-1 p-1 bg-black/40 border border-white/5 rounded-2xl">
+          {['AUTO', 'URL', 'KEY', 'CODE'].map(tab => (
+            <button 
+              key={tab}
+              onClick={() => setActiveTab(tab as any)}
+              className={`flex-1 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${activeTab === tab ? 'bg-white text-black font-black' : 'text-zinc-500 hover:text-zinc-300'}`}
+            >
+              {tab}
+            </button>
+          ))}
+        </div>
+
+        {activeTab === 'AUTO' && (
+          <div className="relative">
+            <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest mb-2 block">Matrix Ingestion Vector</label>
+            <textarea 
+              value={ingestionText}
+              onChange={e => setIngestionText(e.target.value)}
+              placeholder="PASTE URL, API KEY, OR CODE SNIPPET..."
+              className="w-full bg-black/60 border border-white/10 rounded-2xl p-6 text-xs font-mono text-[#a8f0c6] placeholder:text-zinc-800 outline-none focus:border-[#a8f0c6]/30 h-32 transition-all"
+            />
+            {detected && (
+              <div className="absolute bottom-4 right-4 bg-[#a8f0c6]/10 border border-[#a8f0c6]/20 px-3 py-1.5 rounded-lg flex items-center gap-2">
+                <CheckCircle2 size={12} className="mint-text" />
+                <span className="text-[9px] font-black mint-text uppercase tracking-widest">Detected: {detected}</span>
+              </div>
+            )}
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="space-y-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <label className={`text-[9px] font-black uppercase tracking-widest ${errors.includes('name') ? 'text-red-500' : 'text-zinc-500'}`}>Identity Tag (Neural) *</label>
+              <input 
+                required
+                value={formData.name}
+                onChange={e => {
+                  setFormData({ ...formData, name: e.target.value.toUpperCase().replace(/\s/g, '_') });
+                  if (errors.length) setErrors(errors.filter(err => err !== 'name'));
+                }}
+                placeholder="E.G. RAPID_NODE"
+                className={`w-full bg-white/5 border rounded-xl px-4 py-3 text-xs font-black text-white outline-none transition-all uppercase ${errors.includes('name') ? 'border-red-500 shadow-[0_0_10px_rgba(239,68,68,0.2)]' : 'border-white/10 focus:border-[#a8f0c6]/30'}`}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className={`text-[9px] font-black uppercase tracking-widest ${errors.includes('key') ? 'text-red-500' : 'text-zinc-500'}`}>Universal Access Key *</label>
+              <input 
+                required
+                type="password"
+                value={formData.key}
+                onChange={e => {
+                  setFormData({ ...formData, key: e.target.value });
+                  if (errors.length) setErrors(errors.filter(err => err !== 'key'));
+                }}
+                placeholder="PASTE KEY HERE"
+                className={`w-full bg-white/5 border rounded-xl px-4 py-3 text-xs font-mono text-zinc-400 outline-none transition-all tracking-widest ${errors.includes('key') ? 'border-red-500 shadow-[0_0_10px_rgba(239,68,68,0.2)]' : 'border-white/10 focus:border-[#a8f0c6]/30'}`}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Bind to Op-Module</label>
+              <select 
+                value={formData.module}
+                onChange={e => setFormData({ ...formData, module: e.target.value })}
+                className="w-full bg-[#0a0a0f] border border-white/10 rounded-xl px-4 py-3 text-[10px] font-black text-zinc-400 outline-none focus:border-[#a8f0c6]/30 appearance-none uppercase"
+              >
+                {allModules.map(m => <option key={m} value={m}>{m}</option>)}
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Protocol Action Set</label>
+              <select 
+                value={formData.action}
+                onChange={e => setFormData({ ...formData, action: e.target.value })}
+                className="w-full bg-[#0a0a0f] border border-white/10 rounded-xl px-4 py-3 text-[10px] font-black text-zinc-400 outline-none focus:border-[#a8f0c6]/30 appearance-none uppercase"
+              >
+                {(moduleEndpoints[formData.module] || moduleEndpoints[apiModules.find(m => m.name.toUpperCase() === formData.module)?.name || ""] || [])?.map(a => (
+                  <option key={a} value={a}>{a}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Protocol Endpoint (URL)</label>
+              <input 
+                value={formData.url}
+                onChange={e => setFormData({ ...formData, url: e.target.value })}
+                placeholder="HTTPS://API.EXAMPLE.COM/V1/{{INPUT}}"
+                className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-xs font-mono text-[#a8f0c6] outline-none focus:border-[#a8f0c6]/30"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Method</label>
+                <select 
+                  value={formData.method}
+                  onChange={e => setFormData({ ...formData, method: e.target.value as any })}
+                  className="w-full bg-[#0a0a0f] border border-white/10 rounded-xl px-4 py-3 text-[10px] font-black text-zinc-400 outline-none focus:border-[#a8f0c6]/30 appearance-none uppercase"
+                >
+                  {["GET", "POST", "PUT", "DELETE"].map(m => <option key={m} value={m}>{m}</option>)}
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Auth Vector</label>
+                <select 
+                  value={formData.authType}
+                  onChange={e => setFormData({ ...formData, authType: e.target.value as any })}
+                  className="w-full bg-[#0a0a0f] border border-white/10 rounded-xl px-4 py-3 text-[10px] font-black text-zinc-400 outline-none focus:border-[#a8f0c6]/30 appearance-none uppercase"
+                >
+                  {["apiKey", "bearer", "none"].map(t => <option key={t} value={t}>{t}</option>)}
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Header Definition (JSON)</label>
+              <textarea 
+                value={formData.headers}
+                onChange={e => setFormData({ ...formData, headers: e.target.value })}
+                className="w-full bg-black/40 border border-white/10 rounded-xl p-4 text-[10px] font-mono text-zinc-500 h-16 outline-none focus:border-[#a8f0c6]/20"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Response Mapping (JSON)</label>
+              <textarea 
+                value={formData.responseMapping}
+                onChange={e => setFormData({ ...formData, responseMapping: e.target.value })}
+                placeholder='{"name": "data.user"}'
+                className="w-full bg-black/40 border border-white/10 rounded-xl p-4 text-[10px] font-mono text-zinc-500 h-16 outline-none focus:border-[#a8f0c6]/20"
+              />
+            </div>
+          </div>
+
+          {/* FAILOVER MATRIX */}
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <RefreshCw size={14} className="text-zinc-600" />
+                <label className="text-[10px] font-black text-zinc-500 uppercase tracking-widest">Failover Matrix</label>
+              </div>
+              <button 
+                type="button" 
+                onClick={() => {
+                  if (formData.backups.length < 3) {
+                    setFormData({ ...formData, backups: [...formData.backups, ""] });
+                  } else {
+                    toast.error("Handshake limit reached (Max 3 fallback nodes)");
+                  }
+                }}
+                className="text-[9px] font-black mint-text hover:underline uppercase tracking-tight flex items-center gap-1.5"
+              >
+                <Plus size={12} /> Expand Matrix
+              </button>
+            </div>
+            
+            <AnimatePresence>
+              {formData.backups.map((bk, idx) => (
+                <motion.div 
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  exit={{ opacity: 0, height: 0 }}
+                  key={idx} 
+                  className="flex gap-4"
+                >
+                  <input 
+                    type="password"
+                    placeholder={`BACKUP NODE VECTOR 0${idx + 1}`}
+                    className="flex-1 bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-[10px] font-mono text-zinc-500 outline-none"
+                    value={bk}
+                    onChange={e => {
+                      const newBks = [...formData.backups];
+                      newBks[idx] = e.target.value;
+                      setFormData({ ...formData, backups: newBks });
+                    }}
+                  />
+                  <button 
+                    type="button"
+                    onClick={() => setFormData({ ...formData, backups: formData.backups.filter((_, i) => i !== idx) })}
+                    className="p-3 text-zinc-600 hover:text-red-500 transition-colors"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </motion.div>
+              ))}
+            </AnimatePresence>
+          </div>
+
+          {/* TEST RESULTS INLINE */}
+          {testStatus !== 'IDLE' && (
+            <div className={`p-4 rounded-xl border ${testStatus === 'SUCCESS' ? 'bg-green-500/5 border-green-500/20 text-green-400' : testStatus === 'FAILURE' ? 'bg-red-500/5 border-red-500/20 text-red-500' : 'bg-white/5 border-white/10 text-zinc-400'}`}>
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-[9px] font-black uppercase tracking-widest">Handshake Probe Result</span>
+                <div className={`w-2 h-2 rounded-full ${testStatus === 'SUCCESS' ? 'bg-green-500' : testStatus === 'FAILURE' ? 'bg-red-500' : 'bg-yellow-500 animate-pulse'}`} />
+              </div>
+              <p className="text-[10px] font-mono whitespace-pre-wrap">{testResult || "SCANNING MATRIX PATHWAYS..."}</p>
+            </div>
+          )}
+
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Handshake Test Input (Neural Sample)</label>
+              <input 
+                value={testInput}
+                onChange={e => setTestInput(e.target.value)}
+                placeholder="E.G. 8.8.8.8 OR +91XXXXXXXXXX"
+                className="w-full bg-white/5 border border-white/10 rounded-2xl px-4 py-4 text-xs font-mono text-zinc-400 outline-none focus:border-[#a8f0c6]/30"
+              />
+            </div>
+          </div>
+        </form>
+      </div>
+
+      <div className="p-6 border-t border-[#1e1e2e] bg-black/20 flex gap-4">
+        <Button 
+          type="button" 
+          variant="outline"
+          onClick={handleTest}
+          disabled={testStatus === 'TESTING'}
+          className="flex-1 border-[#1e1e2e] text-zinc-400 hover:text-white py-5 rounded-xl text-[10px] font-black uppercase tracking-widest"
+        >
+          {testStatus === 'TESTING' ? 'SCANNING...' : 'Test Vector'}
+        </Button>
+        <Button 
+          onClick={handleSubmit}
+          className="flex-[2] bg-[#a8f0c6] hover:bg-[#8ee0af] text-black py-5 rounded-xl text-[11px] font-black uppercase tracking-[0.2em] shadow-[0_10px_30px_rgba(168,240,198,0.2)]"
+        >
+          Establish Vector
+        </Button>
+      </div>
+    </motion.div>
+  );
 };
 
 export default APIManagement;

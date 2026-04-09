@@ -12,12 +12,14 @@ export interface APIDefinition {
   calls: number;
   successRate: number;
   mode?: string;
-  // NEW TECHNICAL PROTOCOL FIELDS
-  method?: string;
-  hostname?: string;
-  port?: number | string;
-  path?: string;
+  // EXECUTION ENGINE FIELDS
+  method?: "GET" | "POST" | "PUT" | "DELETE";
+  url?: string; // Full URL or template
   headers?: string; // JSON String
+  bodyTemplate?: string; // JSON String template
+  responseMapping?: string; // JSON String for mapping output
+  authType?: "apiKey" | "bearer" | "none" | "custom";
+  timeout?: number;
 }
 
 export const apiModules: APIModule[] = [
@@ -63,6 +65,12 @@ export const moduleEndpoints: Record<string, string[]> = {
     "Email to Social Profiles",
     "Email Breach Lookup",
     "Email Universal Intelligence"
+  ],
+  "Standalone": [
+    "IP Intelligence",
+    "Aadhaar Verification",
+    "WHOIS Lookup",
+    "Social Media Search"
   ]
 };
 
@@ -77,15 +85,40 @@ export const initialApis: APIDefinition[] = [
     successRate: 98.5, 
     mode: "Lookup",
     method: "GET",
-    hostname: "ip-to-location4.p.rapidapi.com",
-    path: "/iplocation",
+    url: "https://ip-to-location4.p.rapidapi.com/iplocation?ip={{input}}",
     headers: JSON.stringify({
-      "x-rapidapi-key": "e604a532...1966237",
+      "x-rapidapi-key": "{{API_KEY}}",
       "x-rapidapi-host": "ip-to-location4.p.rapidapi.com"
+    }, null, 2),
+    authType: "apiKey",
+    responseMapping: JSON.stringify({
+      "ip": "ip",
+      "city": "location.city",
+      "country": "location.country_name"
     }, null, 2)
   },
-  { name: "Phone API (Backup)", envKey: "PHONE_BACKUP_ENDPOINT", module: "Phone Intelligence", cost: 3, status: "active", calls: 120, successRate: 99.8, mode: "Mobile Universal Intelligence" },
-  { name: "Aadhaar API", envKey: "AADHAAR_API_ENDPOINT", module: "Standalone", cost: 10, status: "active", calls: 2340, successRate: 99.1, mode: "Verification" },
-  { name: "Vehicle API", envKey: "VEHICLE_API_ENDPOINT", module: "Vehicle Intelligence", cost: 5, status: "active", calls: 5670, successRate: 97.2, mode: "Vehicle Details" },
-  { name: "GST API", envKey: "GST_API_ENDPOINT", module: "Corporate Intelligence", cost: 8, status: "active", calls: 1890, successRate: 96.8, mode: "GST Details Advanced" },
+  { 
+    name: "Phone Intel Node", 
+    envKey: "PHONE_INTEL_KEY", 
+    module: "Phone Intelligence", 
+    cost: 10, 
+    status: "active", 
+    calls: 120, 
+    successRate: 99.8, 
+    mode: "Director Phone Number",
+    method: "POST",
+    url: "https://api.intel-system.com/v1/phone",
+    headers: JSON.stringify({
+      "Authorization": "Bearer {{API_KEY}}",
+      "Content-Type": "application/json"
+    }, null, 2),
+    bodyTemplate: JSON.stringify({
+      "query": "{{input}}",
+      "type": "mobile"
+    }, null, 2),
+    authType: "bearer"
+  },
+  { name: "Aadhaar System", envKey: "AADHAAR_KEY", module: "Standalone", cost: 10, status: "active", calls: 2340, successRate: 99.1, mode: "Verification", method: "GET", url: "https://verify.gov.in/aadhaar/{{input}}" },
+  { name: "Vehicle Registry", envKey: "VEHICLE_KEY", module: "Vehicle Intelligence", cost: 5, status: "active", calls: 5670, successRate: 97.2, mode: "Vehicle Details", method: "GET", url: "https://vahan.nic.in/api/v1/search?reg={{input}}" },
+  { name: "GST Validator", envKey: "GST_KEY", module: "Corporate Intelligence", cost: 8, status: "active", calls: 1890, successRate: 96.8, mode: "GST Details Advanced", method: "POST", url: "https://gst.gov.in/api/validate", bodyTemplate: JSON.stringify({ "gstin": "{{input}}" }) },
 ];

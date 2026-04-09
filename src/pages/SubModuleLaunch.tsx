@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { Search, ArrowLeft, Loader2 } from "lucide-react";
+import { moduleEndpoints } from "@/config/api-registry";
 
 const SubModuleLaunch = () => {
   const { category, moduleId } = useParams();
@@ -12,31 +13,69 @@ const SubModuleLaunch = () => {
   const [caseId, setCaseId] = useState("");
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<any>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const STORAGE_KEY = "cyberchitragupta_api_nodes";
 
   const handleLaunch = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
-    // Mock API call
-    setTimeout(() => {
+    setError(null);
+
+    try {
+      // 1. Load active nodes
+      const savedNodes = localStorage.getItem(STORAGE_KEY);
+      const nodes = savedNodes ? JSON.parse(savedNodes) : [];
+      
+      // 2. Find matching node for this module action
+      // Normalize everything for comparison
+      const allActionNames = Object.values(moduleEndpoints).flat();
+      const resolvedAction = allActionNames.find(name => 
+        name.toLowerCase().replace(/\s/g, '-').includes(moduleId?.toLowerCase() || "") ||
+        moduleId?.toLowerCase().replace(/-/g, ' ').includes(name.toLowerCase())
+      );
+
+      const searchAction = (resolvedAction || moduleId?.replace(/-/g, ' ')).toString().toUpperCase().trim();
+
+      const node = nodes.find((n: any) => 
+        n.action.toString().toUpperCase().trim() === searchAction
+      );
+
+      if (!node) {
+        throw new Error(`NO ACTIVE VECTOR FOUND FOR ${searchAction}. AVAILABLE: ${nodes.map((n:any)=>n.action).join(', ')}`);
+      }
+
+      // 3. Execute via Backend Proxy
+      const response = await fetch('http://localhost:3001/api/execute', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          config: node,
+          input: query
+        })
+      });
+
+      const data = await response.json();
+
+      if (!data.success) {
+        throw new Error(data.error || "Neural Handshake Failed");
+      }
+
       setResult({
         status: "success",
         query,
         module: moduleId,
         caseId: caseId || null,
-        data: {
-          name: "John Doe",
-          phone: "+91 98765xxxxx",
-          email: "john@example.com",
-          address: "123 Main St, Mumbai, MH 400001",
-          status: "Active",
-          lastSeen: "2025-03-24 14:30:00",
-          additionalInfo: { field1: "Value 1", field2: "Value 2", field3: "Value 3" },
-        },
+        data: data.intel, // FIXED: Proxy returns normalized 'intel'
         creditsUsed: 5,
+        latency: data.latency,
         timestamp: new Date().toISOString(),
       });
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
       setLoading(false);
-    }, 2000);
+    }
   };
 
   return (
@@ -66,11 +105,17 @@ const SubModuleLaunch = () => {
                 </div>
               )}
 
+              {error && (
+                <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-lg">
+                  <p className="text-[10px] text-red-500 font-bold uppercase tracking-widest">{error}</p>
+                </div>
+              )}
+
               <div className="flex items-center justify-between pt-2">
                 <span className="text-[10px] text-muted-foreground">Cost: <span className="text-primary font-medium">5 credits</span></span>
                 <button type="submit" disabled={loading} className="bg-primary hover:bg-primary/90 text-primary-foreground px-6 py-2 rounded-lg font-semibold text-xs transition-colors disabled:opacity-50 flex items-center gap-2">
                   {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  {loading ? "Processing..." : "Launch Query"}
+                  {loading ? "ESTABLISHING HANDSHAKE..." : "Launch Query"}
                 </button>
               </div>
             </form>
@@ -81,6 +126,7 @@ const SubModuleLaunch = () => {
               <div className="flex items-center justify-between mb-4">
                 <h3 className="text-sm font-semibold text-foreground">Results</h3>
                 <div className="flex items-center gap-2">
+                   <span className="text-[10px] text-primary font-bold">{result.latency}ms</span>
                   <span className="text-[10px] px-2 py-0.5 rounded-full bg-green-500/10 text-green-500 border border-green-500/20">Active Hit</span>
                   <span className="text-[10px] text-muted-foreground">{result.creditsUsed} credits used</span>
                 </div>
