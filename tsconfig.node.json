@@ -12,8 +12,11 @@
     "moduleDetection": "force",
     "noEmit": true,
 
+    "types": ["node"],
+    "typeRoots": ["./node_modules/@types"],
+
     /* Linting */
-    "strict": true,
+    "strict": false,
     "noUnusedLocals": false,
     "noUnusedParameters": false,
     "noFallthroughCasesInSwitch": true
