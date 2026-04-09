@@ -46,7 +46,7 @@ export const moduleEndpoints: Record<string, string[]> = {
     "Mobile to Vehicle Details",
     "Mobile Breach Data Search",
     "Mobile to Bank Details",
-    "Mobile to Multiple UPI Accounts",
+    "Mobile to Multiple UPI",
     "Mobile Identity Advanced",
     "Mobile to LPG Details",
     "Mobile Universal Intelligence"
@@ -107,23 +107,20 @@ export const initialApis: APIDefinition[] = [
     name: "Phone Intel Node", 
     envKey: "PHONE_INTEL_KEY", 
     module: "Phone Intelligence", 
-    cost: 10, 
+    cost: 3, 
     status: "active", 
     calls: 120, 
     successRate: 99.8, 
     mode: "Director Phone Number",
-    method: "POST",
-    url: "https://api.intel-system.com/v1/phone",
+    method: "GET",
+    url: "https://zephrexdigital.site/api?key={{API_KEY}}&type=PHONE&term={{input}}",
     headers: JSON.stringify({
-      "Authorization": "Bearer {{API_KEY}}",
       "Content-Type": "application/json"
-    }, null, 2),
-    bodyTemplate: JSON.stringify({
-      "query": "{{input}}",
-      "type": "mobile"
-    }, null, 2),
-    authType: "bearer"
+    }),
+    bodyTemplate: "",
+    authType: "none"
   },
+
   { 
     name: "Aadhaar System", 
     envKey: "AADHAAR_KEY", 
@@ -165,5 +162,34 @@ export const initialApis: APIDefinition[] = [
     url: "https://gst.gov.in/api/validate", 
     bodyTemplate: JSON.stringify({ "gstin": "{{input}}" }),
     authType: "none"
-  },
+  }
 ];
+
+export const moduleCosts: Record<string, number> = {
+  // PHONE INTELLIGENCE
+  "Director Phone Number": 3,
+  "Mobile to Vehicle Details": 5,
+  "Mobile Breach Data Search": 4,
+  "Mobile to Bank Details": 6,
+  "Mobile to Multiple UPI": 5,
+  "Mobile Identity Advanced": 8,
+  "Mobile to LPG Details": 3,
+  "Mobile Universal Intelligence": 10,
+  // VEHICLE INTELLIGENCE
+  "Vehicle Details": 5,
+  "Vehicle Owner History": 7,
+  "Vehicle to Mobile Number": 10,
+  // EMAIL INTELLIGENCE
+  "Email to Social Profiles": 5,
+  "Email Breach Lookup": 4,
+  "Email Universal Intelligence": 10,
+  // CORPORATE INTELLIGENCE
+  "GST Details Advanced": 8,
+  "GST from PAN": 5,
+  "PAN to DIN": 5,
+  // STANDALONE
+  "IP Intelligence": 5,
+  "Aadhaar Verification": 10,
+  "WHOIS Lookup": 3,
+  "Social Media Search": 5
+};
