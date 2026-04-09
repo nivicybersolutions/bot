@@ -1,6 +1,6 @@
 import express from 'express';
 import cors from 'cors';
-import axios from 'axios';
+
 import path from 'path';
 import fs from 'fs-extra';
 import 'dotenv/config';
