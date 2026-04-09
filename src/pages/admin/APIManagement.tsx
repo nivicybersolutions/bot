@@ -33,6 +33,8 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { apiModules, moduleEndpoints } from "../../config/api-registry";
 
+import { supabase } from "@/lib/supabase";
+
 // --- TYPES ---
 type NodeStatus = 'CONNECTED' | 'DISCONNECTED' | 'PENDING' | 'ERROR';
 
@@ -57,10 +59,48 @@ interface Node {
   authType?: "apiKey" | "bearer" | "none" | "custom";
 }
 
-const STORAGE_KEY = "cyberchitragupta_api_nodes";
-
 // --- HELPERS ---
 const generateId = () => Math.random().toString(36).substring(2, 11).toUpperCase();
+
+const mapDbToNode = (dbNode: any): Node => ({
+  id: dbNode.id,
+  name: dbNode.name,
+  module: dbNode.module,
+  action: dbNode.action,
+  status: dbNode.status as NodeStatus,
+  latency: dbNode.latency,
+  key: dbNode.key,
+  envKey: dbNode.env_key || "",
+  backups: dbNode.backups || [],
+  lastTested: dbNode.last_tested ? new Date(dbNode.last_tested).toLocaleString() : undefined,
+  latencyHistory: dbNode.latency_history || [],
+  method: dbNode.method,
+  url: dbNode.url,
+  headers: typeof dbNode.headers === 'object' ? JSON.stringify(dbNode.headers, null, 2) : dbNode.headers,
+  bodyTemplate: dbNode.body_template,
+  responseMapping: dbNode.response_mapping,
+  authType: dbNode.auth_type
+});
+
+const mapNodeToDb = (node: Node) => ({
+  id: node.id,
+  name: node.name,
+  module: node.module,
+  action: node.action,
+  status: node.status,
+  latency: node.latency,
+  key: node.key,
+  env_key: node.envKey,
+  backups: node.backups,
+  latency_history: node.latencyHistory,
+  last_tested: node.lastTested ? new Date(node.lastTested).toISOString() : null,
+  method: node.method,
+  url: node.url,
+  headers: JSON.parse(node.headers || "{}"),
+  body_template: node.bodyTemplate,
+  response_mapping: node.responseMapping,
+  auth_type: node.authType
+});
 
 const getEndpointsForModule = (moduleName: string) => {
   const normalized = moduleName.toUpperCase();
@@ -126,44 +166,23 @@ const APIManagement = () => {
   const [lastAnalyzedHost, setLastAnalyzedHost] = useState("");
 
   // --- PERSISTENCE ---
+  const fetchNodes = async () => {
+    try {
+      const { data, error } = await supabase.from('api_nodes').select('*');
+      if (error) throw error;
+      if (data) setNodes(data.map(mapDbToNode));
+    } catch (e: any) {
+      toast.error("Handshake with Supabase Failed: " + e.message);
+    }
+  };
+
   useEffect(() => {
-    const saved = localStorage.getItem(STORAGE_KEY);
+    fetchNodes();
+    
+    // Fallback modules
     const savedModules = localStorage.getItem("cyberchitragupta_custom_modules");
     const savedRegistry = localStorage.getItem("cyberchitragupta_protocol_registry");
     
-    if (saved) {
-      try {
-        setNodes(JSON.parse(saved));
-      } catch (e) {
-        console.error("Failed to parse saved nodes", e);
-      }
-    } else {
-      const initial: Node[] = [
-        {
-          id: generateId(),
-          name: "RAPID_NODE_01",
-          module: "PHONE INTELLIGENCE",
-          action: "Director Phone Number",
-          status: "CONNECTED",
-          latency: 42,
-          key: "MASKED_IN_FRONTEND",
-          envKey: "RAPIDAPI_IP_LOCATION",
-          backups: [],
-          latencyHistory: [45, 42, 38, 41, 44, 42, 40, 42],
-          lastTested: new Date().toLocaleString(),
-          method: "GET",
-          url: "https://ip-to-location4.p.rapidapi.com/iplocation?ip={{input}}",
-          headers: JSON.stringify({
-            "x-rapidapi-key": "{{API_KEY}}",
-            "x-rapidapi-host": "ip-to-location4.p.rapidapi.com"
-          }, null, 2),
-          authType: "apiKey",
-          responseMapping: "{\n  \"city\": \"location.city\"\n}"
-        }
-      ];
-      setNodes(initial);
-    }
-
     if (savedModules) {
       try {
         setCustomModules(JSON.parse(savedModules));
@@ -183,13 +202,13 @@ const APIManagement = () => {
     setHasLoaded(true);
   }, []);
 
+  // Registry & Module persistence (Keeping local for now as these are smaller)
   useEffect(() => {
     if (hasLoaded) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(nodes));
       localStorage.setItem("cyberchitragupta_custom_modules", JSON.stringify(customModules));
       localStorage.setItem("cyberchitragupta_protocol_registry", JSON.stringify(protocolRegistry));
     }
-  }, [nodes, customModules, protocolRegistry, hasLoaded]);
+  }, [customModules, protocolRegistry, hasLoaded]);
 
   // --- STATS ---
   const stats = useMemo(() => {
@@ -234,30 +253,39 @@ const APIManagement = () => {
   const handleTestNode = (id: string) => {
     setNodes(prev => prev.map(n => n.id === id ? { ...n, status: 'PENDING' } : n));
     
-    const timeoutId = setTimeout(() => {
+    const timeoutId = setTimeout(async () => {
       if (!mountedRef.current) return;
       
       const success = Math.random() > 0.1;
       const latency = Math.floor(Math.random() * 100) + 20;
+      const targetNode = nodes.find(n => n.id === id);
       
-      setNodes(prev => prev.map(n => {
-        if (n.id === id) {
-          const newHistory = [...(n.latencyHistory || []).slice(-7), latency];
-          return {
-            ...n,
-            status: success ? 'CONNECTED' : 'ERROR',
-            latency: success ? latency : null,
-            latencyHistory: newHistory,
-            lastTested: new Date().toLocaleString()
-          };
-        }
-        return n;
-      }));
+      if (targetNode) {
+        const newHistory = [...(targetNode.latencyHistory || []).slice(-7), latency];
+        const updatedNode = {
+          ...targetNode,
+          status: (success ? 'CONNECTED' : 'ERROR') as NodeStatus,
+          latency: success ? latency : null,
+          latencyHistory: newHistory,
+          lastTested: new Date().toLocaleString()
+        };
 
-      if (success) {
-        toast.success(`Handshake established with ${latency}ms latency`);
-      } else {
-        toast.error("Handshake vector failed");
+        try {
+          const { error } = await supabase
+            .from('api_nodes')
+            .upsert(mapNodeToDb(updatedNode));
+          
+          if (error) throw error;
+          setNodes(prev => prev.map(n => n.id === id ? updatedNode : n));
+          
+          if (success) {
+            toast.success(`Handshake established with ${latency}ms latency`);
+          } else {
+            toast.error("Handshake vector failed");
+          }
+        } catch (e: any) {
+          toast.error("Database sync failed: " + e.message);
+        }
       }
       
       timeoutsRef.current.delete(timeoutId);
@@ -271,23 +299,41 @@ const APIManagement = () => {
     if (!node) return;
 
     if (node.status === 'CONNECTED') {
-      setNodes(prev => prev.map(n => n.id === id ? { ...n, status: 'DISCONNECTED', latency: null } : n));
-      toast.info("Node disconnected");
+      const updated = { ...node, status: 'DISCONNECTED' as NodeStatus, latency: null };
+      supabase.from('api_nodes').upsert(mapNodeToDb(updated)).then(({ error }) => {
+        if (error) toast.error("Sync Error: " + error.message);
+        else {
+          setNodes(prev => prev.map(n => n.id === id ? updated : n));
+          toast.info("Node disconnected");
+        }
+      });
     } else {
       setNodes(prev => prev.map(n => n.id === id ? { ...n, status: 'PENDING' } : n));
-      const timeoutId = setTimeout(() => {
+      const timeoutId = setTimeout(async () => {
         if (!mountedRef.current) return;
-        setNodes(prev => prev.map(n => n.id === id ? { ...n, status: 'CONNECTED', latency: 45 } : n));
-        toast.success("Node synchronized");
+        const updated = { ...node, status: 'CONNECTED' as NodeStatus, latency: 45 };
+        const { error } = await supabase.from('api_nodes').upsert(mapNodeToDb(updated));
+        
+        if (error) toast.error("Sync Error: " + error.message);
+        else {
+          setNodes(prev => prev.map(n => n.id === id ? updated : n));
+          toast.success("Node synchronized");
+        }
         timeoutsRef.current.delete(timeoutId);
       }, 1000);
       timeoutsRef.current.add(timeoutId);
     }
   };
 
-  const handleRemoveNode = (id: string) => {
-    setNodes(prev => prev.filter(n => n.id !== id));
-    toast.success("Node vector removed");
+  const handleRemoveNode = async (id: string) => {
+    try {
+      const { error } = await supabase.from('api_nodes').delete().eq('id', id);
+      if (error) throw error;
+      setNodes(prev => prev.filter(n => n.id !== id));
+      toast.success("Node vector removed from Database");
+    } catch (e: any) {
+      toast.error("Deletion failed: " + e.message);
+    }
   };
 
   const handleOpenDrawer = (node: Node) => {
@@ -315,25 +361,35 @@ const APIManagement = () => {
     }
   };
 
-  const handleSaveChanges = () => {
+  const handleSaveChanges = async () => {
     if (editingNode) {
-      setNodes(prev => prev.map(n => n.id === editingNode.id ? editingNode : n));
-      
-      // Smart Learning Logic
-      const host = getHostname(editingNode.url || "");
-      if (host && !protocolRegistry[host]) {
-        setProtocolRegistry(prev => ({
-          ...prev,
-          [host]: {
-            headers: editingNode.headers,
-            responseMapping: editingNode.responseMapping,
-            method: editingNode.method
-          }
-        }));
-        toast.info(`PROTOCOL LEARNED: Templates saved for ${host}`);
+      try {
+        const { error } = await supabase
+          .from('api_nodes')
+          .upsert(mapNodeToDb(editingNode));
+        
+        if (error) throw error;
+
+        setNodes(prev => prev.map(n => n.id === editingNode.id ? editingNode : n));
+        
+        // Smart Learning Logic
+        const host = getHostname(editingNode.url || "");
+        if (host && !protocolRegistry[host]) {
+          setProtocolRegistry(prev => ({
+            ...prev,
+            [host]: {
+              headers: editingNode.headers,
+              responseMapping: editingNode.responseMapping,
+              method: editingNode.method
+            }
+          }));
+          toast.info(`PROTOCOL LEARNED: Templates saved for ${host}`);
+        }
+        
+        toast.success("Changes pushed to Global Matrix");
+      } catch (e: any) {
+        toast.error("Matrix Sync Failed: " + e.message);
       }
-      
-      toast.success("Changes saved to matrix");
     }
   };
 
