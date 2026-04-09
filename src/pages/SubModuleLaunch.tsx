@@ -8,6 +8,8 @@ import {
 import { moduleEndpoints, moduleCosts } from "@/config/api-registry";
 import { toast } from "sonner";
 
+import { supabase } from "@/lib/supabase";
+
 const SubModuleLaunch = () => {
   const { category, moduleId } = useParams();
   const navigate = useNavigate();
@@ -20,8 +22,6 @@ const SubModuleLaunch = () => {
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<any>(null);
   const [errorDisplay, setErrorDisplay] = useState<{title: string, msg: string} | null>(null);
-
-  const STORAGE_KEY = "cyberchitragupta_api_nodes";
 
   // Pre-calculate action and cost from registry
   const resolvedAction = useMemo(() => {
@@ -47,7 +47,7 @@ const SubModuleLaunch = () => {
     setErrorDisplay(null);
     setResult(null);
 
-    // Balance Check logic (from friend's version)
+    // Balance Check logic
     if (userBalance < actionCost) {
       setErrorDisplay({ title: "💳 INSUFFICIENT CREDITS", msg: `This query costs ${actionCost} credits. Please top up.` });
       setLoading(false);
@@ -67,19 +67,24 @@ const SubModuleLaunch = () => {
       };
       const categoryDisplayName = categoryMap[category || ""] || "";
 
-      // 2. Load active nodes
-      const savedNodes = localStorage.getItem(STORAGE_KEY);
-      const nodes = savedNodes ? JSON.parse(savedNodes) : [];
+      // 2. Fetch Nodes from Global Registry (Supabase)
+      console.log(`[Neural Bridge] Requesting Vectors for ${categoryDisplayName}...`);
+      const { data: nodes, error: fetchError } = await supabase
+        .from('api_nodes')
+        .select('*')
+        .eq('status', 'CONNECTED');
+
+      if (fetchError) throw new Error("Global Registry Offline: " + fetchError.message);
       
       const searchAction = String(resolvedAction).toUpperCase().trim();
       
       // 3. Find matching node (Precedence: Action Node > Category Master Node)
-      let node = nodes.find((n: any) => 
+      let node = nodes?.find((n: any) => 
         String(n.action ?? '').toUpperCase().trim() === searchAction
       );
 
       if (!node && categoryDisplayName) {
-        node = nodes.find((n: any) => n.module === categoryDisplayName);
+        node = nodes?.find((n: any) => n.module === categoryDisplayName);
       }
 
       let executionData;
@@ -93,9 +98,9 @@ const SubModuleLaunch = () => {
         finalUrl = node.url || "";
         method = node.method || "GET";
         try {
-          headers = { ...JSON.parse(node.headers || "{}") };
+          headers = { ...node.headers };
         } catch (e) { console.error("Header Parse Error", e); }
-        if (node.bodyTemplate) body = node.bodyTemplate;
+        if (node.body_template) body = node.body_template;
       } else {
         // Hardcoded Fallback for Phone Intelligence (System Core)
         if (category === 'phone-intel') {
@@ -114,7 +119,9 @@ const SubModuleLaunch = () => {
       }
       
       Object.keys(headers).forEach(k => {
-        headers[k] = resolveTemplate(headers[k], query);
+        if (typeof headers[k] === 'string') {
+          headers[k] = resolveTemplate(headers[k], query);
+        }
       });
 
       // 6. Routing via Stealth Proxy (Bypass CORS)
