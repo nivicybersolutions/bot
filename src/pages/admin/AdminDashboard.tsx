@@ -1,10 +1,11 @@
 import { useState, useEffect } from "react";
-import { Users, Clock, Wallet, Activity, AlertTriangle, CheckCircle, XCircle, Loader2, Database, TrendingUp, BarChart3 } from "lucide-react";
+import { Users, Clock, Wallet, Activity, AlertTriangle, CheckCircle, XCircle, Loader2, Database, TrendingUp, BarChart3, Shield, Edit2, Save, X } from "lucide-react";
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis, Cell } from "recharts";
 import { Skeleton } from "@/components/ui/skeleton";
 import { motion } from "framer-motion";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
+import { useAuth } from "@/contexts/AuthContext";
 
 const initialStats = [
   { label: "Total Subjects", value: "0", icon: Users, change: "Registered" },
@@ -43,6 +44,44 @@ const AdminDashboard = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [liveStats, setLiveStats] = useState(initialStats);
   const [pendingUsers, setPendingUsers] = useState<any[]>([]);
+  const { profile, updateProfile } = useAuth();
+
+  // Admin profile editing state
+  const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [editedName, setEditedName] = useState("");
+  const [editedDepartment, setEditedDepartment] = useState("");
+  const [editedPhone, setEditedPhone] = useState("");
+
+  const handleEditProfile = () => {
+    setEditedName(profile?.full_name || "");
+    setEditedDepartment((profile as any)?.department || "Intelligence Wing");
+    setEditedPhone(profile?.phone || "");
+    setIsEditingProfile(true);
+  };
+
+  const handleSaveProfile = async () => {
+    try {
+      setIsSavingProfile(true);
+      const { error } = await supabase
+        .from('admins')
+        .update({
+          full_name: editedName,
+          department: editedDepartment,
+          phone: editedPhone,
+        })
+        .eq('id', profile?.id);
+      if (error) throw error;
+      // Update the AuthContext profile so name refreshes in sidebar
+      await updateProfile({ full_name: editedName, phone: editedPhone });
+      toast.success("Admin Profile Updated in Supabase.");
+      setIsEditingProfile(false);
+    } catch (err: any) {
+      toast.error(err.message || "Failed to update profile.");
+    } finally {
+      setIsSavingProfile(false);
+    }
+  };
 
   const fetchData = async () => {
     try {
@@ -102,6 +141,82 @@ const AdminDashboard = () => {
           </div>
         ) : (
           <>
+            {/* ADMIN PROFILE CARD */}
+            <motion.div
+              initial={{ opacity: 0, y: -10 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="glass-panel-subtle px-6 py-5 border border-white/5 relative overflow-hidden"
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-4">
+                  <div className="w-12 h-12 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center flex-shrink-0">
+                    <Shield className="w-6 h-6 text-primary" />
+                  </div>
+                  {isEditingProfile ? (
+                    <div className="flex flex-wrap items-center gap-3">
+                      <input
+                        value={editedName}
+                        onChange={e => setEditedName(e.target.value)}
+                        className="bg-secondary/40 border border-border rounded-xl px-3 py-1.5 text-sm font-bold text-foreground outline-none focus:border-primary transition-all"
+                        placeholder="Full Name"
+                      />
+                      <select
+                        value={editedDepartment}
+                        onChange={e => setEditedDepartment(e.target.value)}
+                        className="bg-secondary/40 border border-border rounded-xl px-3 py-1.5 text-[11px] font-bold font-mono text-foreground outline-none focus:border-primary transition-all"
+                      >
+                        <option value="Cyber Cell">Cyber Cell</option>
+                        <option value="Intelligence Wing">Intelligence Wing</option>
+                        <option value="Forensic Dept">Forensic Dept</option>
+                        <option value="Elite Force">Elite Force</option>
+                      </select>
+                      <input
+                        value={editedPhone}
+                        onChange={e => setEditedPhone(e.target.value)}
+                        className="bg-secondary/40 border border-border rounded-xl px-3 py-1.5 text-[11px] font-mono text-foreground outline-none focus:border-primary transition-all"
+                        placeholder="+91 XXXXX XXXXX"
+                      />
+                    </div>
+                  ) : (
+                    <div>
+                      <p className="text-sm font-black text-foreground uppercase tracking-wide">{profile?.full_name || "Master Admin"}</p>
+                      <div className="flex items-center gap-3 mt-1">
+                        <span className="text-[9px] font-bold text-primary uppercase tracking-widest px-2 py-0.5 rounded-full bg-primary/10 border border-primary/20">L3 • Master Admin</span>
+                        <span className="text-[9px] text-muted-foreground font-mono">{profile?.phone || "No phone set"}</span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  {isEditingProfile ? (
+                    <>
+                      <button
+                        onClick={handleSaveProfile}
+                        disabled={isSavingProfile}
+                        className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-success/10 text-success border border-success/20 text-[10px] font-black uppercase tracking-widest hover:bg-success hover:text-black transition-all"
+                      >
+                        {isSavingProfile ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                        Save
+                      </button>
+                      <button
+                        onClick={() => setIsEditingProfile(false)}
+                        className="p-2 rounded-xl bg-secondary/40 text-muted-foreground hover:text-foreground border border-border transition-all"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      onClick={handleEditProfile}
+                      className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-secondary/40 text-muted-foreground border border-border text-[10px] font-black uppercase tracking-widest hover:text-foreground hover:border-primary/30 transition-all"
+                    >
+                      <Edit2 className="w-3.5 h-3.5" /> Edit Profile
+                    </button>
+                  )}
+                </div>
+              </div>
+            </motion.div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 px-1">
               {liveStats.map((s, index) => (
                 <motion.div 

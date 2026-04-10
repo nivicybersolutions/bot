@@ -10,6 +10,7 @@ export type UserStatus = "pending" | "active" | "blocked";
 export interface DatabaseProfile {
   id: string;
   full_name: string;
+  email?: string;
   phone: string;
   role: UserRole;
   level: UserLevel;
@@ -41,25 +42,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const initAuth = async () => {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session?.user) {
-        setUser(session.user);
-        await fetchProfile(session.user.id);
+      try {
+        const { data: { session }, error } = await supabase.auth.getSession();
+        if (error) throw error;
+        if (session?.user) {
+          setUser(session.user);
+          await fetchProfile(session.user.id);
+        }
+      } catch (err) {
+        console.error("Auth Session Error:", err);
+      } finally {
+        setIsLoading(false);
       }
-      setIsLoading(false);
     };
 
     initAuth();
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
-      if (session?.user) {
-        setUser(session.user);
-        await fetchProfile(session.user.id);
-      } else {
-        setUser(null);
-        setProfile(null);
+      try {
+        if (session?.user) {
+          setUser(session.user);
+          await fetchProfile(session.user.id);
+        } else {
+          setUser(null);
+          setProfile(null);
+        }
+      } catch (err) {
+        console.error("Auth State Change Error:", err);
+      } finally {
+        setIsLoading(false);
       }
-      setIsLoading(false);
     });
 
     return () => subscription.unsubscribe();
@@ -140,11 +152,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             {
               id: data.user.id,
               full_name: fullName,
+              email: email,
               phone: phone,
               role: role,
               level: 1,
               status: "pending",
-              is_admin: false,
               credits: 100
             }
           ]);

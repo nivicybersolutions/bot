@@ -52,8 +52,15 @@ const Login = () => {
           return;
         }
 
-        // Check for pending status
-        if (dbProfile?.status === 'pending') {
+        // Check for declined status
+        if (dbProfile?.status === 'declined') {
+          toast.error("ACCESS DENIED: Your registration request was declined.");
+          setIsProcessing(false);
+          return;
+        }
+
+        // Check for pending status (only block if we KNOW they're pending, not if profile is null)
+        if (dbProfile && dbProfile.status === 'pending') {
           toast.error("ACCESS DENIED: Identity is awaiting manual Admin Approval.");
           setIsProcessing(false);
           return;
@@ -63,7 +70,9 @@ const Login = () => {
         
         // Transition animation delay for effect
         setTimeout(() => {
-          navigate("/dashboard");
+          // Route admins to admin dashboard, regular users to main dashboard
+          const targetRoute = dbProfile?.is_admin ? "/admin" : "/dashboard";
+          navigate(targetRoute);
           setIsProcessing(false);
         }, 800);
       }

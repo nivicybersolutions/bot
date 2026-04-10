@@ -2,11 +2,12 @@ import { useState, useEffect, useRef } from "react";
 import { LeftPanel } from "./LeftPanel";
 import { RightPanel } from "./RightPanel";
 import { Search, Menu, Bell, User, Shield, Wallet, FileText, Zap, ChevronRight, Loader2, Phone, Mail, Hash } from "lucide-react";
-import { useLocation, Outlet, useNavigate } from "react-router-dom";
+import { useLocation, Outlet, useNavigate, Navigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { supabase } from "@/lib/supabase";
 import { useAccessControl } from "@/hooks/useAccessControl";
 import { useTheme } from "@/hooks/useTheme";
+import { useAuth } from "@/contexts/AuthContext";
 
 const NAV_ITEMS = [
   { id: "phone", name: "Phone Intelligence", path: "/phone-intel", category: "Engine", icon: Phone },
@@ -30,8 +31,15 @@ export function DashboardLayout() {
   const [isLoading, setIsLoading] = useState(true);
   const [currentTime, setCurrentTime] = useState(new Date());
   const { hasAccess } = useAccessControl();
+  const { profile, isLoading: authLoading } = useAuth();
 
   const { theme } = useTheme();
+
+  // Admin Route Guard: block non-admins from /admin/* paths
+  const isAdminRoute = location.pathname.startsWith("/admin");
+  if (!authLoading && isAdminRoute && profile && !profile.is_admin) {
+    return <Navigate to="/dashboard" replace />;
+  }
 
   // Search State
   const [searchQuery, setSearchQuery] = useState("");

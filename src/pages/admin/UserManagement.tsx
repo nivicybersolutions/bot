@@ -13,6 +13,7 @@ import { toast } from "sonner";
 
 const UserManagement = () => {
   const [activeTab, setActiveTab] = useState<'subjects' | 'admins'>('subjects');
+  const [activeLevel, setActiveLevel] = useState<number | 'all'>('all');
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -27,14 +28,27 @@ const UserManagement = () => {
     try {
       setLoading(true);
       const table = activeTab === 'subjects' ? 'profiles' : 'admins';
-      const { data, error } = await supabase
+      let query = supabase
         .from(table)
         .select('*')
         .order('created_at', { ascending: false });
 
+      if (activeTab === 'subjects' && activeLevel !== 'all') {
+        query = query.eq('level', activeLevel);
+      }
+
+      const { data, error } = await query;
+      console.log(`[UserManagement] Fetched ${table}:`, data, error);
+      
+      if (error) {
+        toast.error(`Matrix Sync Error: ${error.message}`);
+        console.error("Supabase Error:", error);
+      }
+      
       if (data) setItems(data);
-    } catch (err) {
-      console.error(err);
+    } catch (err: any) {
+      console.error("[UserManagement] Unhandled Fetch Error:", err);
+      toast.error(err?.message || "Critical failure during matrix synchronization.");
     } finally {
       setLoading(false);
     }
@@ -42,21 +56,21 @@ const UserManagement = () => {
 
   useEffect(() => {
     fetchData();
-  }, [activeTab]);
+  }, [activeTab, activeLevel]);
 
   const handlePromote = async (user: any) => {
     try {
       const { error } = await supabase.from('admins').insert([{ 
         id: user.id, 
-        full_name: user.full_name, 
-        email: user.email, 
-        phone: user.phone,
-        department: user.department 
+        full_name: user.full_name
       }]);
       if (error) {
         if (error.code === '23505') return toast.info(`${user.full_name} is already a Master Admin.`);
         throw error;
       };
+      
+      // Also update is_admin flag in profiles if the column exists or just for UI consistency
+      await supabase.from('profiles').update({ role: 'digital_forensic', level: 3 }).eq('id', user.id);
       toast.success(`${user.full_name} promoted to Master Admin.`);
       if (activeTab === 'admins') fetchData();
     } catch (err: any) {
@@ -130,7 +144,26 @@ const UserManagement = () => {
               <ShieldCheck className="w-3.5 h-3.5" /> System Admins
             </button>
           </div>
-          <div className="flex gap-2">
+          <div className="flex gap-2 items-center">
+             {activeTab === 'subjects' && (
+               <div className="flex items-center gap-1 p-1 bg-secondary/20 rounded-xl border border-border mr-2">
+                 {[1, 2, 3].map(lvl => (
+                   <button 
+                     key={lvl}
+                     onClick={() => setActiveLevel(lvl)}
+                     className={`px-3 py-1.5 rounded-lg text-[9px] font-black uppercase transition-all ${activeLevel === lvl ? "bg-primary text-black" : "text-muted-foreground hover:text-foreground"}`}
+                   >
+                     Level {lvl}
+                   </button>
+                 ))}
+                 <button 
+                   onClick={() => setActiveLevel('all')}
+                   className={`px-3 py-1.5 rounded-lg text-[9px] font-black uppercase transition-all ${activeLevel === 'all' ? "bg-white/10 text-white" : "text-muted-foreground"}`}
+                 >
+                   All
+                 </button>
+               </div>
+             )}
              <div className="flex items-center gap-2 bg-card rounded-2xl px-3 py-1.5 border border-border">
                 <Search className="w-3.5 h-3.5 text-muted-foreground" />
                 <input placeholder="Search mainframe..." className="bg-transparent text-xs text-foreground outline-none w-40" />
@@ -167,9 +200,16 @@ const UserManagement = () => {
                     <td className="px-6 py-4 text-[10px] text-primary uppercase font-bold tracking-widest">{u.department || 'GLOBAL HUB'}</td>
                     <td className="px-6 py-4 text-[10px] text-muted-foreground font-mono">{u.phone}</td>
                     <td className="px-6 py-4"><span className="text-[10px] px-2.5 py-1 rounded-full bg-primary/10 text-primary font-black uppercase">L{u.level || 3}</span></td>
-                    <td className="px-6 py-4"><span className={`text-[9px] px-2.5 py-1 rounded-full font-black uppercase tracking-widest border ${u.status === "active" || activeTab === 'admins' ? "bg-success/10 text-success border-success/20" : "bg-destructive/10 text-destructive border-destructive/20"}`}>
+                    <td className="px-6 py-4">
+                      <span className={`text-[9px] px-2.5 py-1 rounded-full font-black uppercase tracking-widest border ${
+                        u.status === "active" || activeTab === 'admins' ? "bg-success/10 text-success border-success/20" : 
+                        u.status === "pending" ? "bg-warning/10 text-warning border-warning/20" :
+                        u.status === "declined" ? "bg-destructive/10 text-destructive border-destructive/20" :
+                        "bg-destructive/10 text-destructive border-destructive/20"
+                      }`}>
                         {u.status || 'Verified'}
-                    </span></td>
+                      </span>
+                    </td>
                     <td className="px-6 py-4">
                       <div className="flex items-center gap-1">
                         {activeTab === 'subjects' && (<button onClick={() => handlePromote(u)} className="p-2 hover:bg-primary/20 rounded-2xl text-primary transition-all"><Shield className="w-4 h-4" /></button>)}
@@ -183,16 +223,23 @@ const UserManagement = () => {
                           <DropdownMenuContent align="end" className="w-[180px] p-2 bg-card/95 backdrop-blur-3xl border-white/10 shadow-2xl rounded-2xl animate-in fade-in-0 zoom-in-95">
                             <DropdownMenuItem 
                               className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-[10px] font-bold text-success hover:bg-success/10 transition-colors uppercase cursor-pointer"
-                              onClick={async () => { await supabase.from(activeTab === 'subjects' ? 'profiles' : 'admins').update({ status: 'active' }).eq('id', u.id); fetchData(); }}
+                              onClick={async () => { await supabase.from('profiles').update({ status: 'active' }).eq('id', u.id); fetchData(); }}
                             >
                               <UserCheck className="w-3.5 h-3.5" /> Approve Access
                             </DropdownMenuItem>
                             
                             <DropdownMenuItem 
-                              className="flex items-center gap-2.5 px-3 py-2 rounded-2xl text-[10px] font-bold text-orange-400 hover:bg-orange-500/10 transition-colors uppercase cursor-pointer"
-                              onClick={async () => { await supabase.from(activeTab === 'subjects' ? 'profiles' : 'admins').update({ status: 'inactive' }).eq('id', u.id); fetchData(); }}
+                              className="flex items-center gap-2.5 px-3 py-2 rounded-2xl text-[10px] font-bold text-destructive hover:bg-destructive/10 transition-colors uppercase cursor-pointer"
+                              onClick={async () => { await supabase.from('profiles').update({ status: 'declined' }).eq('id', u.id); fetchData(); }}
                             >
-                              <Ban className="w-3.5 h-3.5" /> Restrict Access
+                              <Ban className="w-3.5 h-3.5" /> Decline Access
+                            </DropdownMenuItem>
+
+                            <DropdownMenuItem 
+                              className="flex items-center gap-2.5 px-3 py-2 rounded-2xl text-[10px] font-bold text-orange-400 hover:bg-orange-500/10 transition-colors uppercase cursor-pointer"
+                              onClick={async () => { await supabase.from('profiles').update({ status: 'blocked' }).eq('id', u.id); fetchData(); }}
+                            >
+                              <ShieldAlert className="w-3.5 h-3.5" /> Block Identity
                             </DropdownMenuItem>
                             
                             <div className="h-px bg-white/5 my-1" />
