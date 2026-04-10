@@ -38,7 +38,28 @@ export function DashboardLayout() {
   // Admin Route Guard: block non-admins from /admin/* paths
   const isAdminRoute = location.pathname.startsWith("/admin");
   if (!authLoading && isAdminRoute && profile && !profile.is_admin) {
-    return <Navigate to="/dashboard" replace />;
+    return (
+      <div className="flex h-screen w-screen items-center justify-center bg-background">
+        <div className="text-center space-y-6">
+          <div className="inline-flex items-center justify-center w-24 h-24 rounded-full bg-destructive/10 mb-4">
+            <Shield className="w-12 h-12 text-destructive animate-pulse" />
+          </div>
+          <h1 className="text-7xl font-black text-foreground tracking-tighter">404</h1>
+          <div className="space-y-2">
+             <p className="text-lg text-foreground uppercase tracking-[0.2em] font-black">ACCESS DENIED / NOT FOUND</p>
+             <p className="text-xs text-muted-foreground uppercase tracking-widest font-bold max-w-sm mx-auto leading-relaxed">
+               You are attempting to breach a secure sector. Your clearance level is insufficient for this route.
+             </p>
+          </div>
+          <button 
+            onClick={() => navigate('/dashboard')}
+            className="mt-8 px-8 py-4 bg-primary text-primary-foreground hover:bg-primary/90 rounded-2xl uppercase tracking-[0.2em] text-[11px] font-black transition-all shadow-[0_0_20px_rgba(168,240,198,0.2)]"
+          >
+            RETURN TO SAFE SECTOR
+          </button>
+        </div>
+      </div>
+    );
   }
 
   // Search State

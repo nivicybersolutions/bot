@@ -29,27 +29,36 @@ const UserManagement = () => {
     try {
       setLoading(true);
       const table = activeTab === 'subjects' ? 'profiles' : 'admins';
+
+      // Build query with a 5-second timeout to prevent infinite hang
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5000);
+
       let query = supabase
         .from(table)
         .select('*')
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false })
+        .abortSignal(controller.signal);
 
       if (activeTab === 'subjects' && activeLevel !== 'all') {
         query = query.eq('level', activeLevel);
       }
 
       const { data, error } = await query;
-      console.log(`[UserManagement] Fetched ${table}:`, data, error);
-      
+      clearTimeout(timeout);
+
       if (error) {
-        toast.error(`Matrix Sync Error: ${error.message}`);
         console.error("Supabase Error:", error);
+        // Don't toast on abort
+        if (error.message !== 'The operation was aborted.') {
+          toast.error(`Matrix Sync Error: ${error.message}`);
+        }
       }
-      
-      if (data) setItems(data);
+
+      setItems(data || []);
     } catch (err: any) {
-      console.error("[UserManagement] Unhandled Fetch Error:", err);
-      toast.error(err?.message || "Critical failure during matrix synchronization.");
+      console.error("[UserManagement] Fetch Error:", err);
+      setItems([]);
     } finally {
       setLoading(false);
     }
@@ -58,6 +67,16 @@ const UserManagement = () => {
   useEffect(() => {
     fetchData();
   }, [activeTab, activeLevel]);
+
+  // SAFETY NET: If loading is stuck for more than 8 seconds, force-kill it
+  useEffect(() => {
+    if (!loading) return;
+    const safetyNet = setTimeout(() => {
+      console.warn("[UserManagement] Safety net triggered — forcing loading off.");
+      setLoading(false);
+    }, 8000);
+    return () => clearTimeout(safetyNet);
+  }, [loading]);
 
   const handlePromote = async (user: any) => {
     try {
@@ -69,13 +88,37 @@ const UserManagement = () => {
         if (error.code === '23505') return toast.info(`${user.full_name} is already a Master Admin.`);
         throw error;
       };
-      
-      // Also update is_admin flag in profiles if the column exists or just for UI consistency
       await supabase.from('profiles').update({ role: 'digital_forensic', level: 3 }).eq('id', user.id);
       toast.success(`${user.full_name} promoted to Master Admin.`);
-      if (activeTab === 'admins') fetchData();
+      await fetchData();
     } catch (err: any) {
       toast.error(err.message || "Failed to promote user.");
+    }
+  };
+
+  const handleUpdateStatus = async (userId: string, newStatus: string) => {
+    try {
+      const { error } = await supabase.from('profiles').update({ status: newStatus }).eq('id', userId);
+      if (error) throw error;
+      toast.success(`Identity marked as: ${newStatus.toUpperCase()}`);
+      await fetchData();
+    } catch (err: any) {
+      console.error(err);
+      toast.error(err.message || `Failed to update status to ${newStatus}`);
+    }
+  };
+
+  const handleDeleteEntry = async (userId: string) => {
+    if (!confirm("PURGE ENTRY? This action is irreversible.")) return;
+    try {
+      const table = activeTab === 'subjects' ? 'profiles' : 'admins';
+      const { error } = await supabase.from(table).delete().eq('id', userId);
+      if (error) throw error;
+      toast.success(`Entry successfully purged from ${table.toUpperCase()}`);
+      await fetchData();
+    } catch (err: any) {
+      console.error(err);
+      toast.error(err.message || "Failed to purge entry.");
     }
   };
 
@@ -84,38 +127,28 @@ const UserManagement = () => {
     if (submitting) return;
     setSubmitting(true);
     try {
-      // Step 1: Create auth user
-      const { data: { user: authUser }, error: authError } = await supabase.auth.signUp({
+      const { data: { session } } = await supabase.auth.getSession();
+      
+      const response = await fetch('/api/admin/create-user', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session?.access_token}`
+        },
+        body: JSON.stringify({
           email: newUser.email,
           password: newUser.password,
-          options: { data: { full_name: newUser.full_name, phone: newUser.phone } }
-      });
-      if (authError) throw authError;
-
-      const userId = authUser?.id;
-      if (!userId) {
-        // Email confirmation required — profile will be set up when they confirm
-        toast.info(`Invite sent to ${newUser.email}. Profile will activate on confirmation.`);
-        setIsModalOpen(false);
-        return;
-      }
-
-      // Step 2: Upsert into profiles (insert if not exists, update if exists)
-      const { error: profileError } = await supabase.from('profiles').upsert({
-          id: userId,
           full_name: newUser.full_name,
-          email: newUser.email,
           phone: newUser.phone,
-          role: newUser.role.toLowerCase(),
-          level: newUser.level,
-          department: newUser.department,
-          status: 'pending',
-          credits: 0,
-          is_admin: false,
-      }, { onConflict: 'id' });
-      if (profileError) throw profileError;
+          role: newUser.role,
+          level: newUser.level
+        })
+      });
 
-      toast.success(`✅ Subject Registered: ${newUser.full_name} added to ${newUser.department}.`);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Failed to create user.");
+
+      toast.success(`✅ Subject Registered: ${newUser.full_name} added successfully.`);
       setNewUser({ full_name: "", email: "", phone: "", password: "", role: "STUDENT", level: 1, department: "Cyber Cell" });
       setIsModalOpen(false);
       fetchData();
@@ -131,22 +164,29 @@ const UserManagement = () => {
     if (submitting) return;
     setSubmitting(true);
     try {
-      const { data: { user: authUser }, error: authError } = await supabase.auth.signUp({
+      const { data: { session } } = await supabase.auth.getSession();
+      
+      const response = await fetch('/api/admin/create-user', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session?.access_token}`
+        },
+        body: JSON.stringify({
           email: newAdmin.email,
           password: newAdmin.password,
-          options: { data: { full_name: newAdmin.full_name, phone: newAdmin.phone } }
+          full_name: newAdmin.full_name,
+          phone: newAdmin.phone,
+          role: 'digital_forensic',
+          level: 3
+        })
       });
-      if (authError) throw authError;
 
-      const userId = authUser?.id;
-      if (!userId) {
-        toast.info(`Invite sent to ${newAdmin.email}. Admin access pending email confirmation.`);
-        setIsModalOpen(false);
-        return;
-      }
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Failed to create user.");
 
       const { error: adminError } = await supabase.from('admins').upsert([{ 
-        id: userId, 
+        id: data.user.id, 
         full_name: newAdmin.full_name,
         email: newAdmin.email,
         phone: newAdmin.phone,
@@ -256,21 +296,21 @@ const UserManagement = () => {
                           <DropdownMenuContent align="end" className="w-[180px] p-2 bg-card/95 backdrop-blur-3xl border-white/10 shadow-2xl rounded-2xl animate-in fade-in-0 zoom-in-95">
                             <DropdownMenuItem 
                               className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-[10px] font-bold text-success hover:bg-success/10 transition-colors uppercase cursor-pointer"
-                              onClick={async () => { await supabase.from('profiles').update({ status: 'active' }).eq('id', u.id); fetchData(); }}
+                              onClick={() => handleUpdateStatus(u.id, 'active')}
                             >
                               <UserCheck className="w-3.5 h-3.5" /> Approve Access
                             </DropdownMenuItem>
                             
                             <DropdownMenuItem 
                               className="flex items-center gap-2.5 px-3 py-2 rounded-2xl text-[10px] font-bold text-destructive hover:bg-destructive/10 transition-colors uppercase cursor-pointer"
-                              onClick={async () => { await supabase.from('profiles').update({ status: 'declined' }).eq('id', u.id); fetchData(); }}
+                              onClick={() => handleUpdateStatus(u.id, 'declined')}
                             >
                               <Ban className="w-3.5 h-3.5" /> Decline Access
                             </DropdownMenuItem>
 
                             <DropdownMenuItem 
                               className="flex items-center gap-2.5 px-3 py-2 rounded-2xl text-[10px] font-bold text-orange-400 hover:bg-orange-500/10 transition-colors uppercase cursor-pointer"
-                              onClick={async () => { await supabase.from('profiles').update({ status: 'blocked' }).eq('id', u.id); fetchData(); }}
+                              onClick={() => handleUpdateStatus(u.id, 'blocked')}
                             >
                               <ShieldAlert className="w-3.5 h-3.5" /> Block Identity
                             </DropdownMenuItem>
@@ -279,7 +319,7 @@ const UserManagement = () => {
                             
                             <DropdownMenuItem 
                               className="flex items-center gap-2.5 px-3 py-2 rounded-2xl text-[10px] font-bold text-destructive hover:bg-destructive/10 transition-all uppercase cursor-pointer"
-                              onClick={async () => { if(confirm(`Purge entry?`)) { await supabase.from(activeTab === 'subjects' ? 'profiles' : 'admins').delete().eq('id', u.id); fetchData(); } }}
+                              onClick={() => handleDeleteEntry(u.id)}
                             >
                               <Trash2 className="w-3.5 h-3.5" /> Purge Matrix
                             </DropdownMenuItem>

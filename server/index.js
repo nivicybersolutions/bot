@@ -3,8 +3,10 @@ import cors from 'cors';
 
 import path from 'path';
 import fs from 'fs-extra';
-import 'dotenv/config';
+import dotenv from 'dotenv';
+dotenv.config({ path: ['.env.local', '.env'] });
 import { fileURLToPath } from 'url';
+import { createClient } from '@supabase/supabase-js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -275,6 +277,159 @@ app.all('/api-proxy', async (req, res) => {
     return res.status(502).json({ error: `Proxy bridge failure: ${err.message}` });
   }
 });
+// --- SUPABASE ADMIN CLIENT (SERVICE ROLE - NEVER EXPOSE TO FRONTEND) ---
+
+const SUPABASE_URL = process.env.SUPABASE_URL;
+const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY;
+
+let supabaseAdmin = null;
+let supabaseAnon = null;
+
+if (SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY) {
+  supabaseAdmin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
+    auth: { autoRefreshToken: false, persistSession: false }
+  });
+  console.log('[SUPABASE] Admin client initialized with service role.');
+} else {
+  console.warn('[SUPABASE] Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY — admin endpoints disabled.');
+}
+
+if (SUPABASE_URL && SUPABASE_ANON_KEY) {
+  supabaseAnon = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+}
+
+// --- ADMIN AUTH MIDDLEWARE ---
+// Verifies the caller is a valid admin by checking their JWT against the admins table
+const requireAdmin = async (req, res, next) => {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return res.status(401).json({ error: 'Missing authorization header.' });
+  }
+
+  const token = authHeader.split(' ')[1];
+
+  try {
+    // Verify the JWT and get the user
+    const { data: { user }, error } = await supabaseAdmin.auth.getUser(token);
+    if (error || !user) {
+      return res.status(401).json({ error: 'Invalid or expired token.' });
+    }
+
+    // Check if the user is in the admins table
+    const { data: adminData, error: adminError } = await supabaseAdmin
+      .from('admins')
+      .select('id')
+      .eq('id', user.id)
+      .maybeSingle();
+
+    if (adminError || !adminData) {
+      return res.status(403).json({ error: 'Access denied. Admin privileges required.' });
+    }
+
+    req.adminUser = user;
+    next();
+  } catch (err) {
+    return res.status(500).json({ error: 'Authentication verification failed.' });
+  }
+};
+
+// --- SECURE USER CREATION ENDPOINT ---
+app.post('/api/admin/create-user', requireAdmin, async (req, res) => {
+  if (!supabaseAdmin) {
+    return res.status(503).json({ error: 'Supabase admin client not configured. Check server env vars.' });
+  }
+
+  const { email, password, full_name, phone, role, level } = req.body;
+
+  // Validation
+  if (!email || !password) {
+    return res.status(400).json({ error: 'Email and password are required.' });
+  }
+  if (password.length < 6) {
+    return res.status(400).json({ error: 'Password must be at least 6 characters.' });
+  }
+
+  const validLevels = [1, 2, 3];
+  const userLevel = validLevels.includes(Number(level)) ? Number(level) : 1;
+
+  let createdAuthUser = null;
+
+  try {
+    // STEP 1: Create user in Supabase Auth (bypasses email confirmation)
+    const { data: authData, error: authError } = await supabaseAdmin.auth.admin.createUser({
+      email,
+      password,
+      email_confirm: true, // Auto-confirm so admin-created users can log in immediately
+      user_metadata: { full_name: full_name || '', phone: phone || '' }
+    });
+
+    if (authError) {
+      // Handle duplicate email
+      if (authError.message?.includes('already been registered') || authError.message?.includes('already exists')) {
+        return res.status(409).json({ error: `Email ${email} is already registered in the system.` });
+      }
+      throw authError;
+    }
+
+    createdAuthUser = authData.user;
+    if (!createdAuthUser?.id) {
+      throw new Error('Auth user created but no ID returned.');
+    }
+
+    console.log(`[USER_CREATE] Auth user created: ${createdAuthUser.id} (${email})`);
+
+    // STEP 2: Insert into profiles table
+    const { error: profileError } = await supabaseAdmin.from('profiles').upsert({
+      id: createdAuthUser.id,
+      full_name: full_name || '',
+      email: email,
+      phone: phone || '',
+      role: (role || 'student').toLowerCase(),
+      level: userLevel,
+      status: 'active', // Admin-created users are active immediately
+      credits: 0,
+      is_admin: false,
+    }, { onConflict: 'id' });
+
+    if (profileError) {
+      // ROLLBACK: Delete the auth user since profile creation failed
+      console.error(`[USER_CREATE] Profile insert failed, rolling back auth user: ${createdAuthUser.id}`);
+      await supabaseAdmin.auth.admin.deleteUser(createdAuthUser.id);
+      throw profileError;
+    }
+
+    console.log(`[USER_CREATE] Profile synced for: ${email} | Level: L${userLevel} | Role: ${role || 'student'}`);
+
+    // STEP 3: Return success (never return sensitive data)
+    return res.status(201).json({
+      success: true,
+      message: `User ${full_name || email} created successfully.`,
+      user: {
+        id: createdAuthUser.id,
+        email: email,
+        level: userLevel,
+        role: (role || 'student').toLowerCase(),
+        status: 'active'
+      }
+    });
+
+  } catch (err) {
+    console.error('[USER_CREATE] Error:', err.message);
+
+    // If we created an auth user but something else failed, clean up
+    if (createdAuthUser?.id) {
+      try {
+        await supabaseAdmin.auth.admin.deleteUser(createdAuthUser.id);
+        console.log(`[USER_CREATE] Rolled back auth user: ${createdAuthUser.id}`);
+      } catch (rollbackErr) {
+        console.error('[USER_CREATE] Rollback failed:', rollbackErr.message);
+      }
+    }
+
+    return res.status(500).json({ error: err.message || 'User creation failed.' });
+  }
+});
 
 app.get('/api/health', (req, res) => {
   res.send('Chitragupta Backend is Online');
@@ -283,7 +438,7 @@ app.get('/api/health', (req, res) => {
 export default app;
 
 if (process.env.NODE_ENV !== 'production' && process.argv[1] && process.argv[1].endsWith('index.js')) {
-  const host = process.env.HOST || '127.0.0.1';
+  const host = process.env.HOST || '0.0.0.0';
   app.listen(port, host, () => {
     console.log(`Backend server running at http://${host}:${port}`);
   });

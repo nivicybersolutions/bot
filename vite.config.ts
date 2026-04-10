@@ -12,18 +12,14 @@ export default defineConfig(({ mode }: { mode: string }) => ({
     hmr: {
       overlay: false,
     },
-    // Proxy is now handled dynamically by Express middleware in server/index.js
-    // See the /api-proxy route there
+    proxy: {
+      '/api': 'http://127.0.0.1:3001',
+      '/api-proxy': 'http://127.0.0.1:3001'
+    }
   },
 
   plugins: [
-    react(), 
-    {
-      name: 'express-plugin',
-      configureServer(server: ViteDevServer) {
-        server.middlewares.use(expressApp);
-      }
-    }
+    react()
   ],
   resolve: {
     alias: {
