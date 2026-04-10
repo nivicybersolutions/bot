@@ -5,7 +5,19 @@
       "destination": "/favicon.png"
     },
     {
-      "source": "/((?!favicon.ico|favicon.png|manifest.json|robots.txt|sitemap.xml|assets/|.*\\.(?:css|js|png|jpg|jpeg|gif|svg|ico|json)).*)",
+      "source": "/api/(.*)",
+      "destination": "/api/index.js"
+    },
+    {
+      "source": "/api-proxy",
+      "destination": "/api/index.js"
+    },
+    {
+      "source": "/api-proxy/(.*)",
+      "destination": "/api/index.js"
+    },
+    {
+      "source": "/((?!favicon.ico|favicon.png|manifest.json|robots.txt|sitemap.xml|api/|api-proxy|assets/|.*\\.(?:css|js|png|jpg|jpeg|gif|svg|ico|json)).*)",
       "destination": "/index.html"
     }
   ]

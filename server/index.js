@@ -216,7 +216,11 @@ app.post('/api/register-vector', async (req, res) => {
   }
 
   SECURE_VECTORS[key] = value;
-  fs.writeJsonSync(VECTORS_FILE, SECURE_VECTORS, { spaces: 2 });
+  try {
+    fs.writeJsonSync(VECTORS_FILE, SECURE_VECTORS, { spaces: 2 });
+  } catch (err) {
+    console.warn('[VECTOR] Could not persist vector to disk (Vercel read-only FS):', err.message);
+  }
   res.json({ success: true });
 });
 
@@ -248,7 +252,7 @@ app.all('/api-proxy', async (req, res) => {
         'Referer': `https://${targetHost}/`,
         'Origin': `https://${targetHost}`,
       },
-      signal: AbortSignal.timeout(15000)
+      signal: AbortSignal.timeout(45000)
     };
 
     if (['POST', 'PUT', 'PATCH'].includes(req.method)) {

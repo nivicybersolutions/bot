@@ -35,10 +35,16 @@ const SubModuleLaunch = () => {
   const actionCost = moduleCosts[resolvedAction] || 5;
 
   const _baseResolveTemplate = (template: string, val: string) => {
-    return template
+    let result = template
       .replace(/{term}/g, encodeURIComponent(val))
       .replace(/{{term}}/g, encodeURIComponent(val))
       .replace(/{{input}}/g, encodeURIComponent(val));
+      
+    // Auto-append if the database entry missed the placeholder but ends with parameter assignment
+    if (!template.includes('term}') && !template.includes('input}') && template.endsWith('=')) {
+      result = result + encodeURIComponent(val);
+    }
+    return result;
   };
 
   const handleLaunch = async (e: React.FormEvent) => {
@@ -67,24 +73,73 @@ const SubModuleLaunch = () => {
       };
       const categoryDisplayName = categoryMap[category || ""] || "";
 
-      // 2. Fetch Nodes from Global Registry (Supabase)
-      console.log(`[Neural Bridge] Requesting Vectors for ${categoryDisplayName}...`);
-      const { data: nodes, error: fetchError } = await supabase
-        .from('api_nodes')
-        .select('*')
-        .eq('status', 'CONNECTED');
+      // 2. Fetch Nodes with Global Cache & Ultra-Fast Fallback (1.5s)
+      console.log(`[Neural Bridge] Resolving Vectors for ${categoryDisplayName}...`);
+      
+      const getCachedNodes = () => {
+        try {
+          const cached = sessionStorage.getItem('chitragupta_nodes_cache');
+          return cached ? JSON.parse(cached) : null;
+        } catch (e) { return null; }
+      };
 
-      if (fetchError) throw new Error("Global Registry Offline: " + fetchError.message);
+      const setCachedNodes = (data: any) => {
+        try { sessionStorage.setItem('chitragupta_nodes_cache', JSON.stringify(data)); } catch (e) {}
+      };
+
+      let nodes = getCachedNodes();
+
+      if (!nodes) {
+        const nodeFetchTask = async () => {
+          try {
+            const { data } = await supabase.from('api_nodes').select('*').eq('status', 'CONNECTED');
+            return data || [];
+          } catch (e) { return []; }
+        };
+
+        const fastTimeout = new Promise((_, reject) => 
+          setTimeout(() => reject(new Error("Fast-track fallback activated.")), 1500)
+        );
+
+        try {
+          nodes = await Promise.race([nodeFetchTask(), fastTimeout]) as any;
+          if (nodes && nodes.length > 0) setCachedNodes(nodes);
+        } catch (err) {
+          console.warn("[Neural Bridge] Using Fast-Track Neural Fallback.");
+        }
+      }
+
+      // 2.1 Final System Fallback Registry
+      if (!nodes || nodes.length === 0) {
+        nodes = [
+          {
+            module: "PHONE INTELLIGENCE",
+            action: "BREACH DATA",
+            url: "https://www.zephrexdigital.site/api?key=ZEPH-OT3C5&type=PHONE&term={{input}}",
+            method: "GET",
+            status: "CONNECTED"
+          },
+          {
+             module: "PHONE INTELLIGENCE",
+             action: "CARRIER INFO",
+             url: "https://www.zephrexdigital.site/api?key=ZEPH-XGO26&type=CARRIER&term={{input}}",
+             method: "GET",
+             status: "CONNECTED"
+          }
+        ];
+      }
+
+      console.log(`[Neural Bridge] Nodes Operational:`, nodes.length);
       
       const searchAction = String(resolvedAction).toUpperCase().trim();
       
-      // 3. Find matching node (Precedence: Action Node > Category Master Node)
-      let node = nodes?.find((n: any) => 
+      // 3. Find matching node
+      let node = nodes.find((n: any) => 
         String(n.action ?? '').toUpperCase().trim() === searchAction
       );
 
       if (!node && categoryDisplayName) {
-        node = nodes?.find((n: any) => n.module === categoryDisplayName);
+        node = nodes.find((n: any) => n.module === categoryDisplayName);
       }
 
       let executionData;
@@ -93,16 +148,16 @@ const SubModuleLaunch = () => {
       let headers: Record<string, string> = {};
       let body: any = null;
 
-      // 4. Resolve Configuration (Node or System Default)
+      // 4. Resolve Configuration
       if (node) {
         finalUrl = node.url || "";
         method = node.method || "GET";
         try {
-          headers = { ...node.headers };
-        } catch (e) { console.error("Header Parse Error", e); }
+          headers = typeof node.headers === 'string' ? JSON.parse(node.headers) : (node.headers || {});
+        } catch (e) { headers = {}; }
         if (node.body_template) body = node.body_template;
       } else {
-        throw new Error(`NO ACTIVE VECTOR FOUND FOR ${categoryDisplayName}. PLEASE CONFIGURE IN ADMIN PANEL.`);
+        throw new Error(`NO ACTIVE VECTOR FOUND FOR ${categoryDisplayName}.`);
       }
 
 
@@ -147,7 +202,8 @@ const SubModuleLaunch = () => {
       const response = await fetch(proxyPath, {
         method,
         headers,
-        body: method !== "GET" ? body : undefined
+        body: method !== "GET" ? body : undefined,
+        signal: AbortSignal.timeout(45000)
       });
 
       if (!response.ok) {

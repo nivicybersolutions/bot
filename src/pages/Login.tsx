@@ -1,7 +1,7 @@
-import { useState, useEffect } from "react";
-import { useNavigate, Link } from "react-router-dom";
-import { Mail, Lock, Eye, EyeOff, Shield, ArrowRight, RefreshCcw, CheckCircle2, MonitorSmartphone } from "lucide-react";
-import { motion, useMotionValue, useTransform, useSpring, AnimatePresence } from "framer-motion";
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { Mail, Lock, Eye, EyeOff, RefreshCcw } from "lucide-react";
+import { motion, useMotionValue, useTransform, useSpring } from "framer-motion";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
 import logo from "@/assets/logo.png";
@@ -9,13 +9,10 @@ import logo from "@/assets/logo.png";
 const Login = () => {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [otpToken, setOtpToken] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
-  const [step, setStep] = useState<"credentials" | "mac" | "otp">("credentials");
-  const [tempProfile, setTempProfile] = useState<any>(null);
   
-  const { signInWithPassword, fetchProfile, sendOtp, verifyOtp } = useAuth();
+  const { signInWithPassword, fetchProfile } = useAuth();
   const navigate = useNavigate();
 
   // Parallax effect
@@ -37,76 +34,40 @@ const Login = () => {
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsProcessing(true);
+    const toastId = toast.loading("Authenticating credentials...");
 
-    const loginPromise = async () => {
-      // PHASE 1: EMAIL + PASSCODE
-      const { error: authError, user } = await signInWithPassword(email, password);
-      if (authError) throw authError;
-      if (!user) throw new Error("No user returned from matrix.");
-
-      const dbProfile = await fetchProfile(user.id);
-      
-      if (dbProfile?.status === 'blocked') throw new Error("BLOCKED: Identity flagged by Command Center.");
-      if (dbProfile?.status === 'declined') throw new Error("DECLINED: Registration request rejected.");
-      if (dbProfile?.status === 'pending') throw new Error("PENDING: Identity awaits Admin Approval.");
-
-      return dbProfile;
-    };
-
-    toast.promise(loginPromise(), {
-      loading: "Establishing secure link... (Grid may take ~15s to wake on cold boot)",
-      success: (dbProfile) => {
-        setIsProcessing(false);
-        const targetRoute = dbProfile?.is_admin ? "/admin" : "/dashboard";
-        navigate(targetRoute);
-        return "IDENTITY VERIFIED: Routing to Mainframe...";
-      },
-      error: (error: any) => {
-        setIsProcessing(false);
-        return error.message || "Invalid Matrix Credentials.";
-      }
-    });
-  };
-
-  const handleMacHandshake = () => {
-    setIsProcessing(true);
-    // SIMULATED HARDWARE BINDING
-    setTimeout(() => {
-      handleSendOtp();
-    }, 2000);
-  };
-
-  const handleSendOtp = async () => {
     try {
-      const phone = tempProfile.phone;
-      if (!phone) throw new Error("No phone vector found for this identity.");
+      console.log("[LOGIN] Initiating Supabase Handshake...");
       
-      const formattedPhone = phone.startsWith('+') ? phone : `+91${phone}`;
-      const { error: otpError } = await sendOtp(formattedPhone);
-      if (otpError) throw otpError;
+      // Enforce a strict 15-second timeout to prevent infinite hanging
+      const timeoutPromise = new Promise((_, reject) => 
+        setTimeout(() => reject(new Error("Connection to secure matrix timed out. Please check your network or API keys.")), 15000)
+      );
 
-      toast.success(`Hardware verified. Sending OTP to ${phone.slice(-4)}`);
-      setStep("otp");
+      const loginTask = async () => {
+        const { error: authError, user } = await signInWithPassword(email, password);
+        console.log("[LOGIN] Auth Response:", { authError, userId: user?.id });
+        if (authError) throw authError;
+        if (!user) throw new Error("No user returned from matrix.");
+
+        const dbProfile = await fetchProfile(user.id);
+        console.log("[LOGIN] Profile fetched:", dbProfile);
+        
+        if (dbProfile?.status === 'blocked') throw new Error("BLOCKED: Identity flagged by Command Center.");
+        if (dbProfile?.status === 'declined') throw new Error("DECLINED: Registration request rejected.");
+        if (dbProfile?.status === 'pending') throw new Error("PENDING: Identity awaits Admin Approval.");
+
+        return dbProfile;
+      };
+
+      const dbProfile = await Promise.race([loginTask(), timeoutPromise]) as any;
+
+      toast.success("Authentication successful.", { id: toastId });
+      const targetRoute = dbProfile?.is_admin ? "/admin" : "/dashboard";
+      navigate(targetRoute, { replace: true });
     } catch (error: any) {
-      toast.error(error.message || "OTP transmission failed.");
-    } finally {
-      setIsProcessing(false);
-    }
-  };
-
-  const handleVerifyOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsProcessing(true);
-    try {
-      const phone = tempProfile.phone;
-      const formattedPhone = phone.startsWith('+') ? phone : `+91${phone}`;
-      const { error: verifyError } = await verifyOtp(formattedPhone, otpToken);
-      if (verifyError) throw verifyError;
-
-      toast.success("TRIPLE-TIER VERIFIED: Accessing Mainframe...");
-      navigate("/dashboard");
-    } catch (error: any) {
-      toast.error(error.message || "Invalid Verification Key.");
+      console.error("[LOGIN] Failure:", error);
+      toast.error(error?.message || "Invalid Matrix Credentials.", { id: toastId });
     } finally {
       setIsProcessing(false);
     }
@@ -120,72 +81,38 @@ const Login = () => {
             <img src={logo} alt="Cyber Chitragupta" className="w-24 h-24 object-contain" />
           </div>
           <h1 className="text-[20px] font-bold tracking-[0.3em] text-white uppercase drop-shadow-[0_0_15px_rgba(255,255,255,0.4)]">CYBER CHITRAGUPTA</h1>
-          <p className="text-[10px] text-white/50 mt-1.5 font-bold tracking-[0.2em] uppercase opacity-70">Hardware Bonded Access Protocol</p>
+          <p className="text-[10px] text-white/50 mt-1.5 font-bold tracking-[0.2em] uppercase opacity-70">Secure Login Portal</p>
         </motion.div>
 
         <motion.div className="glass-panel rounded-[2.5rem] p-8 shadow-[0_40px_100px_rgba(0,0,0,0.9)] border border-white/5 relative bg-[#111111]/30" style={{ transform: "translateZ(30px)" }} >
-          <AnimatePresence mode="wait">
-            {step === "credentials" ? (
-              <motion.div key="creds" initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }} className="space-y-6" >
-                <form onSubmit={handleLoginSubmit} className="space-y-5">
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-bold tracking-widest text-muted-foreground uppercase ml-1">Email Matrix</label>
-                    <div className="relative group">
-                      <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
-                      <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="mail@mainframe.osint" className="w-full bg-black/60 rounded-2xl pl-11 pr-4 py-3.5 text-xs text-white placeholder:text-muted-foreground/30 outline-none border border-white/5 focus:border-primary/40 transition-all" required />
-                    </div>
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-bold tracking-widest text-muted-foreground uppercase ml-1">Access Passcode</label>
-                    <div className="relative group">
-                      <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
-                      <input type={showPassword ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" className="w-full bg-black/60 rounded-2xl pl-11 pr-12 py-3.5 text-xs text-white placeholder:text-muted-foreground/30 outline-none border border-white/5 focus:border-primary/40 transition-all font-mono" required />
-                      <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-white" >
-                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
-                    </div>
-                  </div>
-                  <motion.button whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }} type="submit" disabled={isProcessing} className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] hover:brightness-110 flex items-center justify-center gap-3 shadow-[0_0_20px_rgba(182,230,206,0.3)]" >
-                    {isProcessing ? <RefreshCcw className="w-4 h-4 animate-spin" /> : "Verify Identity Vector"}
-                  </motion.button>
-                </form>
-              </motion.div>
-            ) : step === "mac" ? (
-              <motion.div key="mac" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, x: 20 }} className="space-y-6 text-center" >
-                 <div className="bg-primary/5 border border-primary/10 p-6 rounded-[2rem] flex flex-col items-center">
-                    <MonitorSmartphone className="w-12 h-12 text-primary mb-4 animate-pulse" />
-                    <h3 className="text-sm font-bold text-white uppercase tracking-widest">Hardware Handshake</h3>
-                    <p className="text-[10px] text-muted-foreground mt-2 font-mono uppercase">Detecting Node MAC Address...</p>
-                 </div>
-                 <motion.button onClick={handleMacHandshake} whileHover={{ scale: 1.02 }} className="w-full py-4 bg-white/5 border border-white/10 rounded-2xl text-[11px] font-black uppercase tracking-widest hover:bg-white/10 transition-all">
-                    {isProcessing ? <RefreshCcw className="w-4 h-4 animate-spin mx-auto" /> : "Initialize Hardware Verification"}
-                 </motion.button>
-              </motion.div>
-            ) : (
-              <motion.div key="otp" initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="space-y-6" >
-                <div className="flex items-center gap-2 mb-4 text-[#3ecf70] bg-success/5 border border-success/10 p-3 rounded-2xl justify-center font-mono">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span className="text-[9px] uppercase font-bold tracking-[0.2em] animate-pulse">Hardware Node Bonded</span>
+          <motion.div initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} className="space-y-6" >
+            <form onSubmit={handleLoginSubmit} className="space-y-5">
+              <div className="space-y-2">
+                <label className="text-[10px] font-bold tracking-widest text-muted-foreground uppercase ml-1">Email Matrix</label>
+                <div className="relative group">
+                  <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
+                  <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="mail@mainframe.osint" className="w-full bg-black/60 rounded-2xl pl-11 pr-4 py-3.5 text-xs text-white placeholder:text-muted-foreground/30 outline-none border border-white/5 focus:border-primary/40 transition-all" required />
                 </div>
-                <form onSubmit={handleVerifyOtp} className="space-y-6">
-                  <div className="space-y-3">
-                    <label className="text-[10px] font-bold tracking-widest uppercase text-muted-foreground text-center block">Enter 6-digit verification key</label>
-                    <input type="text" maxLength={6} autoFocus value={otpToken} onChange={(e) => setOtpToken(e.target.value.replace(/\D/g, ""))} placeholder="0 0 0 0 0 0" className="w-full bg-black/60 rounded-2xl px-4 py-5 text-center text-2xl tracking-[0.6em] font-mono text-white outline-none border border-white/10 focus:border-primary transition-all shadow-inner" required />
-                    <button type="button" onClick={() => setStep("credentials")} className="text-[9px] font-bold text-muted-foreground uppercase hover:text-white underline underline-offset-4 tracking-tighter" >
-                        ← Reset Matrix Sequence
-                    </button>
-                  </div>
-                  <motion.button whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }} type="submit" disabled={isProcessing} className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] shadow-[0_0_20px_rgba(182,230,206,0.3)]" >
-                    {isProcessing ? <RefreshCcw className="w-4 h-4 animate-spin" /> : "Establish Secure Session"}
-                  </motion.button>
-                </form>
-              </motion.div>
-            )}
-          </AnimatePresence>
+              </div>
+              <div className="space-y-2">
+                <label className="text-[10px] font-bold tracking-widest text-muted-foreground uppercase ml-1">Access Passcode</label>
+                <div className="relative group">
+                  <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
+                  <input type={showPassword ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" className="w-full bg-black/60 rounded-2xl pl-11 pr-12 py-3.5 text-xs text-white placeholder:text-muted-foreground/30 outline-none border border-white/5 focus:border-primary/40 transition-all font-mono" required />
+                  <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-white" >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+              <motion.button whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }} type="submit" disabled={isProcessing} className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] hover:brightness-110 flex items-center justify-center gap-3 shadow-[0_0_20px_rgba(182,230,206,0.3)]" >
+                {isProcessing ? <RefreshCcw className="w-4 h-4 animate-spin" /> : "Verify Identity Vector"}
+              </motion.button>
+            </form>
+          </motion.div>
         </motion.div>
 
         <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1 }} className="text-center text-[9px] text-muted-foreground font-black uppercase tracking-[0.3em] mt-8 opacity-40" >
-          Protected by Layer 3 Protocool • Triple-Tier Encryption
+          Protected by Layer 3 Protocool
         </motion.p>
       </motion.div>
     </div>

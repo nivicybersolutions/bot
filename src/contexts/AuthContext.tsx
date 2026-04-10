@@ -133,8 +133,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const signInWithPassword = async (email: string, password: string) => {
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-    return { error, user: data.user };
+    try {
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+      return { error, user: data?.user || null };
+    } catch (e: any) {
+      return { error: e, user: null };
+    }
   };
 
   const signUp = async (email: string, password: string, fullName: string, phone: string, role: UserRole) => {
