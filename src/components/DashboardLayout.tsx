@@ -6,6 +6,7 @@ import { useLocation, Outlet, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { supabase } from "@/lib/supabase";
 import { useAccessControl } from "@/hooks/useAccessControl";
+import { useTheme } from "@/hooks/useTheme";
 
 const NAV_ITEMS = [
   { id: "phone", name: "Phone Intelligence", path: "/phone-intel", category: "Engine", icon: Phone },
@@ -29,6 +30,8 @@ export function DashboardLayout() {
   const [isLoading, setIsLoading] = useState(true);
   const [currentTime, setCurrentTime] = useState(new Date());
   const { hasAccess } = useAccessControl();
+
+  const { theme } = useTheme();
 
   // Search State
   const [searchQuery, setSearchQuery] = useState("");
@@ -123,13 +126,23 @@ export function DashboardLayout() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
+  // Compute dynamic layout styles based on theme
+  const isImmersive = theme?.layout === 'immersive';
+  const isCompact = theme?.layout === 'compact';
+  const isMinimal = theme?.layout === 'minimal';
+  
+  const outerPadding = isImmersive ? 'p-0' : 'p-2 md:p-4 lg:p-6';
+  const maxWidth = isImmersive ? 'max-w-none rounded-none' : isCompact ? 'max-w-[1280px]' : 'max-w-[1600px]';
+  const borderRadius = isImmersive ? 'rounded-none' : 'rounded-[2rem] md:rounded-[2.5rem]';
+  const heightClass = isImmersive ? 'h-screen' : 'h-[94vh]';
+
   return (
-    <div className="flex min-h-screen w-full relative overflow-hidden items-center justify-center p-2 md:p-4 lg:p-6">
+    <div className={`flex min-h-screen w-full relative overflow-hidden items-center justify-center ${outerPadding}`}>
       <motion.div 
         initial={{ opacity: 0, scale: 0.95, y: 30 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ duration: 1.2, ease: [0.22, 1, 0.36, 1], delay: 0.3 }}
-        className="max-w-[1600px] w-full h-[94vh] glass-panel-subtle rounded-[2rem] md:rounded-[2.5rem] flex p-3 md:p-5 gap-3 md:gap-5 relative z-10 highlight-dashboard"
+        className={`${maxWidth} w-full ${heightClass} glass-panel-subtle flex ${isImmersive ? 'p-0' : 'p-3 md:p-5 gap-3 md:gap-5'} ${borderRadius} relative z-10 highlight-dashboard`}
       >
         <AnimatePresence>
           {isLeftOpen && (
@@ -242,9 +255,11 @@ export function DashboardLayout() {
           )}
         </AnimatePresence>
 
-        <div className={`absolute inset-y-0 right-0 z-50 p-3 lg:p-0 transform transition-transform duration-300 ease-in-out bg-background/90 backdrop-blur-xl lg:bg-transparent lg:backdrop-blur-none lg:relative lg:transform-none lg:flex h-full ${isRightOpen ? 'translate-x-0' : 'translate-x-full lg:translate-x-0'}`}>
-          <RightPanel />
-        </div>
+        {!(isCompact || isMinimal) && (
+          <div className={`absolute inset-y-0 right-0 z-50 transform transition-transform duration-300 ease-in-out bg-background/90 backdrop-blur-xl lg:bg-transparent lg:backdrop-blur-none lg:relative lg:transform-none lg:flex h-full ${isImmersive ? 'p-0' : 'p-3 lg:p-0'} ${isRightOpen ? 'translate-x-0' : 'translate-x-full lg:translate-x-0'}`}>
+            <RightPanel />
+          </div>
+        )}
       </motion.div>
     </div>
   );

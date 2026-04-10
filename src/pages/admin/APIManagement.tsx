@@ -597,49 +597,54 @@ const APIManagement = () => {
                   exit={{ opacity: 0, scale: 0.95 }}
                 >
                   <div 
-                    className={`bg-[#1a1a24]/80 border rounded-[2rem] overflow-hidden cursor-pointer group transition-all p-5 ${selectedNodeId === node.id ? 'border-primary/50' : 'border-white/5'}`}
+                    className={`bg-black/20 hover:bg-black/30 border rounded-2xl overflow-hidden cursor-pointer group transition-all p-3.5 px-5 ${selectedNodeId === node.id ? 'border-primary/40 shadow-[0_0_15px_rgba(168,240,198,0.1)]' : 'border-white/5 hover:border-white/10'}`}
                     onClick={() => handleOpenDrawer(node)}
                   >
-                    <div className="flex items-center justify-between gap-4">
-                      <div className="flex items-center gap-4 flex-shrink-0">
-                        <div className="w-14 h-14 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center">
-                          <StatusBadge status={node.status} />
+                    <div className="flex items-center gap-6">
+                      {/* Left: Icon & Name */}
+                      <div className="flex items-center gap-4 w-56 flex-shrink-0">
+                        <div className={`w-9 h-9 rounded-xl flex items-center justify-center border ${node.status === 'CONNECTED' ? 'bg-primary/10 text-primary border-primary/20' : node.status === 'PENDING' ? 'bg-yellow-400/10 text-yellow-400 border-yellow-400/20' : node.status === 'ERROR' ? 'bg-red-500/10 text-red-500 border-red-500/20' : 'bg-white/5 text-zinc-500 border-white/10'}`}>
+                          <Network size={15} />
                         </div>
                         <div>
-                          <h3 className="text-sm font-black tracking-widest uppercase mb-1">{node.name}</h3>
-                          <div className="flex items-center gap-2">
-                            <div className={`w-1.5 h-1.5 rounded-full ${node.status === 'CONNECTED' ? 'bg-primary' : node.status === 'PENDING' ? 'bg-yellow-400 animate-pulse' : 'bg-red-500'}`} />
-                            <span className="text-[10px] text-zinc-500 uppercase font-black tracking-widest">
-                               {node.status === 'CONNECTED' ? 'System Live' : node.status === 'PENDING' ? 'Syncing...' : node.status === 'ERROR' ? 'Protocol Error' : 'Offline'}
+                          <h3 className="text-xs font-black tracking-widest uppercase mb-1">{node.name}</h3>
+                          <div className="flex items-center gap-1.5">
+                            <div className={`w-1.5 h-1.5 rounded-full ${node.status === 'CONNECTED' ? 'bg-primary shadow-[0_0_5px_#a8f0c6]' : node.status === 'PENDING' ? 'bg-yellow-400 animate-pulse' : node.status === 'ERROR' ? 'bg-red-500' : 'bg-zinc-600'}`} />
+                            <span className="text-[9px] text-zinc-400 uppercase font-black tracking-widest">
+                               {node.status === 'CONNECTED' ? 'Live' : node.status === 'PENDING' ? 'Syncing...' : node.status === 'ERROR' ? 'Protocol Error' : 'Offline'}
                             </span>
                           </div>
                         </div>
                       </div>
 
-                      <div className="flex-1 px-6 border-l border-white/5 min-w-0">
-                        <p className="text-[10px] text-zinc-500 uppercase font-medium mb-1 tracking-widest">Op-Path</p>
-                        <p className="text-xs font-bold uppercase tracking-tight text-zinc-300 truncate">
-                          {node.module} <span className="text-zinc-600 px-1">/</span> {node.action}
-                        </p>
+                      {/* Middle: Op-Path */}
+                      <div className="flex-1 min-w-0 flex items-center">
+                        <div className="bg-white/[0.02] border border-white/[0.05] rounded-md px-3 py-1.5 truncate flex items-center">
+                          <span className="text-[9px] text-zinc-600 font-bold uppercase tracking-widest mr-3">Path</span>
+                          <span className="text-[10px] font-bold uppercase tracking-widest text-[#a8f0c6] truncate">
+                            {node.module} <span className="text-zinc-600 font-normal px-1">/</span> {node.action}
+                          </span>
+                        </div>
                       </div>
 
-                      <div className="flex items-center gap-4">
+                      {/* Right: Response & Controls */}
+                      <div className="flex items-center gap-5 flex-shrink-0">
                         {node.status === 'CONNECTED' && (
-                          <div className="text-right">
-                            <p className="text-[9px] text-zinc-600 uppercase font-black mb-1">Response</p>
-                            <p className="text-xs font-bold text-primary glow-text-mint">{node.latency}ms</p>
+                          <div className="flex flex-col items-end w-16">
+                            <p className="text-[8px] text-zinc-500 uppercase font-bold mb-0.5 tracking-widest">Latency</p>
+                            <p className="text-[11px] font-black tracking-wider text-primary drop-shadow-[0_0_5px_rgba(168,240,198,0.4)]">{node.latency}ms</p>
                           </div>
                         )}
                         <div className="flex items-center gap-2" onClick={e => e.stopPropagation()}>
                           <button 
                             onClick={() => handleTestNode(node.id)}
-                            className="p-3 rounded-xl bg-white/5 border border-white/5 hover:border-white/20 transition-all text-zinc-500 hover:text-white"
+                            className="p-2 rounded-lg border border-transparent hover:bg-white/5 hover:border-white/10 transition-all text-zinc-500 hover:text-white"
                           >
-                            <RefreshCw size={14} className={node.status === 'PENDING' ? 'animate-spin text-primary' : ''} />
+                            <RefreshCw size={13} className={node.status === 'PENDING' ? 'animate-spin text-primary' : ''} />
                           </button>
                           <button 
                             onClick={() => handleToggleConnect(node.id)}
-                            className={`px-6 h-12 rounded-xl text-[10px] font-black uppercase tracking-widest border transition-all ${node.status === 'CONNECTED' ? 'bg-red-500/10 border-red-500/20 text-red-500' : 'bg-primary/5 text-primary border-primary/20 hover:bg-primary/10'}`}
+                            className={`px-4 h-8 rounded-lg text-[9px] font-black uppercase tracking-widest border transition-all ${node.status === 'CONNECTED' ? 'bg-red-500/5 text-red-500 border-red-500/20 hover:bg-red-500/10' : 'bg-primary/5 text-primary border-primary/20 hover:bg-primary/10'}`}
                           >
                             {node.status === 'CONNECTED' ? 'Sever Node' : 'Bind Node'}
                           </button>
@@ -1008,10 +1013,10 @@ const RemoveButton = ({ onRemove }: { onRemove: () => void }) => {
         ) : (
           <button 
             onClick={() => setConfirm(true)}
-            className="p-2 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-500 hover:text-red-400 transition-all hover:border-red-500/30"
+            className="p-2 rounded-lg border border-transparent text-zinc-500 hover:text-red-400 hover:bg-red-500/10 hover:border-red-500/20 transition-all"
             title="Remove Node"
           >
-            <Trash2 size={12} />
+            <Trash2 size={13} />
           </button>
         )}
       </AnimatePresence>
@@ -1138,11 +1143,14 @@ const UniversalHandshakeModal = ({ onClose, onAdd, allModules, protocolRegistry 
       };
 
       let finalUrl = resolveTemplate(formData.url, testInput || "127.0.0.1");
-      const proxyPath = finalUrl.replace(/^https?:\/\/[^\/]+/, "/api-proxy");
+      const proxyPath = `/api-proxy?target=${encodeURIComponent(finalUrl)}`;
       
-      let headers: any = {};
+      let headers: Record<string, string> = {
+        'Content-Type': 'application/json'
+      };
       try {
-        headers = JSON.parse(formData.headers || "{}");
+        const parsedHeaders = JSON.parse(formData.headers || "{}");
+        headers = { ...headers, ...parsedHeaders };
       } catch (e) {}
 
       // Apply key to headers if applicable
@@ -1151,11 +1159,23 @@ const UniversalHandshakeModal = ({ onClose, onAdd, allModules, protocolRegistry 
           headers[k] = headers[k].replace("{{API_KEY}}", formData.key);
         }
       });
+      // specific request from user for undici example
+      if (formData.authType === 'bearer' && formData.key) {
+        headers['Authorization'] = `Bearer ${formData.key}`;
+      }
 
-      const response = await fetch(proxyPath, {
+      const requestInit: RequestInit = {
         method: formData.method,
         headers: headers
-      });
+      };
+
+      if (['POST', 'PUT'].includes(formData.method)) {
+        if (formData.bodyTemplate) {
+          requestInit.body = resolveTemplate(formData.bodyTemplate, testInput || "127.0.0.1");
+        }
+      }
+
+      const response = await fetch(proxyPath, requestInit);
 
       if (response.ok) {
         setTestStatus('SUCCESS');
@@ -1204,7 +1224,7 @@ const UniversalHandshakeModal = ({ onClose, onAdd, allModules, protocolRegistry 
       action: formData.action,
       status: registrationSuccess ? 'CONNECTED' : 'DISCONNECTED',
       latency: registrationSuccess ? 42 : null,
-      key: "MASKED_IN_FRONTEND", // Don't store actual key in localStorage for security
+      key: formData.key, // Save the actual key in the database securely
       envKey: formData.name,
       backups: formData.backups,
       latencyHistory: registrationSuccess ? [42] : [],

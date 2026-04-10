@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   Palette, Save, RotateCcw, Download, Upload, Check, AlertTriangle, 
-  Image as ImageIcon, Square, Sliders, Code, Layout
+  Image as ImageIcon, Square, Sliders, Code, Layout, PanelsTopLeft, CreditCard, PanelsRightBottom 
 } from 'lucide-react';
 import { useTheme, Theme } from '@/hooks/useTheme';
 import { toast } from 'sonner';
@@ -13,11 +13,17 @@ import hexPattern from '@/assets/patterns/hex.png';
 import circuitPattern from '@/assets/patterns/circuit.png';
 
 const PRESETS: Theme[] = [
-  { name: 'Cyber Mint', background: '#000000', primary: '#B0E4CC', secondary: '#0a0a0a', text: '#B0E4CC', bgType: 'solid' },
-  { name: 'Neon Twilight', background: '#050510', primary: '#6c63ff', secondary: '#101020', text: '#d1d1f1', bgType: 'gradient' },
-  { name: 'Red Protocol', background: '#0d0202', primary: '#ef4444', secondary: '#1a0505', text: '#fca5a5', bgType: 'solid' },
-  { name: 'Golden Node', background: '#0a0800', primary: '#f59e0b', secondary: '#1a1400', text: '#fef3c7', bgType: 'solid' },
-  { name: 'Emerald Grid', background: '#000803', primary: '#10b981', secondary: '#001a0a', text: '#d1fae5', bgType: 'pattern', bgPattern: gridPattern },
+  { name: 'Cyber Mint', background: '#000000', primary: '#a8f0c6', secondary: '#0a0a0a', text: '#a8f0c6', bgType: 'solid', layout: 'standard' },
+  { name: 'Neon Synth', background: '#050212', primary: '#f03a89', secondary: '#0c071d', text: '#fbd0e2', bgType: 'gradient', layout: 'immersive' },
+  { name: 'Red Protocol', background: '#0d0202', primary: '#ef4444', secondary: '#1a0505', text: '#fca5a5', bgType: 'solid', layout: 'compact' },
+  { name: 'Golden Node', background: '#0a0800', primary: '#f59e0b', secondary: '#1a1400', text: '#fef3c7', bgType: 'solid', layout: 'standard' },
+  { name: 'Emerald Grid', background: '#000803', primary: '#10b981', secondary: '#001a0a', text: '#d1fae5', bgType: 'pattern', bgPattern: gridPattern, layout: 'minimal' },
+  { name: 'Deep Oceanic', background: '#010c17', primary: '#0ea5e9', secondary: '#03172e', text: '#bae6fd', bgType: 'gradient', layout: 'standard' },
+  { name: 'Amethyst Vault', background: '#090310', primary: '#a855f7', secondary: '#150624', text: '#e9d5ff', bgType: 'solid', layout: 'compact' },
+  { name: 'Toxic Foundry', background: '#070b02', primary: '#84cc16', secondary: '#0e1704', text: '#d9f99d', bgType: 'pattern', bgPattern: hexPattern, layout: 'standard' },
+  { name: 'Solar Flare', background: '#120400', primary: '#f97316', secondary: '#240800', text: '#ffedd5', bgType: 'solid', layout: 'immersive' },
+  { name: 'Silver Ghost', background: '#080808', primary: '#94a3b8', secondary: '#111111', text: '#e2e8f0', bgType: 'gradient', layout: 'minimal' },
+  { name: 'Abyssal Red', background: '#0a0002', primary: '#be123c', secondary: '#1a0005', text: '#ffe4e6', bgType: 'pattern', bgPattern: circuitPattern, layout: 'standard' }
 ];
 
 const PATTERNS = [
@@ -25,6 +31,13 @@ const PATTERNS = [
   { id: 'hex', name: 'Tech Hex', url: hexPattern },
   { id: 'circuit', name: 'Industrial Circuit', url: circuitPattern },
 ];
+
+const LAYOUTS = [
+  { id: 'standard', name: 'Executive Three-Panel', desc: 'Full Dashboard, Central Focus, Aux Sidebars', icon: PanelsTopLeft },
+  { id: 'compact', name: 'Compact Deck', desc: 'Condensed Width Workspace (Focus Mode)', icon: CreditCard },
+  { id: 'immersive', name: 'Immersive Canvas', desc: 'Edge-to-Edge Fluid Fullscreen Matrix', icon: Square },
+  { id: 'minimal', name: 'Sleek Focus', desc: 'Dual-Pane Command Interface', icon: PanelsRightBottom },
+] as const;
 
 const Themes = () => {
   const { theme, previewTheme, setPreviewTheme, saveTheme, resetTheme, DEFAULT_THEME } = useTheme();
@@ -54,7 +67,7 @@ const Themes = () => {
         }
       }
 
-      setPreviewTheme({ ...parsed, bgType: 'solid' });
+      setPreviewTheme({ ...parsed, bgType: parsed.bgType || 'solid' });
       toast.success("Theme Preview Loaded.");
     } catch (e) {
       toast.error("Invalid JSON format.");
@@ -87,21 +100,54 @@ const Themes = () => {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         
-        {/* LEFT: PRESETS & BACKGROUNDS */}
+        {/* LEFT: SETTINGS */}
         <div className="lg:col-span-2 space-y-8">
           
-          {/* 1. PRESETS */}
+          {/* 1. BASE LAYOUT */}
           <section className="glass-panel-subtle p-7 border border-white/5 bg-black/10 rounded-[2.5rem]">
             <div className="flex items-center gap-3 mb-6">
               <Layout className="w-4 h-4 text-primary" />
-              <h3 className="text-[10px] font-black uppercase text-foreground tracking-[0.3em]">Protocol Presets</h3>
+              <h3 className="text-[10px] font-black uppercase text-foreground tracking-[0.3em]">Base Architecture Layout</h3>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {LAYOUTS.map((layout) => {
+                const Icon = layout.icon;
+                const isActive = (activeTheme.layout || 'standard') === layout.id;
+                
+                return (
+                  <button 
+                    key={layout.id}
+                    onClick={() => setPreviewTheme({ ...activeTheme, layout: layout.id as any })}
+                    className={`p-5 rounded-2xl border transition-all text-left flex items-start gap-4 group ${isActive ? 'border-primary bg-primary/5 shadow-[0_0_15px_rgba(168,240,198,0.1)]' : 'border-white/5 hover:border-white/20 bg-white/[0.02]'}`}
+                  >
+                     <div className={`p-2 rounded-xl mt-1 ${isActive ? 'bg-primary/20 text-primary' : 'bg-white/5 text-zinc-500 group-hover:text-white'}`}>
+                       <Icon size={16} />
+                     </div>
+                     <div>
+                       <h4 className="text-[10px] font-black uppercase tracking-widest mb-1 text-white">{layout.name}</h4>
+                       <p className="text-[8px] text-zinc-500 tracking-wider font-medium uppercase leading-tight">{layout.desc}</p>
+                     </div>
+                  </button>
+                )
+              })}
+            </div>
+          </section>
+
+          {/* 2. PRESETS */}
+          <section className="glass-panel-subtle p-7 border border-white/5 bg-black/10 rounded-[2.5rem]">
+            <div className="flex items-center justify-between mb-6">
+              <div className="flex items-center gap-3">
+                <Sliders className="w-4 h-4 text-primary" />
+                <h3 className="text-[10px] font-black uppercase text-foreground tracking-[0.3em]">Protocol Presets</h3>
+              </div>
+              <p className="text-[8px] font-bold uppercase tracking-widest text-zinc-600">Select pre-compiled matrix palette</p>
             </div>
             <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
               {PRESETS.map((p) => (
                 <button 
                   key={p.name}
                   onClick={() => setPreviewTheme(p)}
-                  className={`p-4 rounded-2xl border transition-all text-left relative group ${activeTheme.name === p.name ? 'border-primary bg-primary/5' : 'border-white/5 hover:border-white/20 bg-white/2'}`}
+                  className={`p-4 rounded-2xl border transition-all text-left relative group ${activeTheme.name === p.name ? 'border-primary bg-primary/5 shadow-[0_0_15px_rgba(168,240,198,0.1)]' : 'border-white/5 hover:border-white/20 bg-white/[0.02]'}`}
                 >
                   <div className="flex items-center justify-between mb-3">
                     <p className="text-[9px] font-black uppercase tracking-widest">{p.name}</p>
@@ -117,13 +163,14 @@ const Themes = () => {
             </div>
           </section>
 
-          {/* 2. BACKGROUND OPTIONS */}
+          {/* 3. BACKGROUND OPTIONS */}
           <section className="glass-panel-subtle p-7 border border-white/5 bg-black/10 rounded-[2.5rem]">
             <div className="flex items-center gap-3 mb-6">
               <ImageIcon className="w-4 h-4 text-primary" />
-              <h3 className="text-[10px] font-black uppercase text-foreground tracking-[0.3em]">Background Matrix</h3>
+              <h3 className="text-[10px] font-black uppercase text-foreground tracking-[0.3em]">Background Matrix Topology</h3>
             </div>
-            <div className="flex gap-4 mb-8">
+            
+            <div className="flex flex-wrap gap-4 mb-8">
               {(['solid', 'gradient', 'pattern'] as const).map((type) => (
                 <button 
                   key={type}
@@ -131,15 +178,15 @@ const Themes = () => {
                     setBgType(type);
                     setPreviewTheme({ ...activeTheme, bgType: type, bgPattern: type === 'pattern' ? selectedPattern : undefined });
                   }}
-                  className={`px-6 py-3 rounded-xl text-[9px] font-black uppercase tracking-widest border transition-all ${activeTheme.bgType === type ? 'border-primary bg-primary text-black' : 'border-white/10 text-muted-foreground hover:border-white/20'}`}
+                  className={`px-8 py-3 rounded-xl text-[9px] font-black uppercase tracking-widest border transition-all flex-1 text-center ${activeTheme.bgType === type ? 'border-primary bg-primary/10 text-primary shadow-[0_0_10px_rgba(168,240,198,0.2)]' : 'border-white/10 text-muted-foreground hover:border-white/20'}`}
                 >
-                  {type}
+                  {type} Engine
                 </button>
               ))}
             </div>
 
             {activeTheme.bgType === 'pattern' && (
-              <div className="grid grid-cols-3 gap-4 animate-slide-up">
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-4 animate-slide-up">
                 {PATTERNS.map((p) => (
                   <button 
                     key={p.id}
@@ -147,11 +194,11 @@ const Themes = () => {
                       setSelectedPattern(p.url);
                       setPreviewTheme({ ...activeTheme, bgPattern: p.url });
                     }}
-                    className={`aspect-video rounded-xl border overflow-hidden relative group ${activeTheme.bgPattern === p.url ? 'border-primary' : 'border-white/10 hover:border-white/20'}`}
+                    className={`aspect-video rounded-xl border overflow-hidden relative group ${activeTheme.bgPattern === p.url ? 'border-primary shadow-[0_0_15px_rgba(168,240,198,0.2)]' : 'border-white/10 hover:border-white/20'}`}
                   >
-                    <img src={p.url} className="w-full h-full object-cover opacity-40 group-hover:opacity-60 transition-opacity" alt={p.name} />
-                    <div className="absolute inset-0 flex items-center justify-center">
-                      <p className="text-[7px] font-black uppercase tracking-widest text-white drop-shadow-md">{p.name}</p>
+                    <img src={p.url} className={`w-full h-full object-cover transition-opacity ${activeTheme.bgPattern === p.url ? 'opacity-80' : 'opacity-40 group-hover:opacity-60'}`} alt={p.name} />
+                    <div className="absolute inset-0 flex items-center justify-center bg-black/40">
+                      <p className={`text-[8px] font-black uppercase tracking-widest drop-shadow-md ${activeTheme.bgPattern === p.url ? 'text-primary' : 'text-white'}`}>{p.name}</p>
                     </div>
                   </button>
                 ))}
@@ -170,7 +217,7 @@ const Themes = () => {
               <h3 className="text-[10px] font-black uppercase text-foreground tracking-[0.3em]">Live Core Preview</h3>
             </div>
             
-            <div className="aspect-square rounded-[2rem] border border-white/10 relative overflow-hidden shadow-2xl">
+            <div className="aspect-square rounded-[2rem] border border-white/10 relative overflow-hidden shadow-2xl flex p-3 gap-3">
                 {/* Simulated App Background */}
                 <div className="absolute inset-0 transition-all duration-500" style={{ 
                   backgroundColor: activeTheme.background,
@@ -180,23 +227,39 @@ const Themes = () => {
                   backgroundSize: 'cover'
                 }} />
                 
-                {/* Simulated UI Elements */}
-                <div className="absolute inset-0 p-6 flex flex-col gap-4">
-                    <div className="h-8 w-3/4 rounded-lg glass-panel-subtle border border-white/10 flex items-center px-3">
-                        <div className="w-2 h-2 rounded-full mr-2" style={{ backgroundColor: activeTheme.primary }} />
-                        <div className="h-2 w-20 rounded bg-white/10" />
+                {/* Simulated Architecture UI Layout */}
+                <div className="relative z-10 w-full h-full flex flex-col gap-3">
+                  <div className="h-4 w-full rounded glass-panel-subtle border border-white/10 flex items-center px-2 flex-shrink-0" style={{ backgroundColor: activeTheme.secondary }}>
+                      <div className="w-2 h-2 rounded-full mr-2" style={{ backgroundColor: activeTheme.primary }} />
+                      <div className="h-1.5 w-12 rounded bg-white/20" />
+                  </div>
+                  
+                  <div className="flex-1 flex gap-3 min-h-0">
+                    {/* Left Sidebar Simulation */}
+                    <div className={`h-full rounded-2xl border border-white/10 flex flex-col gap-2 p-2 ${activeTheme.layout === 'compact' ? 'w-8' : 'w-16'}`} style={{ backgroundColor: activeTheme.secondary }}>
+                       <div className="w-full h-2 bg-white/10 rounded-sm mb-2" />
+                       <div className="w-full h-1.5 bg-white/5 rounded-sm" />
+                       <div className="w-full h-1.5 bg-white/5 rounded-sm" />
+                       <div className="w-full h-1.5 bg-white/5 rounded-sm" />
                     </div>
-                    <div className="flex-1 flex gap-4">
-                        <div className="w-12 h-full rounded-2xl border border-white/10" style={{ backgroundColor: activeTheme.secondary }} />
-                        <div className="flex-1 space-y-3">
-                            <div className="h-24 w-full rounded-2xl border border-white/10" style={{ backgroundColor: activeTheme.secondary }} />
-                            <div className="h-10 w-full rounded-xl" style={{ backgroundColor: activeTheme.primary }} />
-                            <p className="text-[8px] font-bold uppercase tracking-widest" style={{ color: activeTheme.text }}>System Text Preview</p>
-                        </div>
+
+                    {/* Middle Content */}
+                    <div className="flex-1 rounded-2xl border border-white/10 p-3 flex flex-col gap-3" style={{ backgroundColor: activeTheme.background }}>
+                       <div className="w-full h-1/2 rounded-xl" style={{ backgroundColor: activeTheme.primary }} />
+                       <div className="w-full h-1/2 rounded-xl border border-white/10" style={{ backgroundColor: activeTheme.secondary }} />
                     </div>
+
+                    {/* Right Panel Simulation */}
+                    {activeTheme.layout !== 'compact' && activeTheme.layout !== 'minimal' && (
+                      <div className="w-12 h-full rounded-2xl border border-white/10 p-2 flex flex-col gap-2" style={{ backgroundColor: activeTheme.secondary }}>
+                         <div className="w-full h-6 rounded-md bg-white/10" />
+                         <div className="w-full h-6 rounded-md bg-white/5" />
+                      </div>
+                    )}
+                  </div>
                 </div>
             </div>
-            <p className="text-[8px] text-center mt-4 text-muted-foreground uppercase font-bold tracking-tighter italic">Low Fidelity Simulation</p>
+            <p className="text-[8px] text-center mt-4 text-muted-foreground uppercase font-bold tracking-tighter italic">Low Fidelity Structural Simulation</p>
           </section>
 
           {/* 2. JSON IMPORT */}
@@ -227,3 +290,4 @@ const Themes = () => {
 };
 
 export default Themes;
+

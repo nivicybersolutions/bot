@@ -232,18 +232,28 @@ app.all('/api-proxy', async (req, res) => {
 
   try {
     const targetHost = new URL(targetUrl).host;
-    const response = await fetch(targetUrl, {
+    
+    const forwardHeaders = { ...req.headers };
+    delete forwardHeaders['host'];
+    delete forwardHeaders['connection'];
+    delete forwardHeaders['content-length'];
+
+    const fetchOptions = {
       method: req.method || 'GET',
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36',
-        'Accept': 'application/json, text/plain, */*',
-        'Accept-Language': 'en-US,en;q=0.9',
+        ...forwardHeaders,
         'Referer': `https://${targetHost}/`,
         'Origin': `https://${targetHost}`,
-        'Connection': 'keep-alive',
       },
       signal: AbortSignal.timeout(15000)
-    });
+    };
+
+    if (['POST', 'PUT', 'PATCH'].includes(req.method)) {
+      fetchOptions.body = JSON.stringify(req.body);
+    }
+
+    const response = await fetch(targetUrl, fetchOptions);
 
     const contentType = response.headers.get('content-type') || '';
     

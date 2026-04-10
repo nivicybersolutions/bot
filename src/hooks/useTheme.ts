@@ -9,6 +9,7 @@ export interface Theme {
   text: string;
   bgType: 'solid' | 'gradient' | 'pattern';
   bgPattern?: string;
+  layout?: 'standard' | 'immersive' | 'compact' | 'minimal';
 }
 
 const DEFAULT_THEME: Theme = {
@@ -17,7 +18,8 @@ const DEFAULT_THEME: Theme = {
   primary: '#B0E4CC',
   secondary: '#111111',
   text: '#B0E4CC',
-  bgType: 'solid'
+  bgType: 'solid',
+  layout: 'standard'
 };
 
 export function useTheme() {
