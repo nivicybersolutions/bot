@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Search, MoreVertical, Shield, Loader2, Plus, X, UserPlus, UserCheck, ShieldCheck, Trash2, Ban, Edit2, Key, Database, Eye, EyeOff, Phone, Mail, Building2 } from "lucide-react";
+import { Search, MoreVertical, Shield, ShieldAlert, Loader2, Plus, X, UserPlus, UserCheck, ShieldCheck, Trash2, Ban, Edit2, Key, Database, Eye, EyeOff, Phone, Mail, Building2 } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -16,6 +16,7 @@ const UserManagement = () => {
   const [activeLevel, setActiveLevel] = useState<number | 'all'>('all');
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [activeMenuId, setActiveMenuId] = useState<string | null>(null);
   const [showPass, setShowPass] = useState(false);
@@ -80,7 +81,10 @@ const UserManagement = () => {
 
   const handleAddUser = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
+    setSubmitting(true);
     try {
+      // Step 1: Create auth user
       const { data: { user: authUser }, error: authError } = await supabase.auth.signUp({
           email: newUser.email,
           password: newUser.password,
@@ -88,26 +92,44 @@ const UserManagement = () => {
       });
       if (authError) throw authError;
 
-      await supabase.from('profiles').update({ 
+      const userId = authUser?.id;
+      if (!userId) {
+        // Email confirmation required — profile will be set up when they confirm
+        toast.info(`Invite sent to ${newUser.email}. Profile will activate on confirmation.`);
+        setIsModalOpen(false);
+        return;
+      }
+
+      // Step 2: Upsert into profiles (insert if not exists, update if exists)
+      const { error: profileError } = await supabase.from('profiles').upsert({
+          id: userId,
           full_name: newUser.full_name,
           email: newUser.email,
           phone: newUser.phone,
-          role: newUser.role,
+          role: newUser.role.toLowerCase(),
           level: newUser.level,
           department: newUser.department,
-          status: 'pending'
-      }).eq('id', authUser?.id);
+          status: 'pending',
+          credits: 0,
+          is_admin: false,
+      }, { onConflict: 'id' });
+      if (profileError) throw profileError;
 
-      toast.success(`Subject Profile Established in ${newUser.department}.`);
+      toast.success(`✅ Subject Registered: ${newUser.full_name} added to ${newUser.department}.`);
+      setNewUser({ full_name: "", email: "", phone: "", password: "", role: "STUDENT", level: 1, department: "Cyber Cell" });
       setIsModalOpen(false);
       fetchData();
     } catch (err: any) {
       toast.error(err.message || "Credential registration failed.");
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const handleCreateAdmin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
+    setSubmitting(true);
     try {
       const { data: { user: authUser }, error: authError } = await supabase.auth.signUp({
           email: newAdmin.email,
@@ -116,19 +138,30 @@ const UserManagement = () => {
       });
       if (authError) throw authError;
 
-      await supabase.from('admins').insert([{ 
-        id: authUser?.id, 
+      const userId = authUser?.id;
+      if (!userId) {
+        toast.info(`Invite sent to ${newAdmin.email}. Admin access pending email confirmation.`);
+        setIsModalOpen(false);
+        return;
+      }
+
+      const { error: adminError } = await supabase.from('admins').upsert([{ 
+        id: userId, 
         full_name: newAdmin.full_name,
         email: newAdmin.email,
         phone: newAdmin.phone,
         department: newAdmin.department
-      }]);
+      }], { onConflict: 'id' });
+      if (adminError) throw adminError;
 
-      toast.success(`MASTER AUTHORITY ESTABLISHED: ${newAdmin.full_name}`);
+      toast.success(`✅ MASTER AUTHORITY ESTABLISHED: ${newAdmin.full_name}`);
+      setNewAdmin({ full_name: "", email: "", phone: "", password: "", department: "Intelligence Wing" });
       setIsModalOpen(false);
       fetchData();
     } catch (err: any) {
       toast.error(err.message || "Authority grant failed.");
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -299,7 +332,7 @@ const UserManagement = () => {
                                 <option value={1}>L1 - Field</option><option value={2}>L2 - Senior</option><option value={3}>L3 - Elite</option>
                              </select></div>
                        </div>
-                       <button className="w-full py-4.5 bg-primary text-black rounded-2xl text-[10px] font-black uppercase tracking-[0.25em] shadow-lg mt-2 overflow-hidden relative">Establish Subject Entry</button>
+                       <button disabled={submitting} className={`w-full py-4 bg-primary text-black rounded-2xl text-[10px] font-black uppercase tracking-[0.25em] shadow-lg mt-2 flex items-center justify-center gap-2 transition-opacity ${submitting ? 'opacity-60 cursor-not-allowed' : ''}`}>{submitting ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Registering...</> : 'Establish Subject Entry'}</button>
                     </form>
                   </>
                 ) : (
@@ -328,7 +361,7 @@ const UserManagement = () => {
                        </div>
                        <div className="space-y-1.5"><label className="text-[9px] font-bold text-muted-foreground uppercase ml-1">Master Password Key</label>
                           <input type="password" required value={newAdmin.password} onChange={e => setNewAdmin({...newAdmin, password: e.target.value})} placeholder="Set Master Credentials" className="w-full bg-secondary/40 border border-border rounded-2xl px-4 py-3 text-xs focus:outline-none focus:border-destructive" /></div>
-                       <button className="w-full py-5 bg-destructive text-white rounded-2xl text-[10px] font-black uppercase tracking-[0.25em] shadow-[0_10px_30px_rgba(239,68,68,0.2)] mt-2">Establish Master Authority</button>
+                       <button disabled={submitting} className={`w-full py-4 bg-destructive text-white rounded-2xl text-[10px] font-black uppercase tracking-[0.25em] shadow-[0_10px_30px_rgba(239,68,68,0.2)] mt-2 flex items-center justify-center gap-2 transition-opacity ${submitting ? 'opacity-60 cursor-not-allowed' : ''}`}>{submitting ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Granting Authority...</> : 'Establish Master Authority'}</button>
                     </form>
                   </>
                 )}
