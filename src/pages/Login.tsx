@@ -37,49 +37,35 @@ const Login = () => {
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsProcessing(true);
-    try {
+
+    const loginPromise = async () => {
       // PHASE 1: EMAIL + PASSCODE
       const { error: authError, user } = await signInWithPassword(email, password);
       if (authError) throw authError;
+      if (!user) throw new Error("No user returned from matrix.");
 
-      if (user) {
-        const dbProfile = await fetchProfile(user.id);
-        
-        // Check for blocked status
-        if (dbProfile?.status === 'blocked') {
-          toast.error("ACCESS DENIED: Identity is blocked by Command Center.");
-          setIsProcessing(false);
-          return;
-        }
+      const dbProfile = await fetchProfile(user.id);
+      
+      if (dbProfile?.status === 'blocked') throw new Error("BLOCKED: Identity flagged by Command Center.");
+      if (dbProfile?.status === 'declined') throw new Error("DECLINED: Registration request rejected.");
+      if (dbProfile?.status === 'pending') throw new Error("PENDING: Identity awaits Admin Approval.");
 
-        // Check for declined status
-        if (dbProfile?.status === 'declined') {
-          toast.error("ACCESS DENIED: Your registration request was declined.");
-          setIsProcessing(false);
-          return;
-        }
+      return dbProfile;
+    };
 
-        // Check for pending status (only block if we KNOW they're pending, not if profile is null)
-        if (dbProfile && dbProfile.status === 'pending') {
-          toast.error("ACCESS DENIED: Identity is awaiting manual Admin Approval.");
-          setIsProcessing(false);
-          return;
-        }
-
-        toast.success("IDENTITY VERIFIED: Accessing Mainframe...");
-        
-        // Transition animation delay for effect
-        setTimeout(() => {
-          // Route admins to admin dashboard, regular users to main dashboard
-          const targetRoute = dbProfile?.is_admin ? "/admin" : "/dashboard";
-          navigate(targetRoute);
-          setIsProcessing(false);
-        }, 800);
+    toast.promise(loginPromise(), {
+      loading: "Establishing secure link... (Grid may take ~15s to wake on cold boot)",
+      success: (dbProfile) => {
+        setIsProcessing(false);
+        const targetRoute = dbProfile?.is_admin ? "/admin" : "/dashboard";
+        navigate(targetRoute);
+        return "IDENTITY VERIFIED: Routing to Mainframe...";
+      },
+      error: (error: any) => {
+        setIsProcessing(false);
+        return error.message || "Invalid Matrix Credentials.";
       }
-    } catch (error: any) {
-      toast.error(error.message || "Invalid Matrix Credentials.");
-      setIsProcessing(false);
-    }
+    });
   };
 
   const handleMacHandshake = () => {
