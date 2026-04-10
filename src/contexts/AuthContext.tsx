@@ -58,6 +58,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     initAuth();
 
+    // FAILSAFE: Force the loading screen to disappear after 4 seconds 
+    // to prevent infinite loading screens if external APIs hang
+    const failSafeTimer = setTimeout(() => {
+      setIsLoading(false);
+    }, 4000);
+
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
       try {
         if (session?.user) {
@@ -74,7 +80,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     });
 
-    return () => subscription.unsubscribe();
+    return () => {
+      subscription.unsubscribe();
+      clearTimeout(failSafeTimer);
+    };
   }, []);
 
   const fetchProfile = async (userId: string) => {
