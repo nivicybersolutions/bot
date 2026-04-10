@@ -91,11 +91,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const fetchProfile = async (userId: string) => {
     try {
       // 1. Check if the user is a Master Admin first
-      const { data: adminData, error: adminError } = await supabase
-        .from("admins")
-        .select("*")
-        .eq("id", userId)
-        .maybeSingle();
+      const { data: adminData } = await Promise.race([
+        supabase.from("admins").select("*").eq("id", userId).maybeSingle(),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout")), 4000))
+      ]) as any;
 
       if (adminData) {
         const adminProfile: DatabaseProfile = {
@@ -114,11 +113,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       // 2. Fallback to standard profiles table
-      const { data, error } = await supabase
-        .from("profiles")
-        .select("*")
-        .eq("id", userId)
-        .maybeSingle();
+      const { data } = await Promise.race([
+        supabase.from("profiles").select("*").eq("id", userId).maybeSingle(),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout")), 4000))
+      ]) as any;
 
       if (data) {
         const dbProfile = data as DatabaseProfile;

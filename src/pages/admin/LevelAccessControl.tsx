@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { ShieldCheck, Phone, Mail, Box, ArrowLeft, ChevronDown, ChevronUp, Car, Building2, Cpu } from "lucide-react";
+import { ShieldCheck, Phone, Mail, Box, ArrowLeft, ChevronDown, ChevronUp, Car, Building2, Cpu, Save, Loader2 } from "lucide-react";
+import { supabase } from "@/lib/supabase";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 import { Switch } from "@/components/ui/switch";
@@ -92,46 +93,60 @@ const LevelAccessControl = () => {
   const navigate = useNavigate();
   const normalizedLevel = level?.toUpperCase() || "L1";
 
-  // Record<moduleId, boolean>
-  const [accessState, setAccessState] = useState<Record<string, boolean>>(() => {
-    const saved = localStorage.getItem(`access-control-${normalizedLevel}`);
-    if (saved) return JSON.parse(saved);
-    
-    // By default, turn everything ON
-    const defaults: Record<string, boolean> = {};
-    MODULES_DATA.forEach(mod => {
-        defaults[mod.id] = true;
-        mod.subModules.forEach(sub => {
-            defaults[sub.id] = true;
-        });
-    });
-    return defaults;
-  });
-
+  const [accessState, setAccessState] = useState<Record<string, boolean>>({});
   const [expandedSection, setExpandedSection] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    // We MUST reconstruct the defaults every time to prevent missing keys from old states
-    const defaults: Record<string, boolean> = {};
-    MODULES_DATA.forEach(mod => {
-        defaults[mod.id] = true;
-        mod.subModules.forEach(sub => { defaults[sub.id] = true; });
-    });
+    const fetchLevelData = async () => {
+      setLoading(true);
+      try {
+        const { data, error } = await supabase
+          .from('access_control')
+          .select('permissions')
+          .eq('level', normalizedLevel)
+          .maybeSingle();
 
-    const saved = localStorage.getItem(`access-control-${normalizedLevel}`);
-    if (saved) {
-       // Merge defaults with saved so any newly invented IDs don't become 'undefined'
-       setAccessState({ ...defaults, ...JSON.parse(saved) });
-    } else {
-       setAccessState(defaults);
-    }
+        const defaults: Record<string, boolean> = {};
+        MODULES_DATA.forEach(mod => {
+          defaults[mod.id] = true;
+          mod.subModules.forEach(sub => { defaults[sub.id] = true; });
+        });
+
+        if (data?.permissions) {
+          setAccessState({ ...defaults, ...data.permissions });
+        } else {
+          setAccessState(defaults);
+        }
+      } catch (err) {
+        console.error("Failed to fetch level data:", err);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchLevelData();
   }, [normalizedLevel]);
 
-  // Synchronize subsequent valid state changes to localStorage
-  useEffect(() => {
-    localStorage.setItem(`access-control-${normalizedLevel}`, JSON.stringify(accessState));
-    window.dispatchEvent(new Event("accessControlUpdated"));
-  }, [accessState, normalizedLevel]);
+  const saveAccessControl = async () => {
+    setSaving(true);
+    try {
+      const { error } = await supabase
+        .from('access_control')
+        .upsert({ 
+          level: normalizedLevel, 
+          permissions: accessState,
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'level' });
+
+      if (error) throw error;
+      toast.success(`Access Matrix for ${normalizedLevel} Synchronized to DB`);
+    } catch (e: any) {
+      toast.error("Database Handshake Failed: " + e.message);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const handleToggle = (id: string, e: React.MouseEvent | boolean, itemName: string) => {
     if (typeof e === 'object' && 'stopPropagation' in e) {
@@ -162,6 +177,14 @@ const LevelAccessControl = () => {
                <p className="text-[9px] text-muted-foreground uppercase font-bold tracking-[0.3em] mt-1 opacity-50">Node Permissions Tuning</p>
             </div>
          </div>
+          <button 
+            disabled={saving || loading}
+            onClick={saveAccessControl}
+            className="px-8 py-3 bg-primary text-black rounded-xl text-[10px] font-black uppercase tracking-[0.2em] hover:opacity-90 transition-all flex items-center gap-2 shadow-lg shadow-primary/20 disabled:opacity-50"
+          >
+            {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+            {saving ? 'Synchronizing...' : 'Save Configuration'}
+          </button>
       </div>
 
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="glass-panel-subtle p-8 border border-white/5 bg-card/5 rounded-[2.5rem]">

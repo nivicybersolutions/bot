@@ -239,7 +239,15 @@ const SubModuleLaunch = () => {
         meat = meat[0];
       }
 
-      executionData = (meat && typeof meat === 'object') ? meat : { response: meat };
+      // Ensure every response is treated as an object for the Dossier Renderer
+      if (meat && typeof meat === 'object') {
+        executionData = meat;
+      } else {
+        // Wrap raw strings or numbers in a standardized "System Intel" object
+        executionData = { 
+          "Extracted Intelligence": meat || "No readable data found in this vector."
+        };
+      }
       console.log("[Neural Unpacker] Final Dossier Data:", executionData);
 
       toast.success("Intelligence Retreived via Proxy Bridge");
@@ -266,9 +274,9 @@ const SubModuleLaunch = () => {
     if (!result?.data) return null;
     const data = result.data;
     
-    const identityKeys = ['name', 'father_name', 'id_number', 'pan', 'aadhar', 'dob', 'gender', 'first_name', 'last_name'];
-    const contactKeys = ['mobile', 'alt_mobile', 'email', 'phone', 'telephone', 'gsm'];
-    const locationKeys = ['address', 'circle', 'state', 'city', 'pincode', 'location', 'district'];
+    const identityKeys = ['name', 'father_name', 'id_number', 'pan', 'aadhar', 'dob', 'gender', 'first_name', 'last_name', 'dob'];
+    const contactKeys = ['mobile', 'alt_mobile', 'email', 'phone', 'telephone', 'gsm', 'contact'];
+    const locationKeys = ['address', 'circle', 'state', 'city', 'pincode', 'location', 'district', 'area', 'town'];
 
     const identity = Object.entries(data).filter(([k]) => identityKeys.some(ik => k.toLowerCase().includes(ik)));
     const contact = Object.entries(data).filter(([k]) => contactKeys.some(ck => k.toLowerCase().includes(ck)));

@@ -180,6 +180,23 @@ const APIManagement = () => {
       const { data, error } = await supabase.from('api_nodes').select('*');
       if (error) throw error;
       if (data) setNodes(data.map(mapDbToNode));
+      
+      // Fetch dynamic config from site_config
+      const { data: configData } = await supabase
+        .from('site_config')
+        .select('*')
+        .in('key', ['cyberchitragupta_custom_modules', 'cyberchitragupta_protocol_registry']);
+      
+      if (configData) {
+        configData.forEach(item => {
+          if (item.key === 'cyberchitragupta_custom_modules') {
+            setCustomModules(item.value as string[]);
+          }
+          if (item.key === 'cyberchitragupta_protocol_registry') {
+            setProtocolRegistry(item.value as Record<string, Partial<Node>>);
+          }
+        });
+      }
     } catch (e: any) {
       toast.error("Handshake with Supabase Failed: " + e.message);
     }
@@ -187,35 +204,21 @@ const APIManagement = () => {
 
   useEffect(() => {
     fetchNodes();
-    
-    // Fallback modules
-    const savedModules = localStorage.getItem("cyberchitragupta_custom_modules");
-    const savedRegistry = localStorage.getItem("cyberchitragupta_protocol_registry");
-    
-    if (savedModules) {
-      try {
-        setCustomModules(JSON.parse(savedModules));
-      } catch (e) {
-        console.error("Failed to parse custom modules", e);
-      }
-    }
-
-    if (savedRegistry) {
-      try {
-        setProtocolRegistry(JSON.parse(savedRegistry));
-      } catch (e) {
-        console.error("Failed to parse saved registry", e);
-      }
-    }
-    
     setHasLoaded(true);
   }, []);
 
-  // Registry & Module persistence (Keeping local for now as these are smaller)
+  // Registry & Module persistence (Now Dynamic via Supabase)
   useEffect(() => {
     if (hasLoaded) {
-      localStorage.setItem("cyberchitragupta_custom_modules", JSON.stringify(customModules));
-      localStorage.setItem("cyberchitragupta_protocol_registry", JSON.stringify(protocolRegistry));
+      const syncConfig = async () => {
+        try {
+          await supabase.from('site_config').upsert({ key: 'cyberchitragupta_custom_modules', value: customModules }, { onConflict: 'key' });
+          await supabase.from('site_config').upsert({ key: 'cyberchitragupta_protocol_registry', value: protocolRegistry }, { onConflict: 'key' });
+        } catch (e) {
+          console.error("Sync failed", e);
+        }
+      };
+      syncConfig();
     }
   }, [customModules, protocolRegistry, hasLoaded]);
 

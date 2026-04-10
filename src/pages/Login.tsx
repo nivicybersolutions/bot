@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { Mail, Lock, Eye, EyeOff, RefreshCcw } from "lucide-react";
 import { motion, useMotionValue, useTransform, useSpring } from "framer-motion";
@@ -12,8 +12,17 @@ const Login = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   
-  const { signInWithPassword, fetchProfile } = useAuth();
   const navigate = useNavigate();
+  const { signInWithPassword, fetchProfile, user, profile } = useAuth();
+
+  // Redirect if already authenticated to prevent login hangs
+  useEffect(() => {
+    if (user && profile) {
+      console.log("[LOGIN] Session detected, redirecting to mainframe...");
+      const targetRoute = profile.is_admin ? "/admin" : "/dashboard";
+      navigate(targetRoute, { replace: true });
+    }
+  }, [user, profile, navigate]);
 
   // Parallax effect
   const x = useMotionValue(0);

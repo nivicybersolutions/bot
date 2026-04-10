@@ -6,7 +6,7 @@ export function AdminGuard({ children }: { children: ReactNode }) {
   const { profile, isLoading } = useAuth();
   
   if (isLoading) return null;
-  if (!profile?.is_admin) return <Navigate to="/dashboard" replace />;
+  if (!profile?.is_admin) return <Navigate to="/login" replace />;
   
   return <>{children}</>;
 }

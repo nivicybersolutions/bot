@@ -74,9 +74,13 @@ const Themes = () => {
     }
   };
 
-  const handleApply = () => {
-    saveTheme(activeTheme);
-    toast.success("Theme Applied Successfully.");
+  const handleApply = async () => {
+    try {
+      await saveTheme(activeTheme);
+      toast.success("Theme Applied Successfully.");
+    } catch (err) {
+      toast.error("Failed to Sync theme to DB.");
+    }
   };
 
   return (

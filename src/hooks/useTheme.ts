@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { hexToHsl } from '@/lib/utils';
+import { supabase } from '@/lib/supabase';
 
 export interface Theme {
   name: string;
@@ -23,10 +24,26 @@ const DEFAULT_THEME: Theme = {
 };
 
 export function useTheme() {
-  const [theme, setTheme] = useState<Theme>(() => {
-    const saved = localStorage.getItem('site-theme');
-    return saved ? JSON.parse(saved) : DEFAULT_THEME;
-  });
+  const [theme, setTheme] = useState<Theme>(DEFAULT_THEME);
+
+  // Load theme from Supabase on mount
+  useEffect(() => {
+    const fetchTheme = async () => {
+      try {
+        const { data } = await Promise.race([
+          supabase.from('site_config').select('value').eq('key', 'site-theme').maybeSingle(),
+          new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout")), 3000))
+        ]) as any;
+
+        if (data?.value) {
+          setTheme(data.value as Theme);
+        }
+      } catch (err) {
+        console.warn("[THEME] DB handshake timeout, using default theme.");
+      }
+    };
+    fetchTheme();
+  }, []);
 
   const [previewTheme, setPreviewTheme] = useState<Theme | null>(null);
 
@@ -57,10 +74,17 @@ export function useTheme() {
     applyTheme(previewTheme || theme);
   }, [theme, previewTheme]);
 
-  const saveTheme = (t: Theme) => {
+  const saveTheme = async (t: Theme) => {
     setTheme(t);
     setPreviewTheme(null);
-    localStorage.setItem('site-theme', JSON.stringify(t));
+    
+    try {
+      await supabase
+        .from('site_config')
+        .upsert({ key: 'site-theme', value: t }, { onConflict: 'key' });
+    } catch (err) {
+      console.error("Failed to save theme to Supabase:", err);
+    }
   };
 
   const resetTheme = () => {

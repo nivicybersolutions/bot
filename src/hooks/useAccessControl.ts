@@ -1,5 +1,6 @@
 import { useAuth } from "@/contexts/AuthContext";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
+import { supabase } from "@/lib/supabase";
 
 export function useAccessControl() {
   const { profile } = useAuth();
@@ -8,39 +9,28 @@ export function useAccessControl() {
   const level = profile?.level ?? 1;
   const normalizedLevel = `L${level}`;
   
-  const [accessState, setAccessState] = useState<Record<string, boolean>>(() => {
-    const saved = localStorage.getItem(`access-control-${normalizedLevel}`);
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch (e) {
-        return {};
+  const [accessState, setAccessState] = useState<Record<string, boolean>>({});
+
+  const fetchPermissions = useCallback(async () => {
+    try {
+      // Adding a fast-timeout to prevents hangs
+      const { data, error } = await Promise.race([
+        supabase.from('access_control').select('permissions').eq('level', normalizedLevel).maybeSingle(),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout")), 4000))
+      ]) as any;
+
+      if (data?.permissions) {
+        setAccessState(data.permissions as Record<string, boolean>);
       }
+    } catch (err) {
+      console.warn("[ACCESS CONTROL] DB handshake failed/timeout, using local fallback state.");
     }
-    return {};
-  });
+  }, [normalizedLevel]);
 
   useEffect(() => {
-    const handleUpdate = () => {
-      const saved = localStorage.getItem(`access-control-${normalizedLevel}`);
-      if (saved) {
-        try {
-          setAccessState(JSON.parse(saved));
-        } catch (e) {}
-      }
-    };
+    fetchPermissions();
 
-    // React to changes dispatched in the same window and across tabs
-    window.addEventListener("accessControlUpdated", handleUpdate);
-    window.addEventListener("storage", handleUpdate);
-    
-    // Initial fetch in case it changed before mount
-    handleUpdate();
-
-    return () => {
-      window.removeEventListener("accessControlUpdated", handleUpdate);
-      window.removeEventListener("storage", handleUpdate);
-    };
+    // REMOVED REALTIME SUBSCRIPTION AS IT WAS CAUSING CRASHES DUE TO CSP WEBSOCKET BLOCKS
   }, [normalizedLevel]);
 
   // Helper method: Default everything to TRUE if not previously configured by Admin.

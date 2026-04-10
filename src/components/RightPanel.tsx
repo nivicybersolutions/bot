@@ -101,7 +101,7 @@ export function RightPanel() {
             )}
           </div>
           <div className="min-w-0">
-            <p className="text-[11px] font-semibold text-foreground truncate">{profile?.full_name || "Premium User"}</p>
+            <p className="text-[11px] font-semibold text-foreground truncate">{profile?.full_name || profile?.email || "System User"}</p>
             <p className="text-[9px] text-muted-foreground">L{profile?.level || 1} • {profile?.role?.replace(/_/g, " ") || "Operator"}</p>
           </div>
         </div>

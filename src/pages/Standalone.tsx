@@ -29,20 +29,17 @@ const Standalone = () => {
     <div className="space-y-4 w-full h-full">
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {modules
-          .filter((mod) => hasAccess(`std_${mod.id}`))
+          .filter((mod) => hasAccess(`std_${mod.id}`) && level >= mod.minLevel)
           .map((mod, index) => {
-          const locked = level < mod.minLevel;
           return (
             <motion.button
               key={mod.id}
               initial={{ opacity: 0, y: 15 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: index * 0.03 }}
-              onClick={() => !locked && navigate(`/standalone/${mod.id}`)}
-              disabled={locked}
-              className={`glass-panel-subtle rounded-2xl p-5 border border-white/5 text-left card-hover group relative ${locked ? "opacity-50 cursor-not-allowed" : "hover:border-primary/20"}`}
+              onClick={() => navigate(`/standalone/${mod.id}`)}
+              className="glass-panel-subtle rounded-2xl p-5 border border-white/5 text-left card-hover group relative hover:border-primary/20"
             >
-              {locked && <Lock className="absolute top-3 right-3 w-3.5 h-3.5 text-muted-foreground" />}
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center border border-primary/10">
                   <Wrench className="w-4 h-4 text-primary" />
@@ -51,7 +48,6 @@ const Standalone = () => {
                   <p className="text-sm font-medium text-foreground">{mod.name}</p>
                   <div className="flex items-center gap-3 mt-1">
                     <span className="text-[10px] text-primary font-medium">{mod.cost} credits</span>
-                    {locked && <span className="text-[10px] text-warning">L{mod.minLevel}+</span>}
                   </div>
                 </div>
               </div>
