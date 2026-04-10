@@ -34,7 +34,7 @@ const SubModuleLaunch = () => {
 
   const actionCost = moduleCosts[resolvedAction] || 5;
 
-  const resolveTemplate = (template: string, val: string) => {
+  const _baseResolveTemplate = (template: string, val: string) => {
     return template
       .replace(/{term}/g, encodeURIComponent(val))
       .replace(/{{term}}/g, encodeURIComponent(val))
@@ -106,18 +106,38 @@ const SubModuleLaunch = () => {
       }
 
 
-      // 5. Apply Dynamic Placeholders
-      finalUrl = resolveTemplate(finalUrl, query);
+      // 5. Apply Dynamic Placeholders and Module-Specific API Key
+      const apiKey = node?.key || "";
+      const authType = node?.auth_type || node?.authType || "bearer";
+
+      const resolveNodeTemplate = (template: string, val: string) => {
+        let res = _baseResolveTemplate(template, val);
+        if (apiKey) {
+           res = res.replace(/{{API_KEY}}/g, apiKey).replace(/{API_KEY}/g, apiKey);
+        }
+        return res;
+      };
+
+      // Apply Dynamic Input Formatting (Removed limit as per user request)
+      let formattedQuery = query.trim();
+
+      finalUrl = resolveNodeTemplate(finalUrl, formattedQuery);
+      
       if (body) {
-        body = resolveTemplate(body, query);
+        body = resolveNodeTemplate(typeof body === 'string' ? body : JSON.stringify(body), formattedQuery);
         if (!headers["Content-Type"]) headers["Content-Type"] = "application/json";
       }
       
       Object.keys(headers).forEach(k => {
         if (typeof headers[k] === 'string') {
-          headers[k] = resolveTemplate(headers[k], query);
+          headers[k] = resolveNodeTemplate(headers[k], formattedQuery);
         }
       });
+
+      // Strict API Key Binding based on node auth profile
+      if (authType === 'bearer' && apiKey) {
+        headers['Authorization'] = `Bearer ${apiKey}`;
+      }
 
       // 6. Routing via Stealth Proxy (Bypass CORS)
       // Encode the FULL target URL so the proxy knows exactly where to forward
@@ -135,6 +155,22 @@ const SubModuleLaunch = () => {
       }
 
       const rawData = await response.json();
+      
+      // Target API Validation & Error Trapping
+      const possibleDetail = rawData.detail || rawData.DETAIL || rawData.Detail;
+      if (possibleDetail && Array.isArray(possibleDetail)) {
+         const msgs = possibleDetail.map((err: any) => err.msg || err.loc?.join('.')).join(' | ');
+         throw new Error(`External API Validation Failed: ${msgs}`);
+      }
+      if (Array.isArray(rawData) && rawData[0]?.type === "string_too_short") {
+         throw new Error(`Validation Error: ${rawData[0].msg}`);
+      }
+      if ((rawData.status === false || rawData.success === false) && (rawData.error || rawData.message)) {
+         throw new Error(rawData.error || rawData.message || "Target API rejected the vector.");
+      }
+      if (rawData.error && typeof rawData.error === 'string') {
+         throw new Error(rawData.error);
+      }
       
       // 7. Deep Unpack & Flattening
       let meat = rawData;
@@ -154,7 +190,7 @@ const SubModuleLaunch = () => {
 
       setResult({
         status: "success",
-        query,
+        query: formattedQuery,
         module: moduleId,
         category: categoryDisplayName,
         caseId: caseId || null,
@@ -187,21 +223,55 @@ const SubModuleLaunch = () => {
       !locationKeys.some(lk => k.toLowerCase().includes(lk))
     );
 
+    const RecursiveRenderer = ({ data }: { data: any }): JSX.Element => {
+      if (data === null || data === undefined) return <span className="text-muted-foreground italic text-[13px]">Not Available</span>;
+      
+      if (typeof data !== 'object') {
+         return <span className="text-[13px] font-bold text-[#a8f0c6] leading-relaxed break-all block">{String(data)}</span>;
+      }
+      
+      if (Array.isArray(data)) {
+        return (
+          <div className="flex flex-col gap-5 w-full mt-2 border-l border-white/10 pl-4 py-1">
+            {data.map((item, idx) => (
+              <div key={idx} className="relative">
+                <div className="absolute -left-[21px] top-1.5 w-1 h-3 rounded-full bg-primary/40" />
+                <RecursiveRenderer data={item} />
+              </div>
+            ))}
+          </div>
+        );
+      }
+      
+      return (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-5 w-full mt-1.5">
+          {Object.entries(data).map(([k, v]) => (
+             <div key={k} className="flex flex-col gap-1">
+               <span className="text-[9px] text-muted-foreground uppercase font-black tracking-widest">{k.replace(/_/g, ' ')}</span>
+               <div className="w-full">
+                 <RecursiveRenderer data={v} />
+               </div>
+             </div>
+          ))}
+        </div>
+      );
+    };
+
     const DossierGroup = ({ title, icon: Icon, items }: { title: string, icon: any, items: [string, any][] }) => {
       if (items.length === 0) return null;
       return (
-        <div className="bg-white/5 rounded-xl p-4 border border-white/5 space-y-3">
-          <div className="flex items-center gap-2 mb-1">
+        <div className="bg-[#0f0f15] rounded-xl p-5 border border-white/5 space-y-4 shadow-xl">
+          <div className="flex items-center gap-2 mb-2 pb-2 border-b border-white/5">
             <Icon className="w-4 h-4 text-primary" />
-            <span className="text-[10px] font-bold uppercase tracking-wider text-primary/80">{title}</span>
+            <span className="text-[10px] font-black uppercase tracking-[0.2em] text-white">{title}</span>
           </div>
-          <div className="space-y-2.5">
+          <div className="space-y-4">
             {items.map(([key, val]) => (
               <div key={key} className="flex flex-col gap-1">
-                <span className="text-[9px] text-muted-foreground uppercase font-semibold">{key.replace(/_/g, ' ')}</span>
-                <span className="text-xs text-foreground font-medium break-all">
-                   {typeof val === 'object' ? JSON.stringify(val, null, 1) : String(val || 'Not Available')}
-                </span>
+                <span className="text-[9px] text-muted-foreground uppercase font-black tracking-widest">{key.replace(/_/g, ' ')}</span>
+                <div className="w-full">
+                   {typeof val === 'object' ? <RecursiveRenderer data={val} /> : <span className="text-[13px] font-bold text-[#a8f0c6] break-all block">{String(val || 'Not Available')}</span>}
+                </div>
               </div>
             ))}
           </div>

@@ -60,7 +60,16 @@ interface Node {
 }
 
 // --- HELPERS ---
-const generateId = () => crypto.randomUUID();
+const generateId = () => {
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+    const r = Math.random() * 16 | 0;
+    const v = c === 'x' ? r : (r & 0x3 | 0x8);
+    return v.toString(16);
+  });
+};
 
 const mapDbToNode = (dbNode: any): Node => ({
   id: dbNode.id,
@@ -673,7 +682,7 @@ const APIManagement = () => {
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
             transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-            className="absolute right-0 top-0 h-full w-[400px] bg-[#0d0d12] border-l border-[#1e1e2e] shadow-2xl z-50 flex flex-col"
+            className="absolute right-0 top-0 h-full w-full max-w-[400px] bg-[#0d0d12] border-l border-[#1e1e2e] shadow-2xl z-50 flex flex-col"
           >
             <div className="p-6 border-b border-[#1e1e2e] flex items-center justify-between">
               <div className="flex items-center gap-3">
@@ -849,23 +858,40 @@ const APIManagement = () => {
                   <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Op-Module Mapping</label>
                   <select 
                     value={editingNode.module}
-                    onChange={e => setEditingNode({ ...editingNode, module: e.target.value })}
+                    onChange={e => {
+                      const newModule = e.target.value;
+                      const newActions = getEndpointsForModule(newModule);
+                      setEditingNode({ 
+                        ...editingNode, 
+                        module: newModule,
+                        action: newActions.length > 0 ? newActions[0] : "" 
+                      });
+                    }}
                     className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-[10px] font-bold text-zinc-400 outline-none"
                   >
-                    {apiModules.map(m => <option key={m.id} value={m.name.toUpperCase()}>{m.name}</option>)}
+                    {allModules.map(m => <option key={m} value={m}>{m}</option>)}
                   </select>
                 </div>
                 <div className="space-y-2">
                   <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Protocol Action Binding</label>
-                  <select 
-                    value={editingNode.action}
-                    onChange={e => setEditingNode({ ...editingNode, action: e.target.value })}
-                    className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-[10px] font-bold text-zinc-400 outline-none"
-                  >
-                      {getEndpointsForModule(editingNode?.module || "").map(a => (
-                        <option key={a} value={a}>{a}</option>
-                      ))}
-                  </select>
+                  {getEndpointsForModule(editingNode.module || "").length > 0 ? (
+                    <select 
+                      value={editingNode.action}
+                      onChange={e => setEditingNode({ ...editingNode, action: e.target.value })}
+                      className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-[10px] font-bold text-zinc-400 outline-none"
+                    >
+                        {getEndpointsForModule(editingNode.module || "").map(a => (
+                          <option key={a} value={a}>{a}</option>
+                        ))}
+                    </select>
+                  ) : (
+                    <input 
+                      value={editingNode.action}
+                      onChange={e => setEditingNode({ ...editingNode, action: e.target.value.toUpperCase() })}
+                      placeholder="ENTER ACTION NAME"
+                      className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-[10px] font-bold text-white outline-none focus:border-[#a8f0c6]/30 uppercase"
+                    />
+                  )}
                 </div>
               </div>
 
@@ -931,7 +957,7 @@ const APIManagement = () => {
 
       <AnimatePresence>
         {isAddModalOpen && (
-          <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 sm:p-8 bg-[#050505]/80 backdrop-blur-md animate-in fade-in duration-300">
+          <div className="fixed inset-0 z-[200] flex items-center justify-center sm:p-8 bg-[#050505]/80 backdrop-blur-md animate-in fade-in duration-300">
             <motion.div 
               initial={{ opacity: 0 }} 
               animate={{ opacity: 1 }} 
@@ -1247,10 +1273,10 @@ const UniversalHandshakeModal = ({ onClose, onAdd, allModules, protocolRegistry 
       animate={{ scale: 1, opacity: 1, y: 0 }}
       exit={{ scale: 0.95, opacity: 0, y: 20 }}
       transition={{ type: "spring", damping: 20, stiffness: 300 }}
-      className="bg-[#1a1a24] border border-white/10 w-full max-w-2xl max-h-full rounded-[2rem] overflow-hidden shadow-[0_0_100px_rgba(0,0,0,0.6)] relative z-[210] flex flex-col"
+      className="bg-[#1a1a24] border border-white/10 w-full max-w-2xl h-[100dvh] sm:h-auto sm:max-h-[90vh] rounded-none sm:rounded-[2rem] overflow-hidden shadow-[0_0_100px_rgba(0,0,0,0.6)] relative z-[210] flex flex-col"
       onClick={e => e.stopPropagation()}
     >
-      <div className="p-6 border-b border-[#1e1e2e] flex items-center justify-between bg-white/[0.02]">
+      <div className="p-4 sm:p-6 border-b border-[#1e1e2e] flex items-center justify-between bg-white/[0.02] shrink-0">
         <div className="flex items-center gap-4">
           <div className="p-3 bg-[#a8f0c6] rounded-2xl shadow-[0_0_20px_rgba(168,240,198,0.3)]">
             <Zap size={20} className="text-black stroke-[2.5px]" />
@@ -1268,9 +1294,10 @@ const UniversalHandshakeModal = ({ onClose, onAdd, allModules, protocolRegistry 
         </button>
       </div>
 
-      <div className="p-6 space-y-6 flex-1 overflow-y-auto cyber-scroll">
-        {/* TAB BAR */}
-        <div className="flex items-center gap-1 p-1 bg-black/40 border border-white/5 rounded-2xl">
+      <div className="flex-1 overflow-y-auto cyber-scroll flex flex-col">
+        <div className="p-4 sm:p-6 space-y-6">
+          {/* TAB BAR */}
+          <div className="flex items-center gap-1 p-1 bg-black/40 border border-white/5 rounded-2xl shrink-0">
           {['AUTO', 'URL', 'KEY', 'CODE'].map(tab => (
             <button 
               key={tab}
@@ -1300,8 +1327,8 @@ const UniversalHandshakeModal = ({ onClose, onAdd, allModules, protocolRegistry 
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <form id="handshake-form" onSubmit={handleSubmit} className="space-y-6 pb-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <label className={`text-[9px] font-black uppercase tracking-widest ${errors.includes('name') ? 'text-red-500' : 'text-zinc-500'}`}>Identity Tag (Neural) *</label>
               <input 
@@ -1336,7 +1363,15 @@ const UniversalHandshakeModal = ({ onClose, onAdd, allModules, protocolRegistry 
               <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Bind to Op-Module</label>
               <select 
                 value={formData.module}
-                onChange={e => setFormData({ ...formData, module: e.target.value })}
+                onChange={e => {
+                  const newModule = e.target.value;
+                  const newActions = getEndpointsForModule(newModule);
+                  setFormData({ 
+                    ...formData, 
+                    module: newModule,
+                    action: newActions.length > 0 ? newActions[0] : "" 
+                  });
+                }}
                 className="w-full bg-[#0a0a0f] border border-white/10 rounded-xl px-4 py-3 text-[10px] font-black text-zinc-400 outline-none focus:border-[#a8f0c6]/30 appearance-none uppercase"
               >
                 {allModules.map(m => <option key={m} value={m}>{m}</option>)}
@@ -1344,15 +1379,24 @@ const UniversalHandshakeModal = ({ onClose, onAdd, allModules, protocolRegistry 
             </div>
             <div className="space-y-1.5">
               <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Protocol Action Set</label>
-              <select 
-                value={formData.action}
-                onChange={e => setFormData({ ...formData, action: e.target.value })}
-                className="w-full bg-[#0a0a0f] border border-white/10 rounded-xl px-4 py-3 text-[10px] font-black text-zinc-400 outline-none focus:border-[#a8f0c6]/30 appearance-none uppercase"
-              >
-                {getEndpointsForModule(formData.module).map(a => (
-                  <option key={a} value={a}>{a}</option>
-                ))}
-              </select>
+              {getEndpointsForModule(formData.module).length > 0 ? (
+                <select 
+                  value={formData.action}
+                  onChange={e => setFormData({ ...formData, action: e.target.value })}
+                  className="w-full bg-[#0a0a0f] border border-white/10 rounded-xl px-4 py-3 text-[10px] font-black text-zinc-400 outline-none focus:border-[#a8f0c6]/30 appearance-none uppercase"
+                >
+                  {getEndpointsForModule(formData.module).map(a => (
+                    <option key={a} value={a}>{a}</option>
+                  ))}
+                </select>
+              ) : (
+                <input 
+                  value={formData.action}
+                  onChange={e => setFormData({ ...formData, action: e.target.value.toUpperCase() })}
+                  placeholder="NEW ACTION NAME"
+                  className="w-full bg-[#0a0a0f] border border-white/10 rounded-xl px-4 py-3 text-[10px] font-black text-white outline-none focus:border-[#a8f0c6]/30 uppercase"
+                />
+              )}
             </div>
           </div>
 
@@ -1509,25 +1553,27 @@ const UniversalHandshakeModal = ({ onClose, onAdd, allModules, protocolRegistry 
               />
             </div>
           </div>
-
-          <div className="pt-6 mt-6 border-t border-[#1e1e2e] bg-black/20 flex gap-4">
-            <Button 
-              type="button" 
-              variant="outline"
-              onClick={handleTest}
-              disabled={testStatus === 'TESTING'}
-              className="flex-1 border-[#1e1e2e] text-zinc-400 hover:text-white py-5 rounded-xl text-[10px] font-black uppercase tracking-widest"
-            >
-              {testStatus === 'TESTING' ? 'SCANNING...' : 'Test Vector'}
-            </Button>
-            <Button 
-              type="submit"
-              className="flex-[2] bg-[#a8f0c6] hover:bg-[#8ee0af] text-black py-5 rounded-xl text-[11px] font-black uppercase tracking-[0.2em] shadow-[0_10px_30px_rgba(168,240,198,0.2)]"
-            >
-              Establish Vector
-            </Button>
-          </div>
         </form>
+        </div>
+      </div>
+
+      <div className="p-4 sm:p-6 border-t border-[#1e1e2e] bg-[#12121a] shrink-0 flex flex-col sm:flex-row gap-3 sm:gap-4 z-10">
+        <Button 
+          type="button" 
+          variant="outline"
+          onClick={handleTest}
+          disabled={testStatus === 'TESTING'}
+          className="w-full sm:w-auto sm:flex-1 border-[#1e1e2e] text-zinc-400 hover:text-white py-6 rounded-xl text-[10px] font-black uppercase tracking-widest"
+        >
+          {testStatus === 'TESTING' ? 'SCANNING...' : 'Test Vector'}
+        </Button>
+        <Button 
+          type="submit"
+          form="handshake-form"
+          className="w-full sm:w-auto sm:flex-[2] bg-[#a8f0c6] hover:bg-[#8ee0af] text-black py-6 rounded-xl text-[11px] font-black uppercase tracking-[0.2em] shadow-[0_10px_30px_rgba(168,240,198,0.2)]"
+        >
+          Establish Vector
+        </Button>
       </div>
     </motion.div>
   );
