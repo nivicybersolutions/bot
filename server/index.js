@@ -389,7 +389,6 @@ app.post('/api/admin/create-user', requireAdmin, async (req, res) => {
       level: userLevel,
       status: 'active', // Admin-created users are active immediately
       credits: 0,
-      is_admin: false,
     }, { onConflict: 'id' });
 
     if (profileError) {

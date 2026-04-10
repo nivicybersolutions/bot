@@ -33,6 +33,7 @@ import APIManagement from "./pages/admin/APIManagement";
 import AuditLogs from "./pages/admin/AuditLogs";
 import Reports from "./pages/admin/Reports";
 import Themes from "./pages/admin/Themes";
+import { AdminGuard } from "./components/AdminGuard";
 
 import GlobalBackground from "@/components/GlobalBackground";
 import GlobalLoader from "@/components/GlobalLoader";
@@ -133,16 +134,16 @@ const App = () => {
                   <Route path="/wallet" element={<WalletPage />} />
                   
                   {/* Admin Routes */}
-                  <Route path="/admin" element={<AdminDashboard />} />
-                  <Route path="/admin/users" element={<UserManagement />} />
-                  <Route path="/admin/mac-binding" element={<MACBinding />} />
-                  <Route path="/admin/access-control" element={<AccessControl />} />
-                  <Route path="/admin/access-control/:level" element={<LevelAccessControl />} />
-                  <Route path="/admin/credits" element={<CreditManagement />} />
-                  <Route path="/admin/api" element={<APIManagement />} />
-                  <Route path="/admin/audit" element={<AuditLogs />} />
-                  <Route path="/admin/reports" element={<Reports />} />
-                  <Route path="/admin/themes" element={<Themes />} />
+                  <Route path="/admin" element={<AdminGuard><AdminDashboard /></AdminGuard>} />
+                  <Route path="/admin/users" element={<AdminGuard><UserManagement /></AdminGuard>} />
+                  <Route path="/admin/mac-binding" element={<AdminGuard><MACBinding /></AdminGuard>} />
+                  <Route path="/admin/access-control" element={<AdminGuard><AccessControl /></AdminGuard>} />
+                  <Route path="/admin/access-control/:level" element={<AdminGuard><LevelAccessControl /></AdminGuard>} />
+                  <Route path="/admin/credits" element={<AdminGuard><CreditManagement /></AdminGuard>} />
+                  <Route path="/admin/api" element={<AdminGuard><APIManagement /></AdminGuard>} />
+                  <Route path="/admin/audit" element={<AdminGuard><AuditLogs /></AdminGuard>} />
+                  <Route path="/admin/reports" element={<AdminGuard><Reports /></AdminGuard>} />
+                  <Route path="/admin/themes" element={<AdminGuard><Themes /></AdminGuard>} />
                 </Route>
                 
                 <Route path="*" element={<Navigate to="/dashboard" replace />} />
