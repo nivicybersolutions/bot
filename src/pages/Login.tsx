@@ -38,20 +38,21 @@ const Login = () => {
 
     try {
       console.log("[LOGIN] Initiating Supabase Handshake...");
+      console.log("[DEBUG] Supabase URL exists:", !!import.meta.env.VITE_SUPABASE_URL);
       
-      // Enforce a strict 15-second timeout to prevent infinite hanging
+      // Enforce a generous 45-second timeout for slow production network paths
       const timeoutPromise = new Promise((_, reject) => 
-        setTimeout(() => reject(new Error("Connection to secure matrix timed out. Please check your network or API keys.")), 15000)
+        setTimeout(() => reject(new Error("Identity Verification Timed Out. Please ensure your Vercel Environment Variables are set correctly and try again.")), 45000)
       );
 
       const loginTask = async () => {
         const { error: authError, user } = await signInWithPassword(email, password);
-        console.log("[LOGIN] Auth Response:", { authError, userId: user?.id });
+        console.log("[LOGIN] Handshake Response:", { status: authError ? "ERROR" : "SUCCESS", userId: user?.id });
         if (authError) throw authError;
-        if (!user) throw new Error("No user returned from matrix.");
+        if (!user) throw new Error("Null identity vector returned. Check project configuration.");
 
         const dbProfile = await fetchProfile(user.id);
-        console.log("[LOGIN] Profile fetched:", dbProfile);
+        console.log("[LOGIN] Dossier Retrieved:", dbProfile?.full_name);
         
         if (dbProfile?.status === 'blocked') throw new Error("BLOCKED: Identity flagged by Command Center.");
         if (dbProfile?.status === 'declined') throw new Error("DECLINED: Registration request rejected.");

@@ -41,28 +41,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
+    let isMounted = true;
+    
     const initAuth = async () => {
       try {
         const { data: { session }, error } = await supabase.auth.getSession();
         if (error) throw error;
-        if (session?.user) {
+        if (isMounted && session?.user) {
           setUser(session.user);
           await fetchProfile(session.user.id);
         }
       } catch (err) {
-        console.error("Auth Session Error:", err);
+        console.warn("Auth Initial Handshake Slow or Offline");
       } finally {
-        setIsLoading(false);
+        if (isMounted) setIsLoading(false);
       }
     };
 
     initAuth();
 
-    // FAILSAFE: Force the loading screen to disappear after 4 seconds 
-    // to prevent infinite loading screens if external APIs hang
+    // FAILSAFE: Force the loading screen to disappear after 6 seconds 
+    // to prevent infinite loading screens on slow production networks.
     const failSafeTimer = setTimeout(() => {
-      setIsLoading(false);
-    }, 4000);
+      if (isMounted) setIsLoading(false);
+    }, 6000);
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
       try {
