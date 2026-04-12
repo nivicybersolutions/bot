@@ -17,31 +17,31 @@ const Dashboard = () => {
   }, []);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3 md:space-y-4 px-2 md:px-0">
       {isLoading ? (
-        <div className="space-y-5">
+        <div className="space-y-4 md:space-y-5">
           {/* Stats Cards Skeleton */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
             {[1, 2, 3, 4].map(i => (
-               <Skeleton key={i} className="h-28 w-full rounded-[1.5rem] bg-white/5 border border-white/5" />
+               <Skeleton key={i} className="h-24 md:h-28 w-full rounded-[1.5rem] bg-white/5 border border-white/5" />
             ))}
           </div>
           
           {/* Charts Skeleton */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <Skeleton className="h-[280px] w-full rounded-[2rem] bg-white/5 border border-white/5" />
-            <Skeleton className="h-[280px] w-full rounded-[2rem] bg-white/5 border border-white/5" />
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 md:gap-4">
+            <Skeleton className="h-[220px] md:h-[280px] w-full rounded-[2rem] bg-white/5 border border-white/5" />
+            <Skeleton className="h-[220px] md:h-[280px] w-full rounded-[2rem] bg-white/5 border border-white/5" />
           </div>
 
           {/* Modules Skeleton */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3 md:gap-4">
              {[1, 2, 3, 4, 5, 6].map(i => (
-               <Skeleton key={i} className="h-[120px] w-full rounded-[1.5rem] bg-white/5 border border-white/5" />
+               <Skeleton key={i} className="h-[100px] md:h-[120px] w-full rounded-[1.5rem] bg-white/5 border border-white/5" />
              ))}
           </div>
 
           {/* Recent Searches Skeleton */}
-          <Skeleton className="h-[400px] w-full rounded-[2rem] bg-white/5 border border-white/5" />
+          <Skeleton className="h-[300px] md:h-[400px] w-full rounded-[2rem] bg-white/5 border border-white/5" />
         </div>
       ) : (
         <>

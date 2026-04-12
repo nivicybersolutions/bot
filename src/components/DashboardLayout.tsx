@@ -173,14 +173,31 @@ export function DashboardLayout() {
         transition={{ duration: 1.2, ease: [0.22, 1, 0.36, 1], delay: 0.3 }}
         className={`${maxWidth} w-full ${heightClass} glass-panel-subtle flex ${isImmersive ? 'p-0' : 'p-3 md:p-5 gap-3 md:gap-5'} ${borderRadius} relative z-10 highlight-dashboard`}
       >
+        {/* Mobile Sidebar Overlay */}
         <AnimatePresence>
           {isLeftOpen && (
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setIsLeftOpen(false)} className="absolute inset-0 bg-black/50 z-40 md:hidden rounded-[2rem]" />
+            <motion.div 
+              initial={{ opacity: 0 }} 
+              animate={{ opacity: 1 }} 
+              exit={{ opacity: 0 }} 
+              onClick={() => setIsLeftOpen(false)} 
+              className="absolute inset-0 bg-black/60 backdrop-blur-sm z-[150] md:hidden rounded-[2rem]" 
+            />
           )}
         </AnimatePresence>
 
-        <div className={`absolute inset-y-0 left-0 z-50 p-3 md:p-0 transform transition-transform duration-300 ease-in-out bg-background/90 backdrop-blur-xl md:bg-transparent md:backdrop-blur-none md:relative md:transform-none md:flex h-full ${isLeftOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}`}>
-          <LeftPanel />
+        {/* Sidebar Navigation */}
+        <div className={`absolute inset-y-0 left-0 z-[200] w-64 md:w-auto transform transition-transform duration-300 ease-in-out bg-background/95 backdrop-blur-2xl md:bg-transparent md:backdrop-blur-none md:relative md:transform-none md:flex h-full ${isLeftOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}`}>
+          <div className="w-full relative">
+            <LeftPanel />
+            {/* Mobile Close Button */}
+            <button 
+              onClick={() => setIsLeftOpen(false)} 
+              className="md:hidden absolute top-4 right-4 p-2 bg-white/5 rounded-full text-white/40"
+            >
+              <ChevronRight className="w-5 h-5 rotate-180" />
+            </button>
+          </div>
         </div>
 
         <div className="flex-1 flex flex-col min-w-0 h-full gap-3 md:gap-5 relative">
@@ -192,11 +209,11 @@ export function DashboardLayout() {
                </div>
             ) : (
               <>
-                <div className="flex items-center gap-2 pl-3 py-1 flex-shrink-0">
+                <div className="flex items-center gap-2 pl-2 md:pl-3 py-1 flex-shrink-0">
                   <button onClick={() => setIsLeftOpen(true)} className="md:hidden p-2 rounded-full hover:bg-white/10 text-white flex-shrink-0"><Menu className="w-5 h-5" /></button>
-                  <div className="flex items-center gap-3 font-bold tracking-widest uppercase relative group">
+                  <div className="flex items-center gap-2 md:gap-3 font-bold tracking-widest uppercase relative group">
                      <span className="w-2 h-2 md:w-2.5 md:h-2.5 rounded-full bg-success shadow-[0_0_12px_rgba(34,197,94,0.6)] animate-pulse flex-shrink-0" title="System Online" />
-                     <span className="text-[13px] sm:text-[16px] text-white tracking-[0.2em] md:tracking-[0.25em] font-black font-mono whitespace-nowrap drop-shadow-[0_0_10px_rgba(255,255,255,0.2)]">CYBER CHITRAGUPTA</span>
+                     <span className="text-xs md:text-[16px] text-white tracking-[0.2em] md:tracking-[0.25em] font-black font-mono whitespace-nowrap overflow-hidden text-ellipsis max-w-[140px] sm:max-w-none">CYBER CHITRAGUPTA</span>
                   </div>
                 </div>
                 

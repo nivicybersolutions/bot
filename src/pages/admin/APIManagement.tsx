@@ -5,6 +5,7 @@ import {
   Activity, 
   Settings2, 
   ChevronRight, 
+  ArrowLeft,
   Plus, 
   Trash2, 
   RefreshCw, 
@@ -141,9 +142,9 @@ const DEFAULT_TEMPLATES: Record<string, Partial<Node>> = {
     responseMapping: "{\n  \"status\": \"success\",\n  \"data\": \"intel\"\n}",
     method: "GET"
   },
-  "zephrexdigital.site": {
+  "vectorxo.online": {
     headers: "{\n  \"Content-Type\": \"application/json\"\n}",
-    responseMapping: "{\n  \"success\": \"status\",\n  \"intel\": \"data\"\n}",
+    responseMapping: "{\n  \"status\": \"success\",\n  \"data\": \"intel\"\n}",
     method: "GET"
   }
 };
@@ -689,6 +690,14 @@ const APIManagement = () => {
           >
             <div className="p-6 border-b border-[#1e1e2e] flex items-center justify-between">
               <div className="flex items-center gap-3">
+                <button 
+                  onClick={closeDrawer}
+                  className="p-2 -ml-2 text-zinc-500 hover:text-white transition-colors flex items-center gap-1 group"
+                >
+                  <ArrowLeft size={16} className="group-hover:-translate-x-0.5" />
+                  <span className="text-[10px] font-black uppercase tracking-widest hidden sm:inline">Back</span>
+                </button>
+                <div className="w-px h-4 bg-white/10 mx-2 hidden sm:block" />
                 <div className="p-2 bg-[#a8f0c6]/10 border border-[#a8f0c6]/20 rounded-lg">
                   <Settings2 size={16} className="mint-text" />
                 </div>
@@ -946,10 +955,17 @@ const APIManagement = () => {
               </div>
             </div>
 
-            <div className="p-8 border-t border-[#1e1e2e] bg-[#0a0a0f]">
+            <div className="p-8 border-t border-[#1e1e2e] bg-[#0a0a0f] flex gap-3">
+              <Button 
+                variant="outline"
+                onClick={closeDrawer}
+                className="flex-1 border-white/10 text-zinc-500 hover:text-white hover:bg-white/5 py-6 rounded-xl text-[11px] font-black uppercase tracking-widest transition-all"
+              >
+                Back / Discard
+              </Button>
               <Button 
                 onClick={handleSaveChanges}
-                className="w-full bg-[#a8f0c6] hover:bg-[#8ee0af] text-black py-6 rounded-xl text-[11px] font-black uppercase tracking-widest shadow-[0_0_20px_rgba(168,240,198,0.1)]"
+                className="flex-[2] bg-[#a8f0c6] hover:bg-[#8ee0af] text-black py-6 rounded-xl text-[11px] font-black uppercase tracking-widest shadow-[0_0_20px_rgba(168,240,198,0.1)] transition-all"
               >
                 Save Changes
               </Button>
@@ -1104,11 +1120,14 @@ const UniversalHandshakeModal = ({ onClose, onAdd, allModules, protocolRegistry 
         setDetected('URL');
         try {
           const urlObj = new URL(cleanText);
+          
+          if (urlObj.hostname.includes('vectorxo.online')) {
+             toast.info("NEURAL MAPPING: VectorXO Platform Detected");
+          }
+          
           const keyParam = urlObj.searchParams.get('key') || 
                           urlObj.searchParams.get('apikey') || 
-                          urlObj.searchParams.get('token') || 
-                          urlObj.searchParams.get('auth') ||
-                          urlObj.searchParams.get('api_key');
+                          urlObj.searchParams.get('token');
           
           // Auto-Generate a clean Identity Tag from the host
           const rawHost = urlObj.hostname.replace('www.', '').split('.')[0];

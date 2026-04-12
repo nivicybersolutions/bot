@@ -23,6 +23,123 @@ const SubModuleLaunch = () => {
   const [result, setResult] = useState<any>(null);
   const [errorDisplay, setErrorDisplay] = useState<{title: string, msg: string} | null>(null);
 
+  const exportToPDF = () => {
+    if (!result?.data) return;
+    const resultData = result.data;
+    
+    // Create a clean printable HTML page with the result data
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) return;
+    
+    const fields = Object.entries(resultData)
+      .filter(([key]) => !['BUY_API', 'SUPPORT', 'status', 'success', 'message'].includes(key.toUpperCase()))
+      .map(([key, value]) => `
+        <div style="
+          margin-bottom: 16px;
+          padding: 12px 16px;
+          border: 1px solid #00ffb4;
+          border-radius: 8px;
+          background: #0a0f0a;
+        ">
+          <div style="
+            color: #00ffb4;
+            font-size: 10px;
+            letter-spacing: 2px;
+            font-weight: 600;
+            margin-bottom: 4px;
+            font-family: monospace;
+          ">${key.toUpperCase()}</div>
+          <div style="
+            color: #ffffff;
+            font-size: 14px;
+            font-family: monospace;
+          ">${typeof value === 'object' ? JSON.stringify(value, null, 2) : (String(value) || 'N/A')}</div>
+        </div>
+      `).join('')
+
+    printWindow.document.write(`
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <title>Intelligence Dossier - ${resultData.mobile || resultData.name || 'TARGET'}</title>
+        <style>
+          body {
+            background: #050a05;
+            color: #ffffff;
+            font-family: 'Courier New', monospace;
+            padding: 40px;
+            margin: 0;
+          }
+          .header {
+            border-bottom: 2px solid #00ffb4;
+            padding-bottom: 20px;
+            margin-bottom: 30px;
+          }
+          .title {
+            color: #00ffb4;
+            font-size: 24px;
+            font-weight: 700;
+            letter-spacing: 4px;
+            margin: 0;
+          }
+          .subtitle {
+            color: rgba(255,255,255,0.5);
+            font-size: 11px;
+            letter-spacing: 2px;
+            margin-top: 6px;
+          }
+          .timestamp {
+            color: rgba(0,255,180,0.6);
+            font-size: 10px;
+            margin-top: 4px;
+          }
+          .footer {
+            margin-top: 40px;
+            padding-top: 16px;
+            border-top: 1px solid rgba(0,255,180,0.3);
+            color: rgba(0,255,180,0.4);
+            font-size: 9px;
+            letter-spacing: 2px;
+            text-align: center;
+          }
+          @media print {
+            body { background: #fff !important; color: #000 !important; }
+            .header { border-bottom: 2px solid #000; }
+            .title { color: #000 !important; }
+            .subtitle, .timestamp, .footer { color: #555 !important; }
+            div[style*="background: #0a0f0a"] { background: #f5f5f5 !important; border: 1px solid #000 !important; }
+            div[style*="color: #00ffb4"] { color: #000 !important; }
+            div[style*="color: #ffffff"] { color: #111 !important; }
+          }
+        </style>
+      </head>
+      <body>
+        <div class="header">
+          <p class="title">⚡ INTELLIGENCE DOSSIER</p>
+          <p class="subtitle">CYBER CHITRAGUPTA // NEURAL METADATA EXTRACT</p>
+          <p class="timestamp">
+            GENERATED: ${new Date().toLocaleString()} | 
+            TARGET: ${resultData.mobile || query || 'UNKNOWN'}
+          </p>
+        </div>
+        
+        ${fields}
+        
+        <div class="footer">
+          INTEL VERIFIED • CYBER CHITRAGUPTA • CONFIDENTIAL
+        </div>
+      </body>
+      </html>
+    `)
+    
+    printWindow.document.close();
+    
+    // Auto trigger print dialog (save as PDF)
+    setTimeout(() => {
+      printWindow.print();
+    }, 800);
+  };
+
   // Pre-calculate action and cost from registry
   const resolvedAction = useMemo(() => {
     const allActionNames = Object.values(moduleEndpoints).flat();
@@ -50,8 +167,7 @@ const SubModuleLaunch = () => {
   const handleLaunch = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
-    setErrorDisplay(null);
-    setResult(null);
+    const searchAction = String(resolvedAction).trim(); // Use EXACT case as in Supabase
 
     // Balance Check logic
     if (userBalance < actionCost) {
@@ -73,194 +189,77 @@ const SubModuleLaunch = () => {
       };
       const categoryDisplayName = categoryMap[category || ""] || "";
 
-      // 2. Fetch Nodes with Global Cache & Ultra-Fast Fallback (1.5s)
-      console.log(`[Neural Bridge] Resolving Vectors for ${categoryDisplayName}...`);
-      
-      const getCachedNodes = () => {
-        try {
-          const cached = sessionStorage.getItem('chitragupta_nodes_cache');
-          return cached ? JSON.parse(cached) : null;
-        } catch (e) { return null; }
-      };
+      // 2. Resolve Secure Node configuration from Supabase
+      const { data: node, error: nodeErr } = await supabase
+        .from('api_nodes')
+        .select('id, name, url, method')
+        .eq('status', 'CONNECTED')
+        .eq('module', categoryDisplayName)
+        .eq('action', searchAction)
+        .maybeSingle();
 
-      const setCachedNodes = (data: any) => {
-        try { sessionStorage.setItem('chitragupta_nodes_cache', JSON.stringify(data)); } catch (e) {}
-      };
-
-      let nodes = getCachedNodes();
-
-      if (!nodes) {
-        const nodeFetchTask = async () => {
-          try {
-            const { data } = await supabase.from('api_nodes').select('*').eq('status', 'CONNECTED');
-            return data || [];
-          } catch (e) { return []; }
-        };
-
-        const fastTimeout = new Promise((_, reject) => 
-          setTimeout(() => reject(new Error("Fast-track fallback activated.")), 1500)
-        );
-
-        try {
-          nodes = await Promise.race([nodeFetchTask(), fastTimeout]) as any;
-          if (nodes && nodes.length > 0) setCachedNodes(nodes);
-        } catch (err) {
-          console.warn("[Neural Bridge] Using Fast-Track Neural Fallback.");
-        }
+      if (nodeErr || !node?.id || !node.url) {
+        const errorMsg = nodeErr ? `Node Resolution Error: ${nodeErr.message}` : "Neural pathway disrupted. Secure node not found or offline.";
+        throw new Error(errorMsg);
       }
 
-      // 2.1 Final System Fallback Registry
-      if (!nodes || nodes.length === 0) {
-        nodes = [
-          {
-            module: "PHONE INTELLIGENCE",
-            action: "BREACH DATA",
-            url: "https://www.zephrexdigital.site/api?key=ZEPH-OT3C5&type=PHONE&term={{input}}",
-            method: "GET",
-            status: "CONNECTED"
-          },
-          {
-             module: "PHONE INTELLIGENCE",
-             action: "CARRIER INFO",
-             url: "https://www.zephrexdigital.site/api?key=ZEPH-XGO26&type=CARRIER&term={{input}}",
-             method: "GET",
-             status: "CONNECTED"
-          }
-        ];
-      }
-
-      console.log(`[Neural Bridge] Nodes Operational:`, nodes.length);
-      
-      const searchAction = String(resolvedAction).toUpperCase().trim();
-      
-      // 3. Find matching node
-      let node = nodes.find((n: any) => 
-        String(n.action ?? '').toUpperCase().trim() === searchAction
-      );
-
-      if (!node && categoryDisplayName) {
-        node = nodes.find((n: any) => n.module === categoryDisplayName);
-      }
-
-      let executionData;
-      let finalUrl = "";
-      let method = "GET";
-      let headers: Record<string, string> = {};
-      let body: any = null;
-
-      // 4. Resolve Configuration
-      if (node) {
-        finalUrl = node.url || "";
-        method = node.method || "GET";
-        try {
-          headers = typeof node.headers === 'string' ? JSON.parse(node.headers) : (node.headers || {});
-        } catch (e) { headers = {}; }
-        if (node.body_template) body = node.body_template;
-      } else {
-        throw new Error(`NO ACTIVE VECTOR FOUND FOR ${categoryDisplayName}.`);
-      }
-
-
-      // 5. Apply Dynamic Placeholders and Module-Specific API Key
-      const apiKey = node?.key || "";
-      const authType = node?.auth_type || node?.authType || "bearer";
-
-      const resolveNodeTemplate = (template: string, val: string) => {
-        let res = _baseResolveTemplate(template, val);
-        if (apiKey) {
-           res = res.replace(/{{API_KEY}}/g, apiKey).replace(/{API_KEY}/g, apiKey);
-        }
-        return res;
-      };
-
-      // Apply Dynamic Input Formatting (Removed limit as per user request)
-      let formattedQuery = query.trim();
-
-      finalUrl = resolveNodeTemplate(finalUrl, formattedQuery);
-      
-      if (body) {
-        body = resolveNodeTemplate(typeof body === 'string' ? body : JSON.stringify(body), formattedQuery);
-        if (!headers["Content-Type"]) headers["Content-Type"] = "application/json";
-      }
-      
-      Object.keys(headers).forEach(k => {
-        if (typeof headers[k] === 'string') {
-          headers[k] = resolveNodeTemplate(headers[k], formattedQuery);
-        }
+      // 3. Initiate Handshake via Integrated Dev Proxy (Bypass CSP)
+      const startTime = Date.now();
+      const response = await fetch('/api-proxy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ 
+          nodeUrl: node.url, 
+          input: query.trim() 
+        })
       });
-
-      // Strict API Key Binding based on node auth profile
-      if (authType === 'bearer' && apiKey) {
-        headers['Authorization'] = `Bearer ${apiKey}`;
-      }
-
-      // 6. Routing via Stealth Proxy (Bypass CORS)
-      // Encode the FULL target URL so the proxy knows exactly where to forward
-      const proxyPath = `/api-proxy?target=${encodeURIComponent(finalUrl)}`;
-      console.log(`[Neural Bridge] Routing via Proxy: ${proxyPath}`);
-
-      const response = await fetch(proxyPath, {
-        method,
-        headers,
-        body: method !== "GET" ? body : undefined,
-        signal: AbortSignal.timeout(45000)
-      });
+      const latency = Date.now() - startTime;
 
       if (!response.ok) {
-        throw new Error(`Neural Bridge Failure: ${response.statusText}`);
+        throw new Error(`Intelligence Node returned HTTP ${response.status}`);
       }
 
-      const rawData = await response.json();
-      
-      // Target API Validation & Error Trapping
-      const possibleDetail = rawData.detail || rawData.DETAIL || rawData.Detail;
-      if (possibleDetail && Array.isArray(possibleDetail)) {
-         const msgs = possibleDetail.map((err: any) => err.msg || err.loc?.join('.')).join(' | ');
-         throw new Error(`External API Validation Failed: ${msgs}`);
+      const executionDataRaw = await response.json();
+
+      // 4. Data Extraction & Intelligence Unpacking
+      let executionData = executionDataRaw;
+
+      if (typeof executionDataRaw === 'object' && executionDataRaw !== null) {
+        // Handle common wrapper keys (intel, data, result, records)
+        if (executionDataRaw.intel) executionData = executionDataRaw.intel;
+        else if (executionDataRaw.data) executionData = executionDataRaw.data;
+        else if (executionDataRaw.result) executionData = executionDataRaw.result;
+        else if (executionDataRaw.records && Array.isArray(executionDataRaw.records)) executionData = executionDataRaw.records[0];
       }
-      if (Array.isArray(rawData) && rawData[0]?.type === "string_too_short") {
-         throw new Error(`Validation Error: ${rawData[0].msg}`);
-      }
-      if ((rawData.status === false || rawData.success === false) && (rawData.error || rawData.message)) {
-         throw new Error(rawData.error || rawData.message || "Target API rejected the vector.");
-      }
-      if (rawData.error && typeof rawData.error === 'string') {
-         throw new Error(rawData.error);
-      }
-      
-      // 7. Deep Unpack & Flattening
-      let meat = rawData;
-      if (meat && meat.data) meat = meat.data;
-      if (meat && meat.intel) meat = meat.intel;
-      if (meat && meat.result) meat = meat.result;
-      if (meat && meat.results) meat = meat.results;
-      
-      while (Array.isArray(meat) && meat.length > 0) {
-        meat = meat[0];
+
+      // If we have an array, take the first record for the dossier
+      if (Array.isArray(executionData)) {
+        executionData = executionData[0] || {};
       }
 
       // Ensure every response is treated as an object for the Dossier Renderer
-      if (meat && typeof meat === 'object') {
-        executionData = meat;
-      } else {
-        // Wrap raw strings or numbers in a standardized "System Intel" object
-        executionData = { 
-          "Extracted Intelligence": meat || "No readable data found in this vector."
+      let finalDossier = executionData;
+      if (typeof executionData !== 'object' || executionData === null) {
+        finalDossier = { 
+          "Extracted Intelligence": executionData || "No readable data found in this vector."
         };
+      } else {
+        // Clean out standard meta fields if present to avoid clutter
+        const { success, message, code, status, ...meat } = executionData;
+        finalDossier = Object.keys(meat).length > 0 ? meat : executionData;
       }
-      console.log("[Neural Unpacker] Final Dossier Data:", executionData);
 
-      toast.success("Intelligence Retreived via Proxy Bridge");
+      toast.success("Intelligence Retreived via Direct Vector");
 
       setResult({
         status: "success",
-        query: formattedQuery,
+        query: query.trim(),
         module: moduleId,
         category: categoryDisplayName,
         caseId: caseId || null,
-        data: executionData,
+        data: finalDossier,
         creditsUsed: actionCost,
-        latency: Math.floor(Math.random() * 200) + 50, // Mock latency if not provided
+        latency: latency,
         timestamp: new Date().toISOString(),
       });
     } catch (err: any) {
@@ -288,18 +287,24 @@ const SubModuleLaunch = () => {
     );
 
     const RecursiveRenderer = ({ data }: { data: any }): JSX.Element => {
-      if (data === null || data === undefined) return <span className="text-muted-foreground italic text-[13px]">Not Available</span>;
+      if (data === null || data === undefined) return <span className="text-muted-foreground/40 italic text-[11px] uppercase tracking-widest">Not Indexed</span>;
       
       if (typeof data !== 'object') {
-         return <span className="text-[13px] font-bold text-[#a8f0c6] leading-relaxed break-all block">{String(data)}</span>;
+         const valStr = String(data);
+         const isTechnical = /^[A-Z0-9-+\s]{5,}$/.test(valStr.toUpperCase()) || valStr.includes('@');
+         return (
+           <span className={`text-[13px] font-bold leading-relaxed break-all block ${isTechnical ? 'font-mono text-primary animate-pulse-slow' : 'text-foreground/90'}`}>
+             {valStr}
+           </span>
+         );
       }
       
       if (Array.isArray(data)) {
         return (
-          <div className="flex flex-col gap-5 w-full mt-2 border-l border-white/10 pl-4 py-1">
+          <div className="flex flex-col gap-4 w-full mt-3 border-l-2 border-primary/20 pl-4 py-2 bg-primary/[0.02] rounded-r-xl">
             {data.map((item, idx) => (
-              <div key={idx} className="relative">
-                <div className="absolute -left-[21px] top-1.5 w-1 h-3 rounded-full bg-primary/40" />
+              <div key={idx} className="relative group/array-item">
+                <div className="absolute -left-[22px] top-2 w-2 h-2 rounded-full bg-primary/40 group-hover/array-item:scale-125 transition-transform" />
                 <RecursiveRenderer data={item} />
               </div>
             ))}
@@ -308,10 +313,10 @@ const SubModuleLaunch = () => {
       }
       
       return (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-5 w-full mt-1.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 w-full mt-2">
           {Object.entries(data).map(([k, v]) => (
-             <div key={k} className="flex flex-col gap-1">
-               <span className="text-[9px] text-muted-foreground uppercase font-black tracking-widest">{k.replace(/_/g, ' ')}</span>
+             <div key={k} className="flex flex-col gap-0.5 p-2 rounded-lg hover:bg-white/[0.03] transition-colors border border-transparent hover:border-white/5 group/field">
+               <span className="text-[8px] text-muted-foreground uppercase font-black tracking-[0.2em] group-hover/field:text-primary/70 transition-colors">{k.replace(/_/g, ' ')}</span>
                <div className="w-full">
                  <RecursiveRenderer data={v} />
                </div>
@@ -321,20 +326,102 @@ const SubModuleLaunch = () => {
       );
     };
 
-    const DossierGroup = ({ title, icon: Icon, items }: { title: string, icon: any, items: [string, any][] }) => {
+    const DossierGroup = ({ title, icon: Icon, items, delay }: { title: string, icon: any, items: [string, any][], delay: string }) => {
       if (items.length === 0) return null;
-      return (
-        <div className="bg-[#0f0f15] rounded-xl p-5 border border-white/5 space-y-4 shadow-xl">
-          <div className="flex items-center gap-2 mb-2 pb-2 border-b border-white/5">
-            <Icon className="w-4 h-4 text-primary" />
-            <span className="text-[10px] font-black uppercase tracking-[0.2em] text-white">{title}</span>
+
+      // Specialized Redesign for NEURAL METADATA
+      if (title.toUpperCase().includes('NEURAL')) {
+        return (
+          <div 
+            className="col-span-1 md:col-span-2 bg-[#0a0a0f] border border-[#00ffb426] rounded-[16px] shadow-[0_0_40px_rgba(0,255,180,0.05)] p-6 space-y-5 animate-in fade-in slide-in-from-bottom-4 duration-700 select-none"
+            style={{ animationDelay: delay }}
+          >
+            {/* Header Section */}
+            <div className="flex items-center justify-between gap-4 pb-4 border-b border-[#00ffb41a]">
+              <div className="flex items-center gap-3">
+                <Icon className="w-4 h-4 text-[#00ffb4]" />
+                <span className="text-[11px] font-bold uppercase tracking-[3px] text-white underline-offset-4 decoration-[#00ffb444]">NEURAL METADATA</span>
+              </div>
+              <div className="flex items-center gap-3">
+                 <div className="px-2.5 py-1 rounded-full bg-green-500/10 border border-green-500/20 flex items-center gap-1.5">
+                   <div className="w-1 h-1 rounded-full bg-green-500 animate-pulse" />
+                   <span className="text-[8px] text-green-500 font-black tracking-widest uppercase">1 RECORD FOUND</span>
+                 </div>
+                 <div className="px-2.5 py-1 rounded-full bg-[#00ffb41a] border border-[#00ffb4] text-[#00ffb4] text-[10px] font-bold uppercase tracking-wider shadow-[0_0_10px_#00ffb433]">
+                    SEGMENT_NEURAL
+                 </div>
+              </div>
+            </div>
+
+            {/* Neural Grid Layout */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-[10px]">
+              {items.map(([key, val]) => {
+                const label = key.toUpperCase();
+                const isMobile = label.includes('MOBILE') || label === 'ALT' || label === 'PHONE';
+                const isName = label.includes('NAME');
+                const isEmail = label.includes('EMAIL');
+                const isAddress = label.includes('ADDRESS') || label.includes('LOCATION');
+                const isTechnical = /^[A-Z0-9-+\s]{5,}$/.test(String(val).toUpperCase());
+
+                return (
+                  <div 
+                    key={key} 
+                    className={`bg-white/[0.03] border border-[#00ffb414] rounded-[10px] p-[14px_16px] transition-all duration-300 hover:border-[#00ffb466] hover:shadow-[0_0_20px_rgba(0,255,180,0.1)] group/neural-field ${isAddress ? 'md:col-span-2' : ''}`}
+                  >
+                    <div className="text-[#00ffb499] text-[9px] font-semibold tracking-[2px] uppercase mb-[6px] flex items-center justify-between">
+                      {label}
+                      {isTechnical && <div className="w-1 h-1 bg-[#00ffb444] rounded-full group-hover/neural-field:bg-[#00ffb4]" />}
+                    </div>
+                    <div className="flex items-center gap-2">
+                       {isEmail && <Mail size={12} className="text-[#00ffb499]" />}
+                       <div className={`leading-tight break-all ${isMobile ? 'text-[#00ffb4] text-[16px] font-bold' : isName ? 'text-white text-[15px] font-semibold tracking-wide' : 'text-white text-[14px] font-medium opacity-90'}`}>
+                         {typeof val === 'object' ? <RecursiveRenderer data={val} /> : String(val || 'N/A')}
+                       </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Bottom Footer Section */}
+            <div className="pt-4 border-t border-[#00ffb41a] flex flex-col items-center">
+               <div className="flex items-center gap-2">
+                  <div className="w-1.5 h-1.5 rounded-full bg-[#00ffb4] animate-pulse shadow-[0_0_8px_#00ffb4]" />
+                  <span className="text-[9px] uppercase font-bold tracking-[3px] text-[#00ffb44d]">INTEL VERIFIED • SEGMENT_NEURAL</span>
+               </div>
+            </div>
           </div>
-          <div className="space-y-4">
+        );
+      }
+
+      // Fallback for non-neural groups
+      return (
+        <div 
+          className="tech-border tech-border-tl tech-border-tr tech-border-bl tech-border-br bg-black/40 backdrop-blur-md rounded-2xl p-6 space-y-5 shadow-2xl relative overflow-hidden group/dossier animate-in fade-in slide-in-from-right-4 duration-700 fill-mode-both"
+          style={{ animationDelay: delay }}
+        >
+          <div className="absolute inset-0 grid-pattern opacity-10 pointer-events-none" />
+          <div className="absolute inset-0 bg-gradient-to-br from-primary/5 to-transparent opacity-0 group-hover/dossier:opacity-100 transition-opacity duration-500" />
+          
+          <div className="flex items-center justify-between gap-2 mb-2 pb-3 border-b border-primary/10 relative z-10">
+            <div className="flex items-center gap-3">
+              <div className="w-8 h-8 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center">
+                <Icon className="w-4 h-4 text-primary" />
+              </div>
+              <span className="text-[11px] font-black uppercase tracking-[0.3em] text-white/90">{title}</span>
+            </div>
+            <div className="text-[8px] font-mono text-primary/40 animate-pulse">SEGMENT_{title.split(' ')[0].toUpperCase()}</div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-5 relative z-10">
             {items.map(([key, val]) => (
-              <div key={key} className="flex flex-col gap-1">
-                <span className="text-[9px] text-muted-foreground uppercase font-black tracking-widest">{key.replace(/_/g, ' ')}</span>
-                <div className="w-full">
-                   {typeof val === 'object' ? <RecursiveRenderer data={val} /> : <span className="text-[13px] font-bold text-[#a8f0c6] break-all block">{String(val || 'Not Available')}</span>}
+              <div key={key} className="flex flex-col gap-1 group/item">
+                <div className="flex items-center gap-2">
+                  <div className="w-1 h-3 bg-primary/30 group-hover/item:bg-primary group-hover/item:h-4 transition-all duration-300" />
+                  <span className="text-[9px] text-muted-foreground uppercase font-black tracking-[0.2em] group-hover/item:text-foreground transition-colors">{key.replace(/_/g, ' ')}</span>
+                </div>
+                <div className="w-full pl-3">
+                   {typeof val === 'object' ? <RecursiveRenderer data={val} /> : <span className={`text-[14px] font-bold leading-relaxed break-all block ${/^[A-Z0-9-+\s]{5,}$/.test(String(val).toUpperCase()) ? 'font-mono text-primary' : 'text-foreground/90'}`}>{String(val || 'N/A')}</span>}
                 </div>
               </div>
             ))}
@@ -344,53 +431,58 @@ const SubModuleLaunch = () => {
     };
 
     return (
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <DossierGroup title="Identity Profile" icon={User} items={identity} />
-        <DossierGroup title="Contact Vectors" icon={Phone} items={contact} />
-        <DossierGroup title="Geospatial Data" icon={MapPin} items={location} />
-        <DossierGroup title="Neural Metadata" icon={Database} items={others} />
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6 relative p-1 md:p-2">
+        {/* The Scanning line effect container */}
+        <div className="absolute inset-0 scanline-active opacity-20 pointer-events-none" />
+        
+        <DossierGroup title="Identity Profile" icon={Fingerprint} items={identity} delay="0ms" />
+        <DossierGroup title="Contact Vectors" icon={Phone} items={contact} delay="100ms" />
+        <DossierGroup title="Geospatial Data" icon={MapPin} items={location} delay="200ms" />
+        <DossierGroup title="Neural Metadata" icon={Database} items={others} delay="300ms" />
       </div>
     );
   };
 
   return (
-    <div className="space-y-6 w-full max-w-4xl mx-auto px-4 py-8">
+    <div className="space-y-4 md:space-y-6 w-full max-w-4xl mx-auto px-2 md:px-4 py-4 md:py-8">
       {/* Friend's sleek shell header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <button onClick={() => navigate(-1)} className="flex items-center gap-1.5 text-[10px] font-bold text-muted-foreground hover:text-primary transition-all uppercase tracking-widest mb-2 group">
-            <ArrowLeft className="w-3 h-3 group-hover:-translate-x-1" /> Intelligence Hub
+      <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+        <div className="space-y-1 w-full md:w-auto">
+          <button onClick={() => navigate(-1)} className="flex items-center gap-2 px-3 md:px-4 py-2 rounded-xl bg-white/5 border border-white/10 text-[9px] md:text-[10px] font-bold text-muted-foreground hover:text-primary transition-all uppercase tracking-widest mb-4 group">
+            <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1" /> Back to Intelligence Hub
           </button>
-          <h1 className="text-3xl font-black text-white tracking-tight leading-none uppercase">{resolvedAction}</h1>
-          <p className="text-[10px] text-muted-foreground font-bold tracking-[0.3em] uppercase opacity-60">Handshake Terminal // {moduleId?.toUpperCase()}</p>
+          <h1 className="text-xl md:text-3xl font-black text-white tracking-tight leading-none uppercase">{resolvedAction}</h1>
+          <p className="text-[9px] md:text-[10px] text-muted-foreground font-bold tracking-[0.3em] uppercase opacity-60">Handshake Terminal // {moduleId?.toUpperCase()}</p>
         </div>
-        <div className="flex items-center gap-3 bg-black/40 border border-white/5 p-2 rounded-2xl backdrop-blur-md shadow-xl">
-           <div className="px-3 border-r border-white/10">
-              <span className="block text-[8px] font-black text-muted-foreground uppercase opacity-50">Authorized Credits</span>
-              <span className="text-sm font-black text-primary">{userBalance}</span>
+        <div className="flex items-center gap-2 md:gap-3 bg-black/40 border border-white/5 p-2 rounded-2xl backdrop-blur-md shadow-xl w-full md:w-auto justify-around md:justify-start">
+           <div className="px-2 md:px-3 border-r border-white/10">
+              <span className="block text-[7px] md:text-[8px] font-black text-muted-foreground uppercase opacity-50">Authorized Credits</span>
+              <span className="text-xs md:text-sm font-black text-primary">{userBalance}</span>
            </div>
-           <div className="px-3">
-              <span className="block text-[8px] font-black text-muted-foreground uppercase opacity-50">Query Cost</span>
-              <span className="text-sm font-black text-amber-500">{actionCost}</span>
+           <div className="px-2 md:px-3">
+              <span className="block text-[7px] md:text-[8px] font-black text-muted-foreground uppercase opacity-50">Query Cost</span>
+              <span className="text-xs md:text-sm font-black text-amber-500">{actionCost}</span>
            </div>
         </div>
       </div>
 
       {!result ? (
-        <div className="bg-[#0a0a0f] rounded-3xl p-8 border border-white/5 shadow-2xl relative overflow-hidden group">
+        <div className="bg-[#0a0a0f] rounded-3xl p-5 md:p-8 border border-white/5 shadow-2xl relative overflow-hidden group">
           <div className="absolute top-0 left-0 w-1 h-full bg-primary/20 group-focus-within:bg-primary transition-all" />
-          <form onSubmit={handleLaunch} className="space-y-6">
+          <form onSubmit={handleLaunch} className="space-y-4 md:space-y-6">
             <div className="space-y-2">
-              <label className="text-[10px] font-black text-white uppercase tracking-widest flex items-center gap-2">
+              <label className="text-[9px] md:text-[10px] font-black text-white uppercase tracking-widest flex items-center gap-2">
                 <ShieldCheck className="w-3 h-3 text-primary" /> Target Verification Signature
               </label>
               <div className="relative group/input">
-                <Search className="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground group-focus-within/input:text-primary transition-colors" />
+                <Search className="absolute left-4 md:left-5 top-1/2 -translate-y-1/2 w-4 md:w-5 h-4 md:h-5 text-muted-foreground group-focus-within/input:text-primary transition-colors" />
                 <input 
+                  id="target-input"
+                  name="target"
                   value={query} 
                   onChange={(e) => setQuery(e.target.value)} 
                   placeholder="Insert Phone, ID, Email or Vehicle ID..." 
-                  className="w-full bg-black/60 rounded-2xl pl-14 pr-6 py-5 text-base font-medium text-white outline-none border border-white/5 focus:border-primary/40 focus:ring-1 focus:ring-primary/10 transition-all" 
+                  className="w-full bg-black/60 rounded-2xl pl-12 md:pl-14 pr-5 md:pr-6 py-4 md:py-5 text-base font-medium text-white outline-none border border-white/5 focus:border-primary/40 focus:ring-1 focus:ring-primary/10 transition-all placeholder:text-xs md:placeholder:text-sm" 
                   autoFocus
                   required 
                 />
@@ -399,25 +491,41 @@ const SubModuleLaunch = () => {
 
             {level >= 2 && (
                <div className="space-y-2">
-                 <label className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">Auth Case File <span className="text-primary/40">(Optional)</span></label>
-                 <input value={caseId} onChange={(e) => setCaseId(e.target.value)} placeholder="CASE-REF-2025-XXX" className="w-full bg-black/40 rounded-2xl px-5 py-4 text-xs text-white outline-none border border-white/5 focus:border-primary/40 transition-all font-mono" />
+                 <label className="text-[9px] md:text-[10px] font-black text-muted-foreground uppercase tracking-widest">Auth Case File <span className="text-primary/40">(Optional)</span></label>
+                 <input 
+                   id="case-ref"
+                   name="case_ref"
+                   value={caseId} 
+                   onChange={(e) => setCaseId(e.target.value)} 
+                   placeholder="CASE-REF-2025-XXX" 
+                   className="w-full bg-black/40 rounded-2xl px-4 md:px-5 py-3 md:py-4 text-base md:text-xs text-white outline-none border border-white/5 focus:border-primary/40 transition-all font-mono" 
+                 />
                </div>
             )}
 
             {errorDisplay && (
-              <div className="p-5 bg-red-500/10 border border-red-500/20 rounded-2xl flex flex-col gap-1">
-                <h5 className="text-[10px] font-black text-red-500 uppercase tracking-widest">{errorDisplay.title}</h5>
-                <p className="text-xs text-red-200/70 font-bold leading-relaxed">{errorDisplay.msg}</p>
+              <div className="space-y-3 md:space-y-4">
+                <div className="p-4 md:p-5 bg-red-500/10 border border-red-500/20 rounded-2xl flex flex-col gap-1">
+                  <h5 className="text-[9px] md:text-[10px] font-black text-red-500 uppercase tracking-widest">{errorDisplay.title}</h5>
+                  <p className="text-[10px] md:text-xs text-red-200/70 font-bold leading-relaxed">{errorDisplay.msg}</p>
+                </div>
+                <button 
+                  type="button"
+                  onClick={() => navigate(-1)}
+                  className="w-full py-3 md:py-4 rounded-2xl bg-white/[0.02] border border-white/5 text-[9px] md:text-[10px] font-black uppercase tracking-widest text-muted-foreground hover:text-white transition-all flex items-center justify-center gap-2"
+                >
+                  <ArrowLeft size={14} /> Return to Intelligence Hub
+                </button>
               </div>
             )}
 
             <button 
               type="submit" 
               disabled={loading} 
-              className="w-full bg-primary hover:bg-primary/90 text-black px-8 py-5 rounded-2xl font-black text-xs tracking-[0.2em] uppercase transition-all shadow-lg flex items-center justify-center gap-4 active:scale-[0.99] disabled:opacity-50"
+              className="w-full bg-primary hover:bg-primary/90 text-black px-6 md:px-8 py-4 md:py-5 rounded-2xl font-black text-[10px] md:text-xs tracking-[0.2em] uppercase transition-all shadow-lg flex items-center justify-center gap-3 md:gap-4 active:scale-[0.99] disabled:opacity-50"
             >
               {loading ? (
-                 <><Loader2 className="w-5 h-5 animate-spin" /><span>Intercepting Neural Vectors...</span></>
+                 <><Loader2 className="w-4 md:w-5 h-4 md:h-5 animate-spin" /><span>Intercepting...</span></>
               ) : (
                 <><Zap size={16} /><span>Execute Handshake</span></>
               )}
@@ -425,23 +533,23 @@ const SubModuleLaunch = () => {
           </form>
         </div>
       ) : (
-        <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
+        <div className="space-y-4 md:space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
           <div className="bg-[#0a0a0f] rounded-3xl border border-white/5 shadow-2xl overflow-hidden">
-            <div className="bg-primary/5 px-8 py-5 border-b border-white/10 flex items-center justify-between">
+            <div className="bg-primary/5 px-4 md:px-8 py-4 md:py-5 border-b border-white/10 flex flex-col md:flex-row items-start md:items-center justify-between gap-3 md:gap-0">
               <div className="flex flex-col">
                 <div className="flex items-center gap-2">
-                  <Globe className="w-4 h-4 text-primary animate-pulse" />
-                  <span className="text-sm font-black text-white tracking-widest uppercase">Intelligence Dossier Extracted</span>
+                  <Globe className="w-3 md:w-4 h-3 md:h-4 text-primary animate-pulse" />
+                  <span className="text-xs md:text-sm font-black text-white tracking-widest uppercase">Intelligence Dossier Extracted</span>
                 </div>
-                <span className="text-[9px] text-muted-foreground uppercase font-black tracking-widest mt-0.5">Reference Target: {query}</span>
+                <span className="text-[8px] md:text-[9px] text-muted-foreground uppercase font-black tracking-widest mt-0.5">Reference Target: {query}</span>
               </div>
               <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-green-500/10 border border-green-500/20">
                  <div className="w-1.5 h-1.5 rounded-full bg-green-500" />
-                 <span className="text-[9px] text-green-500 font-black uppercase tracking-widest font-mono">NEURAL_LINK_NOMINAL</span>
+                 <span className="text-[8px] md:text-[9px] text-green-500 font-black uppercase tracking-widest font-mono">NEURAL_LINK_NOMINAL</span>
               </div>
             </div>
 
-            <div className="p-6">
+            <div className="p-3 md:p-6">
                {/* OUR STRUCTURED DOSSIER GRID */}
                {renderDossier()}
             </div>
@@ -479,12 +587,15 @@ const SubModuleLaunch = () => {
             </div>
           </div>
 
-          <div className="flex gap-4">
-            <button onClick={() => setResult(null)} className="flex-1 bg-white/[0.03] border border-white/5 py-5 rounded-2xl text-[10px] font-black text-muted-foreground hover:text-white transition-all uppercase tracking-widest">
+          <div className="flex flex-col md:flex-row gap-4">
+            <button onClick={() => setResult(null)} className="w-full md:flex-1 bg-white/[0.03] border border-white/5 py-4 md:py-5 rounded-2xl text-[10px] font-black text-muted-foreground hover:text-white transition-all uppercase tracking-widest min-h-[48px]">
               Start New Query
             </button>
             {level >= 2 && (
-              <button className="flex-1 bg-primary text-black py-5 rounded-2xl text-[10px] font-black uppercase tracking-widest hover:bg-primary/80 transition-all shadow-[0_0_20px_rgba(var(--primary),0.3)]">
+              <button 
+                onClick={exportToPDF}
+                className="w-full md:flex-1 bg-primary text-black py-4 md:py-5 rounded-2xl text-[10px] font-black uppercase tracking-widest hover:bg-primary/80 transition-all shadow-[0_0_20px_rgba(var(--primary),0.3)] active:scale-[0.98] min-h-[48px]"
+              >
                 Full Export Dossier (.PDF)
               </button>
             )}

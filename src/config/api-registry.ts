@@ -113,7 +113,7 @@ export const initialApis: APIDefinition[] = [
     successRate: 99.8, 
     mode: "Director Phone Number",
     method: "GET",
-    url: "https://zephrexdigital.site/api?key={{API_KEY}}&type=PHONE&term={{input}}",
+    url: "https://api.vectorxo.online/lookup?mobile={{input}}",
     headers: JSON.stringify({
       "Content-Type": "application/json"
     }),

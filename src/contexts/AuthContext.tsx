@@ -5,7 +5,7 @@ import { toast } from "sonner";
 
 export type UserRole = "student" | "law_enforcement" | "digital_forensic";
 export type UserLevel = 1 | 2 | 3;
-export type UserStatus = "pending" | "active" | "blocked";
+export type UserStatus = "pending" | "active" | "blocked" | "declined";
 
 export interface DatabaseProfile {
   id: string;
