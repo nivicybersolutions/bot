@@ -71,8 +71,8 @@ export function useTheme() {
   };
 
   useEffect(() => {
-    applyTheme(previewTheme || theme);
-  }, [theme, previewTheme]);
+    applyTheme(theme);
+  }, [theme]);
 
   const saveTheme = async (t: Theme) => {
     setTheme(t);

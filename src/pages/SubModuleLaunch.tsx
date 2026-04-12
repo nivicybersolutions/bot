@@ -192,7 +192,7 @@ const SubModuleLaunch = () => {
       // 2. Resolve Secure Node configuration from Supabase
       const { data: node, error: nodeErr } = await supabase
         .from('api_nodes')
-        .select('id, name, url, method')
+        .select('id, name, url, method, key, backups')
         .eq('status', 'CONNECTED')
         .eq('module', categoryDisplayName)
         .eq('action', searchAction)
@@ -203,38 +203,73 @@ const SubModuleLaunch = () => {
         throw new Error(errorMsg);
       }
 
-      // 3. Initiate Handshake via Integrated Dev Proxy (Bypass CSP)
-      const startTime = Date.now();
-      const response = await fetch('/api-proxy', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          nodeUrl: node.url, 
-          input: query.trim() 
-        })
-      });
-      const latency = Date.now() - startTime;
+      // 3. Failover Matrix Handshake
+      const keys = [node.key, ...(node.backups || [])].filter(Boolean);
+      let executionDataRaw: any = null;
+      let latency = 0;
+      let handshakesAttempted = 0;
 
-      if (!response.ok) {
-        throw new Error(`Intelligence Node returned HTTP ${response.status}`);
+      for (const currentKey of (keys.length > 0 ? keys : ['NO_KEY'])) {
+        handshakesAttempted++;
+        const startTime = Date.now();
+        
+        // Prepare final URL with key replacement if placeholder exists
+        const nodeUrl = node.url.replace(/{{API_KEY}}/g, currentKey);
+
+        try {
+          const response = await fetch('/api-proxy', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ 
+              nodeUrl: nodeUrl, 
+              input: query.trim() 
+            })
+          });
+
+          latency = Date.now() - startTime;
+          
+          if (response.status === 401 || response.status === 403) {
+            console.warn(`[FAILOVER] Key iteration ${handshakesAttempted} rejected. Rotating...`);
+            if (handshakesAttempted < keys.length) continue;
+            throw new Error(`Intelligence Node rejected all ${keys.length} identity vectors.`);
+          }
+
+          if (!response.ok) {
+            throw new Error(`Intelligence Node returned HTTP ${response.status}`);
+          }
+
+          executionDataRaw = await response.json();
+          break; // Success!
+        } catch (err: any) {
+          if (handshakesAttempted < keys.length) continue;
+          throw err;
+        }
       }
 
-      const executionDataRaw = await response.json();
-
-      // 4. Data Extraction & Intelligence Unpacking
+      // 4. Data Extraction & Intelligence Unpacking (Recursive)
       let executionData = executionDataRaw;
-
-      if (typeof executionDataRaw === 'object' && executionDataRaw !== null) {
-        // Handle common wrapper keys (intel, data, result, records)
-        if (executionDataRaw.intel) executionData = executionDataRaw.intel;
-        else if (executionDataRaw.data) executionData = executionDataRaw.data;
-        else if (executionDataRaw.result) executionData = executionDataRaw.result;
-        else if (executionDataRaw.records && Array.isArray(executionDataRaw.records)) executionData = executionDataRaw.records[0];
-      }
-
-      // If we have an array, take the first record for the dossier
-      if (Array.isArray(executionData)) {
-        executionData = executionData[0] || {};
+      const WRAPPERS = ['intel', 'data', 'result', 'records', 'details'];
+      
+      // Multi-layer unpacking loop
+      let unpacking = true;
+      let depth = 0;
+      while (unpacking && depth < 5) {
+        depth++;
+        unpacking = false;
+        if (typeof executionData === 'object' && executionData !== null) {
+          for (const wrapper of WRAPPERS) {
+            if (executionData[wrapper]) {
+              executionData = executionData[wrapper];
+              unpacking = true;
+              break;
+            }
+          }
+          // Handle arrays (take first record)
+          if (Array.isArray(executionData)) {
+            executionData = executionData[0] || {};
+            unpacking = true;
+          }
+        }
       }
 
       // Ensure every response is treated as an object for the Dossier Renderer
@@ -249,7 +284,7 @@ const SubModuleLaunch = () => {
         finalDossier = Object.keys(meat).length > 0 ? meat : executionData;
       }
 
-      toast.success("Intelligence Retreived via Direct Vector");
+      toast.success(handshakesAttempted > 1 ? `Failover Resolved: Key ${handshakesAttempted} Validated` : "Intelligence Retreived via Direct Vector");
 
       setResult({
         status: "success",

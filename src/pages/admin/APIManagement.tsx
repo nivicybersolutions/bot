@@ -724,7 +724,7 @@ const APIManagement = () => {
                 </div>
 
                 <div className="space-y-2">
-                  <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Authentication Key</label>
+                  <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Primary Access Key</label>
                   <div className="relative">
                     <input 
                       type={showKey ? "text" : "password"}
@@ -738,6 +738,73 @@ const APIManagement = () => {
                     >
                       {showKey ? <EyeOff size={14} /> : <Eye size={14} />}
                     </button>
+                  </div>
+                </div>
+
+                {/* BACKUP KEYS SECTION */}
+                <div className="space-y-4 pt-4 border-t border-white/5">
+                  <div className="flex items-center justify-between">
+                    <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Backup Intelligence Vectors</label>
+                    <button 
+                      onClick={() => {
+                        const bks = editingNode.backups || [];
+                        setEditingNode({ ...editingNode, backups: [...bks, ""] });
+                      }}
+                      className="text-[9px] font-black mint-text hover:underline uppercase tracking-tight flex items-center gap-1.5"
+                    >
+                      <Plus size={12} /> Add Backup
+                    </button>
+                  </div>
+                  
+                  <div className="space-y-3">
+                    {(editingNode.backups || []).map((bk, idx) => (
+                      <div key={idx} className="flex gap-2">
+                        <div className="relative flex-1">
+                          <input 
+                            type={showKey ? "text" : "password"}
+                            placeholder={`BACKUP_KEY_0${idx + 1}`}
+                            value={bk}
+                            onChange={e => {
+                              const newBks = [...(editingNode.backups || [])];
+                              newBks[idx] = e.target.value;
+                              setEditingNode({ ...editingNode, backups: newBks });
+                            }}
+                            className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-[10px] font-mono text-zinc-500 outline-none focus:border-white/20"
+                          />
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <button 
+                            onClick={() => {
+                              const oldPrimary = editingNode.key;
+                              const newBks = [...(editingNode.backups || [])];
+                              const newPrimary = newBks[idx];
+                              newBks[idx] = oldPrimary;
+                              setEditingNode({ ...editingNode, key: newPrimary, backups: newBks });
+                              toast.success("Identity Key Rotated: Backup Promoted");
+                            }}
+                            title="Promote to Primary"
+                            className="p-2 text-zinc-600 hover:text-primary transition-colors"
+                          >
+                            <CheckCircle2 size={14} />
+                          </button>
+                          <button 
+                            onClick={() => {
+                              const newBks = (editingNode.backups || []).filter((_, i) => i !== idx);
+                              setEditingNode({ ...editingNode, backups: newBks });
+                            }}
+                            title="Sever Backup Vector"
+                            className="p-2 text-zinc-600 hover:text-red-500 transition-colors"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                    {(editingNode.backups || []).length === 0 && (
+                      <div className="text-[10px] text-zinc-700 italic border border-dashed border-white/5 rounded-xl p-3 text-center">
+                        No secondary failover vectors defined.
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>

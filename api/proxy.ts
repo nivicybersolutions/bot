@@ -50,8 +50,8 @@ export default async function handler(
 
     const data = await apiRes.json();
     
-    // Return the same structure as local proxy for frontend compatibility
-    return res.status(200).json({ data, latency });
+    // Return the raw API response for consistency across environments
+    return res.status(200).json(data);
 
   } catch (err: any) {
     console.error("[VERCEL_PROXY_FAULT]", err.message);
