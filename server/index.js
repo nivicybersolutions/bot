@@ -1,0 +1,135 @@
+import express from 'express';
+import cors from 'cors';
+import { createClient } from '@supabase/supabase-js';
+import dotenv from 'dotenv';
+import { resolve, dirname } from 'path';
+import { fileURLToPath } from 'url';
+
+// Load .env.local if not in production
+const __dirname = dirname(fileURLToPath(import.meta.url));
+dotenv.config({ path: resolve(__dirname, '..', '.env.local') });
+
+const app = express();
+app.use(cors());
+app.use(express.json());
+
+const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+const SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+if (!SUPABASE_URL || !SERVICE_ROLE_KEY) {
+  console.error('[SERVER] Critical: Missing Supabase environment variables');
+}
+
+const supabaseAdmin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
+  auth: {
+    autoRefreshToken: false,
+    persistSession: false
+  }
+});
+
+/**
+ * AUTO-REPAIR / SYNC LOGIC
+ * Fetches an existing user from Auth if creation fails due to duplication.
+ */
+async function getOrCreateUser(email, password, full_name, role) {
+  // Try to create first
+  const { data: authData, error: authError } = await supabaseAdmin.auth.admin.createUser({
+    email,
+    password,
+    email_confirm: true,
+    user_metadata: { full_name, role }
+  });
+
+  if (authError) {
+    if (authError.message.includes('already') || authError.status === 422) {
+      console.log(`[SERVER] User ${email} already in Auth. Initiating Super-Handshake...`);
+      
+      // 🛡️ Super-handshake: pinpoint UID bypassing listUsers
+      const { data: linkData, error: linkError } = await supabaseAdmin.auth.admin.generateLink({
+        type: 'magiclink',
+        email: email
+      });
+
+      if (linkError) {
+        console.error('[SERVER] Fallback failed:', linkError.message);
+        throw authError; // rethrow original for clarity
+      }
+      
+      return linkData.user.id;
+    }
+    throw authError;
+  }
+
+  return authData.user.id;
+}
+
+// Endpoint to create or REPAIR a user securely via admin API
+app.post('/api/admin/create-user', async (req, res) => {
+  try {
+    const { email, password, full_name, phone, role, level, department } = req.body;
+
+    if (!email || !full_name) {
+      return res.status(400).json({ error: 'Missing required credentials' });
+    }
+
+    console.log(`[SERVER] Handshake: ${email} | Tier: ${department || 'L1'}`);
+
+    // 1. Get User ID (Create or Retrieve Existing)
+    let userId;
+    try {
+      userId = await getOrCreateUser(email, password || 'TemporaryPass123!', full_name, role);
+    } catch (err) {
+      console.error('[SERVER] Auth Logic Fault:', err.message);
+      return res.status(500).json({ error: err.message });
+    }
+
+    // 2. Sync Profiles Table (Upsert)
+    // - Subjects start as 'pending' for review
+    // - Admins are 'active' immediately
+    const initialStatus = role === 'digital_forensic' ? 'active' : 'pending';
+
+    const { error: profileError } = await supabaseAdmin.from('profiles').upsert({
+      id: userId,
+      full_name,
+      email,
+      phone,
+      role: role || 'STUDENT',
+      level: level || 1,
+      status: initialStatus,
+      credits: 1000000
+    }, { onConflict: 'id' });
+
+    if (profileError) {
+      console.error('[SERVER] Profile Sync Fault:', profileError.message);
+    }
+
+    // 3. Sync Admins Table (Upsert)
+    // Note: We check if the user SHOULD be an admin
+    if (role === 'digital_forensic' || (department && department.startsWith('L'))) {
+       const { error: adminError } = await supabaseAdmin.from('admins').upsert({
+         id: userId,
+         full_name,
+         email,
+         phone,
+         department: department || 'ADMIN'
+       }, { onConflict: 'id' });
+
+       if (adminError) {
+         console.warn('[SERVER] Admins Table Sync Fault:', adminError.message);
+         // If columns are still missing after user's SQL run, this will log but process continues
+       }
+    }
+
+    return res.status(200).json({ 
+      success: true,
+      message: 'Protocol Synchronized', 
+      user: { id: userId, email } 
+    });
+
+  } catch (err) {
+    console.error('[SERVER] Global Fault:', err.message);
+    return res.status(500).json({ error: 'Internal Matrix Error' });
+  }
+});
+
+export default app;

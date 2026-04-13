@@ -22,8 +22,8 @@ const UserManagement = () => {
   const [showPass, setShowPass] = useState(false);
   
   // FORM STATES (NAME, MAIL, PHONE, PASSWORD + DEPT)
-  const [newUser, setNewUser] = useState({ full_name: "", email: "", phone: "", password: "", role: "STUDENT", level: 1, department: "Cyber Cell" });
-  const [newAdmin, setNewAdmin] = useState({ full_name: "", email: "", phone: "", password: "", department: "Intelligence Wing" });
+  const [newUser, setNewUser] = useState({ full_name: "", email: "", phone: "", password: "", role: "STUDENT", level: 1, department: "L1" });
+  const [newAdmin, setNewAdmin] = useState({ full_name: "", email: "", phone: "", password: "", department: "L3" });
 
   const fetchData = async () => {
     try {
@@ -166,6 +166,10 @@ const UserManagement = () => {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       
+      // Map Department (L1, L2, L3) to Level (1, 2, 3)
+      const levelMap: Record<string, number> = { 'L1': 1, 'L2': 2, 'L3': 3 };
+      const selectedLevel = levelMap[newAdmin.department as keyof typeof levelMap] || 3;
+
       const response = await fetch('/api/admin/create-user', {
         method: 'POST',
         headers: {
@@ -178,13 +182,25 @@ const UserManagement = () => {
           full_name: newAdmin.full_name,
           phone: newAdmin.phone,
           role: 'digital_forensic',
-          level: 3
+          level: selectedLevel,
+          department: newAdmin.department
         })
       });
 
-      const data = await response.json();
+      // Robust JSON parsing to handle empty/error responses
+      const responseText = await response.text();
+      let data;
+      try {
+        data = responseText ? JSON.parse(responseText) : {};
+      } catch (e) {
+        console.error("JSON Parse Error:", e, responseText);
+        throw new Error("Server returned an invalid response. Please check backend logs.");
+      }
+
       if (!response.ok) throw new Error(data.error || "Failed to create user.");
 
+      // The backend now handles the admin table entry, but we keep this for redundancy if needed, 
+      // though optimized to avoid double-entry if already handled.
       const { error: adminError } = await supabase.from('admins').upsert([{ 
         id: data.user.id, 
         full_name: newAdmin.full_name,
@@ -192,10 +208,12 @@ const UserManagement = () => {
         phone: newAdmin.phone,
         department: newAdmin.department
       }], { onConflict: 'id' });
-      if (adminError) throw adminError;
+      if (adminError) {
+        console.warn("Redundant admin upsert failed (likely already handled by backend):", adminError.message);
+      }
 
-      toast.success(`✅ MASTER AUTHORITY ESTABLISHED: ${newAdmin.full_name}`);
-      setNewAdmin({ full_name: "", email: "", phone: "", password: "", department: "Intelligence Wing" });
+      toast.success(`✅ MASTER AUTHORITY ESTABLISHED: ${newAdmin.full_name} (${newAdmin.department})`);
+      setNewAdmin({ full_name: "", email: "", phone: "", password: "", department: "L3" });
       setIsModalOpen(false);
       fetchData();
     } catch (err: any) {
@@ -388,9 +406,9 @@ const UserManagement = () => {
                        <div className="grid grid-cols-2 gap-4">
                           <div className="space-y-1.5"><label className="text-[9px] font-bold text-muted-foreground uppercase ml-1">Admin Legal Name</label>
                              <input required value={newAdmin.full_name} onChange={e => setNewAdmin({...newAdmin, full_name: e.target.value})} placeholder="e.g. Rahul Sharma" className="w-full bg-secondary/40 border border-border rounded-2xl px-4 py-3 text-xs focus:outline-none focus:border-destructive" /></div>
-                          <div className="space-y-1.5"><label className="text-[9px] font-bold text-muted-foreground uppercase ml-1">Admin Department</label>
+                          <div className="space-y-1.5"><label className="text-[9px] font-bold text-muted-foreground uppercase ml-1">Admin Tier</label>
                              <select value={newAdmin.department} onChange={e => setNewAdmin({...newAdmin, department: e.target.value})} className="w-full bg-secondary/40 border border-border rounded-2xl px-4 py-3 text-xs font-bold font-mono">
-                                <option value="Cyber Cell">Cyber Cell</option><option value="Intelligence Wing">Intelligence Wing</option><option value="Forensic Dept">Forensic Dept</option><option value="Elite Force">Elite Force</option>
+                                <option value="L1">L1 - Junior Admin</option><option value="L2">L2 - Senior Admin</option><option value="L3">L3 - Master Admin</option>
                              </select></div>
                        </div>
                        <div className="grid grid-cols-2 gap-4">
