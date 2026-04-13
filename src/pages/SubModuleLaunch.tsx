@@ -140,16 +140,51 @@ const SubModuleLaunch = () => {
     }, 800);
   };
 
+  const [dbSubModule, setDbSubModule] = useState<any>(null);
+  const [fetchingConfig, setFetchingConfig] = useState(true);
+
+  // PRE-FETCH CONFIGURATION FROM SUPABASE
+  useMemo(() => {
+    const fetchConfig = async () => {
+      if (!moduleId) return;
+      setFetchingConfig(true);
+      try {
+        const { data, error } = await supabase
+          .from('sub_modules')
+          .select('*')
+          .eq('id', moduleId)
+          .maybeSingle();
+        
+        if (data) setDbSubModule(data);
+        else {
+          // Fallback check for legacy underscores if needed
+          const altId = moduleId.replace(/_/g, '-');
+          const { data: altData } = await supabase
+            .from('sub_modules')
+            .select('*')
+            .eq('id', altId)
+            .maybeSingle();
+          if (altData) setDbSubModule(altData);
+        }
+      } catch (e) {} finally {
+        setFetchingConfig(false);
+      }
+    };
+    fetchConfig();
+  }, [moduleId]);
+
   // Pre-calculate action and cost from registry
   const resolvedAction = useMemo(() => {
+    if (dbSubModule) return dbSubModule.name;
+
     const allActionNames = Object.values(moduleEndpoints).flat();
     return allActionNames.find(name => 
       name.toLowerCase().replace(/\s/g, '-').includes(moduleId?.toLowerCase() || "") ||
       moduleId?.toLowerCase().replace(/-/g, ' ').includes(name.toLowerCase())
     ) || moduleId || 'Unknown Action';
-  }, [moduleId]);
+  }, [moduleId, dbSubModule]);
 
-  const actionCost = moduleCosts[resolvedAction] || 5;
+  const actionCost = dbSubModule?.cost || moduleCosts[resolvedAction] || 5;
 
   const _baseResolveTemplate = (template: string, val: string) => {
     let result = template
@@ -199,7 +234,7 @@ const SubModuleLaunch = () => {
         .maybeSingle();
 
       if (nodeErr || !node?.id) {
-        const errorMsg = nodeErr ? `Node Resolution Error: ${nodeErr.message}` : "Neural pathway disrupted. Secure node not found or offline.";
+        const errorMsg = nodeErr ? `Node Resolution Error: ${nodeErr.message}` : `Neural pathway disrupted. No active node found for ${searchAction}.`;
         throw new Error(errorMsg);
       }
 

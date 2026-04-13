@@ -32,10 +32,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-
-// Dynamic Fallbacks set to empty to force DB usage
-const apiModules: any[] = [];
-const moduleEndpoints: Record<string, string[]> = {};
+import { apiModules, moduleEndpoints } from "../../config/api-registry";
 
 import { supabase } from "@/lib/supabase";
 
@@ -90,14 +87,14 @@ const mapDbToNode = (dbNode: any): Node => ({
   key: dbNode.key,
   envKey: dbNode.env_key || "",
   backups: dbNode.backups || [],
-  lastTested: dbNode.last_tested ? new Date(dbNode.last_tested).toLocaleString() : undefined,
+  lastTested: dbNode.last_tested, // KEEP RAW FOR RELIABLE ROUND-TRIP
   latencyHistory: dbNode.latency_history || [],
   method: dbNode.method,
   url: dbNode.url,
   headers: typeof dbNode.headers === 'object' ? JSON.stringify(dbNode.headers, null, 2) : dbNode.headers,
   bodyTemplate: dbNode.body_template,
   responseMapping: dbNode.response_mapping,
-  authType: dbNode.auth_type,
+  auth_type: dbNode.auth_type,
   node_type: dbNode.node_type || 'url',
   base_url: dbNode.base_url,
   key_param: dbNode.key_param,
@@ -115,7 +112,7 @@ const mapNodeToDb = (node: Node) => ({
   env_key: node.envKey,
   backups: node.backups,
   latency_history: node.latencyHistory,
-  last_tested: node.lastTested ? new Date(node.lastTested).toISOString() : null,
+  last_tested: node.lastTested && !isNaN(Date.parse(node.lastTested)) ? new Date(node.lastTested).toISOString() : null,
   method: node.method,
   url: node.url,
   headers: typeof node.headers === 'string' ? JSON.parse(node.headers || "{}") : node.headers,
@@ -170,8 +167,9 @@ const APIManagement = () => {
   const [dbSubModules, setDbSubModules] = useState<any[]>([]);
 
   const allModules = useMemo(() => {
+    const base = apiModules.map(m => m.name.toUpperCase());
     const fromDb = dbModules.map(m => m.label.toUpperCase());
-    return [...new Set([...fromDb, ...customModules])];
+    return [...new Set([...base, ...fromDb, ...customModules])];
   }, [dbModules, customModules]);
 
   const getEndpointsForModule = (moduleName: string) => {
@@ -1250,6 +1248,19 @@ const UniversalHandshakeModal = ({ onClose, onAdd, allModules, protocolRegistry,
     key_param: "key",
     input_param: "term"
   });
+
+  // RESTORE SYNC LOGIC: Ensure defaults are set once allModules load
+  useEffect(() => {
+    if (allModules.length > 0 && (!formData.module || formData.module === "PHONE INTELLIGENCE")) {
+      const firstModule = allModules[0];
+      const actions = getEndpointsForModule(firstModule);
+      setFormData(prev => ({
+        ...prev,
+        module: firstModule,
+        action: actions.length > 0 ? actions[0] : prev.action
+      }));
+    }
+  }, [allModules]);
   
   const [testStatus, setTestStatus] = useState<'IDLE' | 'TESTING' | 'SUCCESS' | 'FAILURE'>('IDLE');
   const [testResult, setTestResult] = useState("");
@@ -1299,19 +1310,36 @@ const UniversalHandshakeModal = ({ onClose, onAdd, allModules, protocolRegistry,
         setDetected(null);
       }
 
-      // Auto-Protocol Sync for Ingested URL
+      // Auto-Protocol & Binding Sync
       if (cleanText.startsWith('http')) {
         const host = getHostname(cleanText);
+        
+        // 1. Module/Action Auto-Binding
+        let autoModule = "";
+        let autoAction = "";
+
+        if (host.includes('vectorxo.online')) {
+          autoModule = "PHONE INTELLIGENCE";
+          autoAction = "Director Phone Number";
+        } else if (host.includes('rapidapi.com')) {
+          autoModule = "STANDALONE";
+          autoAction = "IP Intelligence";
+        }
+
         const templateKey = Object.keys(protocolRegistry).find(h => host.includes(h));
-        if (templateKey) {
-          const template = protocolRegistry[templateKey];
+        if (templateKey || autoModule) {
+          const template = protocolRegistry[templateKey || ""] || {};
           setFormData(prev => ({
             ...prev,
+            module: autoModule || prev.module,
+            action: autoAction || (autoModule ? getEndpointsForModule(autoModule)[0] : prev.action),
             headers: template.headers || prev.headers,
             responseMapping: template.responseMapping || prev.responseMapping,
             method: template.method || prev.method
           }));
-          toast.info(`AUTO-PROTOCOL: Templates synced for ingested host ${host}`);
+          
+          if (autoModule) toast.info(`NEURAL BINDING: Identified vector as ${autoModule}`);
+          if (templateKey) toast.info(`AUTO-PROTOCOL: Templates synced for host ${host}`);
         }
       }
     }
@@ -1437,7 +1465,7 @@ const UniversalHandshakeModal = ({ onClose, onAdd, allModules, protocolRegistry,
       envKey: formData.name,
       backups: formData.backups,
       latencyHistory: registrationSuccess ? [42] : [],
-      lastTested: new Date().toLocaleString(),
+      lastTested: new Date().toISOString(),
       method: formData.method,
       url: formData.url,
       headers: formData.headers,
