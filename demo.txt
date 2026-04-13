@@ -1,0 +1,75 @@
+
+================================================================================
+          PROJECT DOSSIER: CYBER CHITRAGUPTA INTELLIGENCE PLATFORM
+================================================================================
+DATE: 2026-04-13
+STATUS: OPERATIONAL (Production-Ready Matrix)
+CLASSIFICATION: CONFIDENTIAL / CLIENT DEMO
+================================================================================
+
+1. PROJECT OVERVIEW
+-------------------
+Cyber Chitragupta is a high-fidelity, dual-layered OSINT (Open Source Intelligence) 
+investigation and data aggregation platform. It offers a unified interface for 
+Law Enforcement, Digital Forensic Experts, and Intelligence Analysts to query 
+multiple disparate data vectors (Phone, Email, Vehicle, Corporate) through a 
+single, secure neural dashboard.
+
+2. CORE TECHNOLOGY STACK
+------------------------
+- FRONTEND FRAMEWORK: React 18 (TypeScript)
+- BUILD ENGINE: Vite (Advanced tree-shaking and HMR)
+- STYLING SYSTEM: Tailwind CSS (Custom Design System with Glassmorphism)
+- ANIMATION ENGINE: Framer Motion (Liquid-smooth panel transitions and UI micro-states)
+- VISUAL CANVAS: Three.js (Dynamic background neural network geometry)
+- ICONS: Lucide React (High-consistency vector architecture)
+- STATE MANAGEMENT: React Context API + TanStack Query (Server-state caching)
+
+3. BACKEND & DATA ARCHITECTURE
+------------------------------
+- PRIMARY INFRASTRUCTURE: Supabase (PostgreSQL 15 engine)
+- SECONDARY STORAGE: Secure Vector Matrix (Local JSON Persistence for configurations)
+- AUTHENTICATION PROTOCOLS:
+    * Level 1: Standard Password Handshake (Argon2/Bcrypt)
+    * Level 2: Multi-Factor Authentication (Twilio SMS OTP)
+    * Level 3: MAC Address Device Binding (Hardware-level verification)
+- SECURE PROXY ENGINE (Node.js/Express):
+    * Acts as a Secure Gateway for all external API queries.
+    * SECURE VECTOR VAULT: Transparent API Key injection (Keys never reach the browser).
+    * CORS PROXYING: Bypassing browser-level security restrictions safely.
+    * DATA NORMALIZATION: Mapping chaotic external JSON into a clean intelligence dossier.
+
+4. METHODOLOGY & INNOVATIONS
+----------------------------
+- DUAL-LAYER PROXY: Separation of "Logic" (Frontend) and "Secrets" (Backend Proxy) 
+  ensures that investigation keys can never be stolen via DevTools or traffic sniffing.
+- UNIVERSAL HANDSHAKE: Intelligent ingestion engine that accepts raw URLs or keys 
+  and auto-detects operational protocols.
+- GLASSMORPHISM DESIGN: A premium, dark-mode cyberpunk aesthetic using 
+  backdrop-filter effects, depth-shadow layering, and high-opacity mint-green highlights.
+- AUTO-MAPPING: Backend engine that resolves dynamic paths (e.g., {{input}}) and 
+  injects authorized vectors in real-time.
+
+5. KEY INTELLIGENCE MODULES
+--------------------------
+- PHONE INTELLIGENCE: Identity Mapping, Bank/UPI tracing, Breach Data forensics.
+- EMAIL INTELLIGENCE: Social Mapping, Breach Lookup, Universal Intel analysis.
+- VEHICLE INTELLIGENCE: Owner History tracking, Mobile-to-Vehicle binding.
+- CORPORATE INTELLIGENCE: GST Advanced Search, PAN Forensics, DIR Lookup.
+- STANDALONE OSINT: IP Geolocation, Aadhaar validation, UPI Investigative nodes.
+
+6. ACCESS CONTROL LEVELS (ACL)
+------------------------------
+- LEVEL 1 (BASIC): Essential search access, profile lock-in, zero export capability.
+- LEVEL 2 (ADVANCED): Unlocks Finance and Vehicle modules + Data export tools.
+- LEVEL 3 (MASTER): Full Administrative suite, raw API visibility, Global Credit ledger.
+
+7. ROADMAP & UPSCALING
+----------------------
+- Integration of ML algorithms for investigative pattern detection.
+- Unified Reporting Hub for automatic intelligence PDF synthesis.
+- Expanded Dark Web breach monitoring nodes.
+
+================================================================================
+                    END OF DOSSIER // CHITRAGUPTA CORE
+================================================================================
