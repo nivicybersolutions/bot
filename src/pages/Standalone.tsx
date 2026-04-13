@@ -4,17 +4,20 @@ import { useAuth } from "@/contexts/AuthContext";
 import { motion } from "framer-motion";
 import { useAccessControl } from "@/hooks/useAccessControl";
 
-const modules = [
-  { id: "aadhaar", name: "Aadhaar Card Lookup", cost: 10, minLevel: 3 },
-  { id: "family-member", name: "Family Member Details", cost: 5, minLevel: 2 },
-  { id: "ifsc", name: "IFSC Code Details", cost: 2, minLevel: 2 },
-  { id: "ip-geolocation", name: "IP Address Geolocation", cost: 3, minLevel: 2 },
-  { id: "imei", name: "IMEI Number Info", cost: 4, minLevel: 2 },
-  { id: "owner-mobile", name: "Check Owner Mobile Number", cost: 5, minLevel: 2 },
-  { id: "mobile-owner", name: "Mobile Number Owner Info", cost: 5, minLevel: 2 },
-  { id: "gst-details", name: "GST Number Details", cost: 6, minLevel: 3 },
-  { id: "pincode", name: "Pincode Lookup", cost: 1, minLevel: 1 },
-  { id: "cnic", name: "CNIC Lookup", cost: 5, minLevel: 2 },
+import { useState, useEffect } from "react";
+import { supabase } from "@/lib/supabase";
+
+const STATIC_SUBMODULES = [
+  { id: "aadhaar", name: "Aadhaar Card Lookup", cost: 10, minLevel: 3, access_key: "std_aadhaar" },
+  { id: "family-member", name: "Family Member Details", cost: 5, minLevel: 2, access_key: "std_family-member" },
+  { id: "ifsc", name: "IFSC Code Details", cost: 2, minLevel: 2, access_key: "std_ifsc" },
+  { id: "ip-geolocation", name: "IP Address Geolocation", cost: 3, minLevel: 2, access_key: "std_ip-geolocation" },
+  { id: "imei", name: "IMEI Number Info", cost: 4, minLevel: 2, access_key: "std_imei" },
+  { id: "owner-mobile", name: "Check Owner Mobile Number", cost: 5, minLevel: 2, access_key: "std_owner-mobile" },
+  { id: "mobile-owner", name: "Mobile Number Owner Info", cost: 5, minLevel: 2, access_key: "std_mobile-owner" },
+  { id: "gst-details", name: "GST Number Details", cost: 6, minLevel: 3, access_key: "std_gst-details" },
+  { id: "pincode", name: "Pincode Lookup", cost: 1, minLevel: 1, access_key: "std_pincode" },
+  { id: "cnic", name: "CNIC Lookup", cost: 5, minLevel: 2, access_key: "std_cnic" },
 ];
 
 const Standalone = () => {
@@ -22,6 +25,26 @@ const Standalone = () => {
   const { user, profile } = useAuth();
   const level = profile?.level ?? 1;
   const { hasAccess } = useAccessControl();
+  const [subModules, setSubModules] = useState<any[]>(STATIC_SUBMODULES);
+
+  useEffect(() => {
+    const fetchSubModules = async () => {
+      try {
+        const { data } = await supabase
+          .from('sub_modules')
+          .select('*')
+          .eq('module_id', 'standalone')
+          .order('sort_order');
+        
+        if (data && data.length > 0) {
+          setSubModules(data);
+        }
+      } catch (err) {
+        console.warn("[STANDALONE] Using static data.");
+      }
+    };
+    fetchSubModules();
+  }, []);
 
   if (!hasAccess("standalone")) return null;
 
@@ -29,8 +52,8 @@ const Standalone = () => {
     <div className="space-y-4 w-full h-full">
       <p className="text-[10px] uppercase font-bold tracking-widest text-primary/60 mb-2 drop-shadow-[0_0_8px_rgba(168,240,198,0.2)] ml-1">Standard Utility Modules</p>
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {modules
-          .filter((mod) => hasAccess(`std_${mod.id}`) && level >= mod.minLevel)
+        {subModules
+          .filter((mod) => hasAccess(mod.access_key || `std_${mod.id}`) && level >= (mod.min_level || mod.minLevel || 0))
           .map((mod, index) => {
           return (
             <motion.button

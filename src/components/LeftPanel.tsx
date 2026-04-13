@@ -5,7 +5,7 @@ import { motion } from "framer-motion";
 import {
   LayoutDashboard, Phone, Mail, Car, Building2, Cpu, Wrench,
   History, User, Wallet, LogOut, Shield, Users, Key, FileText,
-  BarChart3, Settings, MonitorSmartphone, Zap, Palette
+  BarChart3, Settings, MonitorSmartphone, Zap, Palette, Layers
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useAccessControl } from "@/hooks/useAccessControl";
@@ -35,6 +35,7 @@ const adminNav = [
   { icon: FileText, label: "Audit Logs", path: "/admin/audit" },
   { icon: BarChart3, label: "Reports", path: "/admin/reports" },
   { icon: Palette, label: "Themes", path: "/admin/themes" },
+  { icon: Layers, label: "Add Modules", path: "/admin/add-modules" },
 ];
 
 export function LeftPanel() {

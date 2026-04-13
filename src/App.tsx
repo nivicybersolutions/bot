@@ -33,6 +33,7 @@ import APIManagement from "./pages/admin/APIManagement";
 import AuditLogs from "./pages/admin/AuditLogs";
 import Reports from "./pages/admin/Reports";
 import Themes from "./pages/admin/Themes";
+import AddModules from "./pages/admin/AddModules";
 import { AdminGuard } from "./components/AdminGuard";
 
 import GlobalBackground from "@/components/GlobalBackground";
@@ -147,6 +148,7 @@ const App = () => {
                     <Route path="/admin/audit" element={<AdminGuard><AuditLogs /></AdminGuard>} />
                     <Route path="/admin/reports" element={<AdminGuard><Reports /></AdminGuard>} />
                     <Route path="/admin/themes" element={<AdminGuard><Themes /></AdminGuard>} />
+                    <Route path="/admin/add-modules" element={<AdminGuard><AddModules /></AdminGuard>} />
                   </Route>
                   
                   <Route path="*" element={<Navigate to="/dashboard" replace />} />

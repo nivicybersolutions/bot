@@ -80,10 +80,10 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
     fetchTheme();
   }, []);
 
-  // Apply real theme or preview theme
+  // Apply committed theme only (Ignore preview for global application)
   useEffect(() => {
-    applyTheme(previewTheme || theme);
-  }, [theme, previewTheme]);
+    applyTheme(theme);
+  }, [theme]);
 
   const saveTheme = async (t: Theme) => {
     setTheme(t);

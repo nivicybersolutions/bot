@@ -93,39 +93,54 @@ const LevelAccessControl = () => {
   const navigate = useNavigate();
   const normalizedLevel = level?.toUpperCase() || "L1";
 
+  const [dynamicModules, setDynamicModules] = useState<any[]>([]);
   const [accessState, setAccessState] = useState<Record<string, boolean>>({});
   const [expandedSection, setExpandedSection] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    const fetchLevelData = async () => {
+    const fetchArchitectureAndRights = async () => {
       setLoading(true);
       try {
-        const { data, error } = await supabase
+        // 1. Fetch Dynamic Module Structure
+        const { data: mData } = await supabase.from('modules').select('*').order('sort_order');
+        const { data: sData } = await supabase.from('sub_modules').select('*').order('sort_order');
+        
+        const combined = (mData || []).map(m => ({
+          ...m,
+          title: m.label,
+          desc: `Dynamic Module: ${m.id}`,
+          subModules: (sData || []).filter(s => s.module_id === m.id)
+        }));
+        
+        setDynamicModules(combined);
+
+        // 2. Fetch Permissions for this level
+        const { data: rightsData } = await supabase
           .from('access_control')
           .select('permissions')
           .eq('level', normalizedLevel)
           .maybeSingle();
 
         const defaults: Record<string, boolean> = {};
-        MODULES_DATA.forEach(mod => {
+        combined.forEach(mod => {
           defaults[mod.id] = true;
-          mod.subModules.forEach(sub => { defaults[sub.id] = true; });
+          mod.subModules.forEach((sub: any) => { defaults[sub.access_key || sub.id] = true; });
         });
 
-        if (data?.permissions) {
-          setAccessState({ ...defaults, ...data.permissions });
+        if (rightsData?.permissions) {
+          setAccessState({ ...defaults, ...rightsData.permissions });
         } else {
           setAccessState(defaults);
         }
       } catch (err) {
-        console.error("Failed to fetch level data:", err);
+        console.error("Infrastructure Handshake Failure:", err);
       } finally {
         setLoading(false);
       }
     };
-    fetchLevelData();
+    fetchArchitectureAndRights();
   }, [normalizedLevel]);
 
   const saveAccessControl = async () => {
@@ -160,7 +175,7 @@ const LevelAccessControl = () => {
   };
 
   return (
-    <div className="space-y-6 w-full h-full pb-20 no-scrollbar animate-fade-in relative z-10">
+    <div className="space-y-6 w-full h-full pb-20 no-scrollbar animate-fade-in relative z-10 font-mono">
       <div className="flex items-center justify-between mb-8">
          <div className="flex items-center gap-4">
             <button 
@@ -174,7 +189,7 @@ const LevelAccessControl = () => {
             </div>
             <div>
                <h1 className="text-xl font-black text-foreground uppercase tracking-tight">{normalizedLevel} Access Configuration</h1>
-               <p className="text-[9px] text-muted-foreground uppercase font-bold tracking-[0.3em] mt-1 opacity-50">Node Permissions Tuning</p>
+               <p className="text-[9px] text-muted-foreground uppercase font-bold tracking-[0.3em] mt-1 opacity-50">Neural Node Permissions</p>
             </div>
          </div>
           <button 
@@ -187,82 +202,87 @@ const LevelAccessControl = () => {
           </button>
       </div>
 
-      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="glass-panel-subtle p-8 border border-white/5 bg-card/5 rounded-[2.5rem]">
-         <div className="flex items-center justify-between mb-10">
-            <h3 className="text-[11px] font-black text-foreground uppercase tracking-[0.3em] flex items-center gap-3">Configurations</h3>
-            <div className="h-px bg-white/5 flex-1 mx-8" />
-         </div>
-         
-         <div className="space-y-4">
-           {MODULES_DATA.map((section) => {
-             const SectionIcon = section.icon;
-             const isEnabled = accessState[section.id] ?? true;
-             const isExpanded = expandedSection === section.id;
-             
-             return (
-               <div key={section.id} className="rounded-[1.5rem] border border-white/5 overflow-hidden transition-all bg-black/40">
-                  {/* Master Header */}
-                  <div 
-                    onClick={() => setExpandedSection(isExpanded ? null : section.id)}
-                    className="p-6 flex items-center justify-between gap-5 cursor-pointer hover:bg-white/5 transition-colors"
-                  >
-                     <div className="flex items-center gap-5">
-                       <div className={`p-3 rounded-xl border transition-colors ${isEnabled ? 'bg-success/10 border-success/20 shadow-[0_0_15px_rgba(34,197,94,0.1)]' : 'bg-white/5 border-white/10'}`}>
-                          <SectionIcon className={`w-5 h-5 transition-colors ${isEnabled ? 'text-success' : 'text-muted-foreground opacity-50'}`} />
-                       </div>
-                       <div>
-                         <h4 className={`text-[11px] font-black uppercase tracking-widest mb-1.5 transition-colors ${isEnabled ? 'text-foreground' : 'text-muted-foreground'}`}>{section.title}</h4>
-                         <p className="text-[9px] text-muted-foreground uppercase leading-relaxed font-bold opacity-50">{section.desc}</p>
-                       </div>
-                     </div>
-                     
-                     <div className="flex items-center gap-6">
-                        <div onClick={(e) => e.stopPropagation()}>
-                           <Switch 
-                             checked={isEnabled} 
-                             onCheckedChange={(c) => handleToggle(section.id, c, section.title)} 
-                           />
-                        </div>
-                        <div className="w-8 h-8 rounded-full border border-white/10 flex items-center justify-center bg-black/40 text-muted-foreground">
-                            {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                        </div>
-                     </div>
-                  </div>
-
-                  {/* Expandable Sub-Modules */}
-                  <AnimatePresence>
-                     {isExpanded && (
-                       <motion.div 
-                         initial={{ height: 0, opacity: 0 }}
-                         animate={{ height: "auto", opacity: 1 }}
-                         exit={{ height: 0, opacity: 0 }}
-                         className="border-t border-white/5 bg-black/20"
-                       >
-                         <div className="p-4 px-6 space-y-2">
-                            {section.subModules.map(subItem => {
-                                const isSubEnabled = accessState[subItem.id] ?? true;
-                                return (
-                                   <div key={subItem.id} className="flex flex-row items-center justify-between p-4 py-3 rounded-xl bg-white/5 border border-white/5 hover:border-white/10 transition-colors">
-                                      <span className={`text-[10px] uppercase font-bold tracking-widest ${isSubEnabled ? 'text-foreground' : 'text-muted-foreground opacity-60'}`}>
-                                         {subItem.name}
-                                      </span>
-                                      <Switch 
-                                        checked={isSubEnabled} 
-                                        onCheckedChange={(c) => handleToggle(subItem.id, c, subItem.name)} 
-                                        disabled={!isEnabled} // Optional: Disable children if master is OFF
-                                      />
-                                   </div>
-                                );
-                            })}
+      {loading ? (
+        <div className="h-64 flex flex-col items-center justify-center gap-4 text-muted-foreground uppercase tracking-widest text-[10px] font-bold">
+           <Loader2 className="w-8 h-8 animate-spin text-primary" />
+           Syncing Neural Permission Matrix...
+        </div>
+      ) : (
+        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="glass-panel-subtle p-8 border border-white/5 bg-card/5 rounded-[2.5rem]">
+           <div className="flex items-center justify-between mb-10">
+              <h3 className="text-[11px] font-black text-foreground uppercase tracking-[0.3em] flex items-center gap-3">Configurations</h3>
+              <div className="h-px bg-white/5 flex-1 mx-8" />
+           </div>
+           
+           <div className="space-y-4">
+             {dynamicModules.map((section) => {
+               const isEnabled = accessState[section.id] ?? true;
+               const isExpanded = expandedSection === section.id;
+               
+               return (
+                 <div key={section.id} className="rounded-[1.5rem] border border-white/5 overflow-hidden transition-all bg-black/40">
+                    <div 
+                      onClick={() => setExpandedSection(isExpanded ? null : section.id)}
+                      className="p-6 flex items-center justify-between gap-5 cursor-pointer hover:bg-white/5 transition-colors"
+                    >
+                       <div className="flex items-center gap-5">
+                         <div className={`p-3 rounded-xl border transition-colors ${isEnabled ? 'bg-success/10 border-success/20 shadow-[0_0_15px_rgba(34,197,94,0.1)]' : 'bg-white/5 border-white/10'}`}>
+                            <DynamicIcon name={section.icon_name || 'Cpu'} className={`w-5 h-5 transition-colors ${isEnabled ? 'text-success' : 'text-muted-foreground opacity-50'}`} />
                          </div>
-                       </motion.div>
-                     )}
-                  </AnimatePresence>
-               </div>
-             );
-           })}
-         </div>
-      </motion.div>
+                         <div>
+                           <h4 className={`text-[11px] font-black uppercase tracking-widest mb-1.5 transition-colors ${isEnabled ? 'text-foreground' : 'text-muted-foreground'}`}>{section.title}</h4>
+                           <p className="text-[9px] text-muted-foreground uppercase leading-relaxed font-bold opacity-50">{section.desc || section.id}</p>
+                         </div>
+                       </div>
+                       
+                       <div className="flex items-center gap-6">
+                          <div onClick={(e) => e.stopPropagation()}>
+                             <Switch 
+                               checked={isEnabled} 
+                               onCheckedChange={(c) => handleToggle(section.id, c, section.title)} 
+                             />
+                          </div>
+                          <div className="w-8 h-8 rounded-full border border-white/10 flex items-center justify-center bg-black/40 text-muted-foreground">
+                              {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                          </div>
+                       </div>
+                    </div>
+
+                    <AnimatePresence>
+                       {isExpanded && (
+                         <motion.div 
+                           initial={{ height: 0, opacity: 0 }}
+                           animate={{ height: "auto", opacity: 1 }}
+                           exit={{ height: 0, opacity: 0 }}
+                           className="border-t border-white/5 bg-black/20"
+                         >
+                           <div className="p-4 px-6 space-y-2">
+                              {section.subModules.map((subItem: any) => {
+                                  const subKey = subItem.access_key || subItem.id;
+                                  const isSubEnabled = accessState[subKey] ?? true;
+                                  return (
+                                     <div key={subItem.id} className="flex flex-row items-center justify-between p-4 py-3 rounded-xl bg-white/5 border border-white/5 hover:border-white/10 transition-colors">
+                                        <span className={`text-[10px] uppercase font-bold tracking-widest ${isSubEnabled ? 'text-foreground' : 'text-muted-foreground opacity-60'}`}>
+                                           {subItem.name}
+                                        </span>
+                                        <Switch 
+                                          checked={isSubEnabled} 
+                                          onCheckedChange={(c) => handleToggle(subKey, c, subItem.name)} 
+                                          disabled={!isEnabled} 
+                                        />
+                                     </div>
+                                  );
+                              })}
+                           </div>
+                         </motion.div>
+                       )}
+                    </AnimatePresence>
+                 </div>
+               );
+             })}
+           </div>
+        </motion.div>
+      )}
     </div>
   );
 };

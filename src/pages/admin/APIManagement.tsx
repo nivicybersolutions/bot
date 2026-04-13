@@ -32,7 +32,10 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { apiModules, moduleEndpoints } from "../../config/api-registry";
+
+// Dynamic Fallbacks set to empty to force DB usage
+const apiModules: any[] = [];
+const moduleEndpoints: Record<string, string[]> = {};
 
 import { supabase } from "@/lib/supabase";
 
@@ -125,18 +128,6 @@ const mapNodeToDb = (node: Node) => ({
   input_param: node.input_param
 });
 
-const getEndpointsForModule = (moduleName: string) => {
-  const normalized = moduleName.toUpperCase();
-  // Check direct match
-  if (moduleEndpoints[moduleName]) return moduleEndpoints[moduleName];
-  
-  // Case-insensitive search in apiModules
-  const found = apiModules.find(m => m.name.toUpperCase() === normalized);
-  if (found && moduleEndpoints[found.name]) return moduleEndpoints[found.name];
-  
-  return moduleEndpoints[moduleName] || [];
-};
-
 const getHostname = (url: string) => {
   try {
     const u = url.includes('://') ? url : `https://${url}`;
@@ -166,19 +157,41 @@ const APIManagement = () => {
   // --- STATE ---
   const [nodes, setNodes] = useState<Node[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
-  const [selectedCategory, setSelectedCategory] = useState<string>("PHONE INTELLIGENCE");
+  const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-  const [expandedCategories, setExpandedCategories] = useState<string[]>(["PHONE INTELLIGENCE"]);
+  const [expandedCategories, setExpandedCategories] = useState<string[]>([]);
   const [customModules, setCustomModules] = useState<string[]>([]);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [isAddingModule, setIsAddingModule] = useState(false);
   const [newModuleName, setNewModuleName] = useState("");
 
+  const [dbModules, setDbModules] = useState<any[]>([]);
+  const [dbSubModules, setDbSubModules] = useState<any[]>([]);
+
   const allModules = useMemo(() => {
-    const base = apiModules.map(m => m.name.toUpperCase());
-    return [...new Set([...base, ...customModules])];
-  }, [customModules]);
+    const fromDb = dbModules.map(m => m.label.toUpperCase());
+    return [...new Set([...fromDb, ...customModules])];
+  }, [dbModules, customModules]);
+
+  const getEndpointsForModule = (moduleName: string) => {
+    const normalized = moduleName.toUpperCase();
+    
+    // 1. Look in database modules
+    const parentModule = dbModules.find(m => m.label.toUpperCase() === normalized || m.id.toUpperCase() === normalized);
+    if (parentModule) {
+      return dbSubModules
+        .filter(s => s.module_id === parentModule.id)
+        .map(s => s.name);
+    }
+
+    // 2. Fallback to registry if not in DB yet (Legacy support)
+    if (moduleEndpoints[moduleName]) return moduleEndpoints[moduleName];
+    const found = apiModules.find(m => m.name.toUpperCase() === normalized);
+    if (found && moduleEndpoints[found.name]) return moduleEndpoints[found.name];
+    
+    return [];
+  };
 
   // Detailed Drawer Editing State
   const [editingNode, setEditingNode] = useState<Node | null>(null);
@@ -195,7 +208,13 @@ const APIManagement = () => {
       if (error) throw error;
       if (data) setNodes(data.map(mapDbToNode));
       
-      // Fetch dynamic config from site_config
+      // 1. Fetch Dynamic Module Registry
+      const { data: mData } = await supabase.from('modules').select('*').order('sort_order');
+      const { data: sData } = await supabase.from('sub_modules').select('*').order('sort_order');
+      if (mData) setDbModules(mData);
+      if (sData) setDbSubModules(sData);
+
+      // 2. Fetch dynamic config from site_config
       const { data: configData } = await supabase
         .from('site_config')
         .select('*')
@@ -1103,6 +1122,7 @@ const APIManagement = () => {
               onClose={() => setIsAddModalOpen(false)} 
               allModules={allModules}
               protocolRegistry={protocolRegistry}
+              getEndpointsForModule={getEndpointsForModule}
               onAdd={async (node) => {
                 try {
                   const { error } = await supabase
@@ -1184,11 +1204,12 @@ const RemoveButton = ({ onRemove }: { onRemove: () => void }) => {
   );
 };
 
-const UniversalHandshakeModal = ({ onClose, onAdd, allModules, protocolRegistry }: { 
+const UniversalHandshakeModal = ({ onClose, onAdd, allModules, protocolRegistry, getEndpointsForModule }: { 
   onClose: () => void, 
   onAdd: (node: Node) => void, 
   allModules: string[],
-  protocolRegistry: Record<string, Partial<Node>>
+  protocolRegistry: Record<string, Partial<Node>>,
+  getEndpointsForModule: (moduleName: string) => string[]
 }) => {
   const [activeTab, setActiveTab] = useState<'AUTO' | 'URL' | 'KEY' | 'CODE'>('AUTO');
   const [ingestionText, setIngestionText] = useState("");

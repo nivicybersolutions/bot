@@ -5,7 +5,8 @@ export function useTheme() {
   const context = useThemeContext();
   
   return {
-    theme: context.previewTheme || context.theme,
+    theme: context.theme,              // Global persisted theme
+    activeTheme: context.previewTheme || context.theme, // Theme with preview applied
     previewTheme: context.previewTheme,
     setPreviewTheme: context.setPreviewTheme,
     saveTheme: context.saveTheme,
