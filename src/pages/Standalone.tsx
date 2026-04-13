@@ -27,6 +27,7 @@ const Standalone = () => {
 
   return (
     <div className="space-y-4 w-full h-full">
+      <p className="text-[10px] uppercase font-bold tracking-widest text-primary/60 mb-2 drop-shadow-[0_0_8px_rgba(168,240,198,0.2)] ml-1">Standard Utility Modules</p>
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {modules
           .filter((mod) => hasAccess(`std_${mod.id}`) && level >= mod.minLevel)
@@ -34,20 +35,20 @@ const Standalone = () => {
           return (
             <motion.button
               key={mod.id}
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
+              initial={{ opacity: 0, x: -10 }}
+              animate={{ opacity: 1, x: 0 }}
               transition={{ delay: index * 0.03 }}
               onClick={() => navigate(`/standalone/${mod.id}`)}
-              className="glass-panel-subtle rounded-2xl p-5 border border-white/5 text-left card-hover group relative hover:border-primary/20"
+              className="glass-panel-subtle rounded-3xl p-6 border border-white/5 text-left card-hover group relative hover:border-primary/20"
             >
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center border border-primary/10">
-                  <Wrench className="w-4 h-4 text-primary" />
+              <div className="flex items-center gap-4">
+                <div className="w-11 h-11 rounded-2xl bg-primary/10 flex items-center justify-center border border-primary/10">
+                  <Wrench className="w-5 h-5 text-primary" />
                 </div>
                 <div>
-                  <p className="text-sm font-medium text-foreground">{mod.name}</p>
-                  <div className="flex items-center gap-3 mt-1">
-                    <span className="text-[10px] text-primary font-medium">{mod.cost} credits</span>
+                  <p className="text-sm font-medium text-foreground tracking-tight">{mod.name}</p>
+                  <div className="flex items-center gap-3 mt-1.5">
+                    <span className="text-[10px] text-primary font-bold uppercase tracking-wider">{mod.cost} credits</span>
                   </div>
                 </div>
               </div>

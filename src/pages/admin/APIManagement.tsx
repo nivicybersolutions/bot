@@ -58,6 +58,11 @@ interface Node {
   bodyTemplate?: string;
   responseMapping?: string;
   authType?: "apiKey" | "bearer" | "none" | "custom";
+  // NEW SECURITY FIELDS
+  node_type?: 'url' | 'key';
+  base_url?: string;
+  key_param?: string;
+  input_param?: string;
 }
 
 // --- HELPERS ---
@@ -89,7 +94,11 @@ const mapDbToNode = (dbNode: any): Node => ({
   headers: typeof dbNode.headers === 'object' ? JSON.stringify(dbNode.headers, null, 2) : dbNode.headers,
   bodyTemplate: dbNode.body_template,
   responseMapping: dbNode.response_mapping,
-  authType: dbNode.auth_type
+  authType: dbNode.auth_type,
+  node_type: dbNode.node_type || 'url',
+  base_url: dbNode.base_url,
+  key_param: dbNode.key_param,
+  input_param: dbNode.input_param
 });
 
 const mapNodeToDb = (node: Node) => ({
@@ -106,10 +115,14 @@ const mapNodeToDb = (node: Node) => ({
   last_tested: node.lastTested ? new Date(node.lastTested).toISOString() : null,
   method: node.method,
   url: node.url,
-  headers: JSON.parse(node.headers || "{}"),
+  headers: typeof node.headers === 'string' ? JSON.parse(node.headers || "{}") : node.headers,
   body_template: node.bodyTemplate,
   response_mapping: node.responseMapping,
-  auth_type: node.authType
+  auth_type: node.authType,
+  node_type: node.node_type,
+  base_url: node.base_url,
+  key_param: node.key_param,
+  input_param: node.input_param
 });
 
 const getEndpointsForModule = (moduleName: string) => {
@@ -809,51 +822,87 @@ const APIManagement = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-4">
-                <div className="space-y-2">
+                <div className="space-y-4 pt-2 pb-2 border-y border-white/5 my-4">
                   <div className="flex items-center justify-between">
-                    <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Protocol Endpoint (URL)</label>
-                    {editingNode.url && protocolRegistry[Object.keys(protocolRegistry).find(h => getHostname(editingNode.url || "").includes(h)) || "NONE"] && (
-                      <Badge className="bg-primary/20 text-primary border-none text-[8px] h-4">AUTO-SYNC ACTIVE</Badge>
-                    )}
+                    <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Handshake Mode</label>
+                    <div className="flex bg-black/40 p-1 rounded-lg border border-white/5">
+                       {['url', 'key'].map((mode) => (
+                         <button
+                           key={mode}
+                           onClick={() => setEditingNode({ ...editingNode, node_type: mode as any })}
+                           className={`px-3 py-1 rounded text-[8px] font-black uppercase tracking-widest transition-all ${editingNode.node_type === mode ? 'bg-primary text-black' : 'text-zinc-500'}`}
+                         >
+                           {mode === 'url' ? 'Template (URL)' : 'Secured (Key Only)'}
+                         </button>
+                       ))}
+                    </div>
                   </div>
-                  <input 
-                    value={editingNode.url}
-                    onChange={e => {
-                      const newUrl = e.target.value;
-                      const newHost = getHostname(newUrl);
-                      let updatedNode = { ...editingNode, url: newUrl };
-                      
-                      // Auto-Protocol Sync Logic (Zero-Click)
-                      const templateKey = Object.keys(protocolRegistry).find(h => newHost.includes(h));
-                      if (templateKey && newHost !== lastAnalyzedHost) {
-                        const template = protocolRegistry[templateKey];
-                        updatedNode = {
-                          ...updatedNode,
-                          headers: template.headers || updatedNode.headers,
-                          responseMapping: template.responseMapping || updatedNode.responseMapping,
-                          method: template.method || updatedNode.method
-                        };
-                        toast.info(`AUTO-PROTOCOL: Templates synced for ${newHost}`);
-                      }
-                      
-                      setEditingNode(updatedNode);
-                      setLastAnalyzedHost(newHost);
-                    }}
-                    className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-xs font-mono text-[#a8f0c6] outline-none focus:border-primary/50"
-                  />
-                  {editingNode.url && lastAnalyzedHost && !Object.keys(protocolRegistry).find(h => lastAnalyzedHost.includes(h)) && (
-                    <div className="flex items-center justify-between px-1">
-                      <p className="text-[8px] text-yellow-500/60 uppercase font-black tracking-widest italic animate-pulse">Unknown Infrastructure - Preservation Active</p>
-                      <button 
-                        onClick={() => {
-                          setEditingNode({ ...editingNode, headers: "{\n  \n}", responseMapping: "{\n  \n}" });
-                          toast.info("Protocols Wiped to Blank");
+
+                  {editingNode.node_type === 'key' ? (
+                    <div className="space-y-3 animate-in fade-in slide-in-from-top-2 duration-300">
+                       <div className="space-y-1.5">
+                         <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest ml-1">Base Endpoint (API Base URL)</label>
+                         <input 
+                           value={editingNode.base_url || ""}
+                           onChange={e => setEditingNode({ ...editingNode, base_url: e.target.value })}
+                           placeholder="https://api.example.com/v1/lookup"
+                           className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-xs font-mono text-primary outline-none focus:border-primary/50"
+                         />
+                       </div>
+                       <div className="grid grid-cols-2 gap-3">
+                          <div className="space-y-1.5">
+                            <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest ml-1">Key Parameter</label>
+                            <input 
+                              value={editingNode.key_param || ""}
+                              onChange={e => setEditingNode({ ...editingNode, key_param: e.target.value })}
+                              placeholder="key, apikey, token..."
+                              className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-[10px] font-mono text-zinc-400 outline-none"
+                            />
+                          </div>
+                          <div className="space-y-1.5">
+                            <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest ml-1">Term Parameter</label>
+                            <input 
+                              value={editingNode.input_param || ""}
+                              onChange={e => setEditingNode({ ...editingNode, input_param: e.target.value })}
+                              placeholder="term, query, mobile..."
+                              className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-[10px] font-mono text-zinc-400 outline-none"
+                            />
+                          </div>
+                       </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-2 animate-in fade-in slide-in-from-top-2 duration-300">
+                      <div className="flex items-center justify-between">
+                        <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Protocol Endpoint (URL)</label>
+                        {editingNode.url && protocolRegistry[Object.keys(protocolRegistry).find(h => getHostname(editingNode.url || "").includes(h)) || "NONE"] && (
+                          <Badge className="bg-primary/20 text-primary border-none text-[8px] h-4">AUTO-SYNC ACTIVE</Badge>
+                        )}
+                      </div>
+                      <input 
+                        value={editingNode.url}
+                        onChange={e => {
+                          const newUrl = e.target.value;
+                          const newHost = getHostname(newUrl);
+                          let updatedNode = { ...editingNode, url: newUrl };
+                          
+                          // Auto-Protocol Sync Logic (Zero-Click)
+                          const templateKey = Object.keys(protocolRegistry).find(h => newHost.includes(h));
+                          if (templateKey && newHost !== lastAnalyzedHost) {
+                            const template = protocolRegistry[templateKey];
+                            updatedNode = {
+                              ...updatedNode,
+                              headers: template.headers || updatedNode.headers,
+                              responseMapping: template.responseMapping || updatedNode.responseMapping,
+                              method: template.method || updatedNode.method
+                            };
+                            toast.info(`AUTO-PROTOCOL: Templates synced for ${newHost}`);
+                          }
+                          
+                          setEditingNode(updatedNode);
+                          setLastAnalyzedHost(newHost);
                         }}
-                        className="text-[8px] text-zinc-600 hover:text-white underline uppercase font-black"
-                      >
-                        [Wipe Stale Data]
-                      </button>
+                        className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-xs font-mono text-[#a8f0c6] outline-none focus:border-primary/50"
+                      />
                     </div>
                   )}
                 </div>
@@ -879,9 +928,8 @@ const APIManagement = () => {
                     </select>
                   </div>
                 </div>
-              </div>
 
-              <div className="grid grid-cols-1 gap-4">
+                <div className="grid grid-cols-1 gap-4">
                 <div className="space-y-2">
                   <div className="flex items-center justify-between mb-1">
                     <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Headers Template (JSON)</label>
@@ -1159,6 +1207,10 @@ const UniversalHandshakeModal = ({ onClose, onAdd, allModules, protocolRegistry 
     bodyTemplate: string;
     responseMapping: string;
     authType: "apiKey" | "bearer" | "none" | "custom";
+    node_type: 'url' | 'key';
+    base_url: string;
+    key_param: string;
+    input_param: string;
   }>({
     name: "",
     key: "",
@@ -1171,7 +1223,11 @@ const UniversalHandshakeModal = ({ onClose, onAdd, allModules, protocolRegistry 
     headers: "{\n  \"Content-Type\": \"application/json\"\n}",
     bodyTemplate: "",
     responseMapping: "",
-    authType: "bearer"
+    authType: "bearer",
+    node_type: 'url',
+    base_url: "",
+    key_param: "key",
+    input_param: "term"
   });
   
   const [testStatus, setTestStatus] = useState<'IDLE' | 'TESTING' | 'SUCCESS' | 'FAILURE'>('IDLE');
@@ -1241,8 +1297,14 @@ const UniversalHandshakeModal = ({ onClose, onAdd, allModules, protocolRegistry 
   }, [ingestionText, activeTab, protocolRegistry]);
 
   const handleTest = async () => {
-    if (!formData.url) {
+    const isKeyMode = formData.node_type === 'key';
+    
+    if (!isKeyMode && !formData.url) {
       toast.error("PROTOCOL INCOMPLETE: No URL Vector Defined");
+      return;
+    }
+    if (isKeyMode && !formData.base_url) {
+      toast.error("PROTOCOL INCOMPLETE: No Base Endpoint Defined");
       return;
     }
 
@@ -1254,10 +1316,21 @@ const UniversalHandshakeModal = ({ onClose, onAdd, allModules, protocolRegistry 
         return template
           .replace(/{term}/g, encodeURIComponent(val))
           .replace(/{{term}}/g, encodeURIComponent(val))
-          .replace(/{{input}}/g, encodeURIComponent(val));
+          .replace(/{{input}}/g, encodeURIComponent(val))
+          .replace(/{input}/g, encodeURIComponent(val))
+          .replace(/{mobile}/g, encodeURIComponent(val))
+          .replace(/{query}/g, encodeURIComponent(val));
       };
 
-      let finalUrl = resolveTemplate(formData.url, testInput || "127.0.0.1");
+      let finalUrl = "";
+      if (isKeyMode) {
+        const separator = formData.base_url.includes('?') ? '&' : '?';
+        finalUrl = `${formData.base_url}${separator}${formData.key_param}=${encodeURIComponent(formData.key)}&${formData.input_param}=${encodeURIComponent(testInput || "127.0.0.1")}`;
+      } else {
+        finalUrl = resolveTemplate(formData.url, testInput || "127.0.0.1");
+      }
+
+      // Use the proxy-target pattern for testing in local environment
       const proxyPath = `/api-proxy?target=${encodeURIComponent(finalUrl)}`;
       
       let headers: Record<string, string> = {
@@ -1349,7 +1422,11 @@ const UniversalHandshakeModal = ({ onClose, onAdd, allModules, protocolRegistry 
       headers: formData.headers,
       bodyTemplate: formData.bodyTemplate,
       responseMapping: formData.responseMapping,
-      authType: formData.authType
+      authType: formData.authType,
+      node_type: formData.node_type,
+      base_url: formData.base_url,
+      key_param: formData.key_param,
+      input_param: formData.input_param
     };
     
     onAdd(newNode);
@@ -1489,39 +1566,91 @@ const UniversalHandshakeModal = ({ onClose, onAdd, allModules, protocolRegistry 
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
+            <div className="space-y-4 pt-2 pb-2 border-y border-white/5 my-2">
               <div className="flex items-center justify-between">
-                <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Protocol Endpoint (URL)</label>
-                {formData.url && protocolRegistry[Object.keys(protocolRegistry).find(h => getHostname(formData.url || "").includes(h)) || "NONE"] && (
-                   <span className="text-[8px] font-black text-primary animate-pulse">AUTO-CONFIG ACTIVE</span>
-                )}
+                <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Handshake Mode</label>
+                <div className="flex bg-black/40 p-1 rounded-lg border border-white/5">
+                   {['url', 'key'].map((mode) => (
+                     <button
+                       key={mode}
+                       type="button"
+                       onClick={() => setFormData({ ...formData, node_type: mode as any })}
+                       className={`px-3 py-1 rounded text-[8px] font-black uppercase tracking-widest transition-all ${formData.node_type === mode ? 'bg-primary text-black' : 'text-zinc-500'}`}
+                     >
+                       {mode === 'url' ? 'Template (URL)' : 'Secured (Key Only)'}
+                     </button>
+                   ))}
+                </div>
               </div>
-              <input 
-                value={formData.url}
-                onChange={e => {
-                  const newUrl = e.target.value;
-                  const newHost = getHostname(newUrl);
-                  let updatedData = { ...formData, url: newUrl };
-                  
-                  const templateKey = Object.keys(protocolRegistry).find(h => newHost.includes(h));
-                  if (templateKey && newUrl.length > 8) {
-                    const template = protocolRegistry[templateKey];
-                    updatedData = {
-                      ...updatedData,
-                      headers: template.headers || updatedData.headers,
-                      responseMapping: template.responseMapping || updatedData.responseMapping,
-                      method: template.method || updatedData.method
-                    };
-                    toast.info(`AUTO-PROTOCOL: Metadata synced for ${newHost}`);
-                  }
-                  
-                  setFormData(updatedData);
-                }}
-                placeholder="HTTPS://API.EXAMPLE.COM/V1/{{INPUT}}"
-                className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-xs font-mono text-[#a8f0c6] outline-none focus:border-[#a8f0c6]/30"
-              />
+
+              {formData.node_type === 'key' ? (
+                <div className="space-y-3 animate-in fade-in slide-in-from-top-2 duration-300">
+                   <div className="space-y-1.5">
+                     <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest ml-1">Base Endpoint (API Base URL)</label>
+                     <input 
+                       value={formData.base_url || ""}
+                       onChange={e => setFormData({ ...formData, base_url: e.target.value })}
+                       placeholder="https://api.example.com/v1/lookup"
+                       className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-xs font-mono text-primary outline-none focus:border-primary/50"
+                     />
+                   </div>
+                   <div className="grid grid-cols-2 gap-3">
+                      <div className="space-y-1.5">
+                        <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest ml-1">Key Parameter</label>
+                        <input 
+                          value={formData.key_param || ""}
+                          onChange={e => setFormData({ ...formData, key_param: e.target.value })}
+                          placeholder="key, apikey, token..."
+                          className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-[10px] font-mono text-zinc-400 outline-none"
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest ml-1">Term Parameter</label>
+                        <input 
+                          value={formData.input_param || ""}
+                          onChange={e => setFormData({ ...formData, input_param: e.target.value })}
+                          placeholder="term, query, mobile..."
+                          className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-[10px] font-mono text-zinc-400 outline-none"
+                        />
+                      </div>
+                   </div>
+                </div>
+              ) : (
+                <div className="space-y-2 animate-in fade-in slide-in-from-top-2 duration-300">
+                  <div className="flex items-center justify-between">
+                    <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Protocol Endpoint (URL)</label>
+                    {formData.url && protocolRegistry[Object.keys(protocolRegistry).find(h => getHostname(formData.url || "").includes(h)) || "NONE"] && (
+                       <span className="text-[8px] font-black text-primary animate-pulse">AUTO-CONFIG ACTIVE</span>
+                    )}
+                  </div>
+                  <input 
+                    value={formData.url}
+                    onChange={e => {
+                      const newUrl = e.target.value;
+                      const newHost = getHostname(newUrl);
+                      let updatedData = { ...formData, url: newUrl };
+                      
+                      const templateKey = Object.keys(protocolRegistry).find(h => newHost.includes(h));
+                      if (templateKey && newUrl.length > 8) {
+                        const template = protocolRegistry[templateKey];
+                        updatedData = {
+                          ...updatedData,
+                          headers: template.headers || updatedData.headers,
+                          responseMapping: template.responseMapping || updatedData.responseMapping,
+                          method: template.method || updatedData.method
+                        };
+                        toast.info(`AUTO-PROTOCOL: Metadata synced for ${newHost}`);
+                      }
+                      
+                      setFormData(updatedData);
+                    }}
+                    placeholder="HTTPS://API.EXAMPLE.COM/V1/{{INPUT}}"
+                    className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-xs font-mono text-[#a8f0c6] outline-none focus:border-[#a8f0c6]/30"
+                  />
+                </div>
+              )}
             </div>
+
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Method</label>
@@ -1544,7 +1673,6 @@ const UniversalHandshakeModal = ({ onClose, onAdd, allModules, protocolRegistry 
                 </select>
               </div>
             </div>
-          </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-1.5">

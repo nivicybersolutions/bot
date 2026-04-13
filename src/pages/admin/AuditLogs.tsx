@@ -40,63 +40,90 @@ const AuditLogs = () => {
     fetchLogs();
   }, []);
   return (
-    <div className="space-y-4 w-full h-full">
-      <div className="animate-slide-in">
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-2 bg-secondary/30 rounded-full px-4 py-2 border border-white/5 focus-within:border-primary/40 transition-all">
+    <div className="space-y-6 w-full h-full pb-20 no-scrollbar animate-fade-in overflow-y-auto pr-1">
+      <div className="flex items-center justify-between mb-4 px-2">
+        <div>
+           <h1 className="text-2xl font-black text-foreground uppercase tracking-tight flex items-center gap-3">
+             <FileText className="w-8 h-8 text-indigo-400" /> Audit Mainframe
+           </h1>
+           <p className="text-[10px] text-muted-foreground uppercase font-black tracking-widest mt-1 opacity-50">System-wide event monitoring and access transparency</p>
+        </div>
+        <div className="flex items-center gap-3">
+          <div className="hidden md:flex items-center gap-2 bg-white/5 rounded-2xl px-4 py-2 border border-white/5 focus-within:border-primary/40 transition-all mr-2">
             <Search className="w-3.5 h-3.5 text-muted-foreground" />
-            <input placeholder="Search logs..." className="bg-transparent text-xs text-foreground placeholder:text-muted-foreground outline-none w-48 border-none focus:ring-0" />
+            <input placeholder="Search audit stream..." className="bg-transparent text-[10px] text-foreground placeholder:text-muted-foreground outline-none w-48 border-none focus:ring-0 uppercase font-bold" />
           </div>
-          <button className="flex items-center gap-1.5 px-5 py-2 rounded-full bg-secondary/30 border border-white/5 text-xs text-foreground hover:bg-secondary transition-all active:scale-95"><Filter className="w-3 h-3" /> Filter</button>
+          <button className="flex items-center gap-2 px-5 py-2 rounded-xl glass-panel-subtle border border-white/10 text-[10px] font-black uppercase tracking-widest text-foreground hover:bg-white/5 transition-all">
+            <Filter className="w-3.5 h-3.5 text-indigo-400" /> Filter
+          </button>
+        </div>
+      </div>
+
+      <div className="glass-panel-subtle rounded-[2.5rem] border border-white/5 bg-black/10 overflow-hidden relative">
+        {/* Table Header simulation */}
+        <div className="grid grid-cols-12 px-8 py-4 border-b border-white/5 bg-white/[0.02] text-[9px] font-black uppercase tracking-[0.2em] text-muted-foreground hidden md:grid">
+          <div className="col-span-1 text-center">Type</div>
+          <div className="col-span-2">Protocol</div>
+          <div className="col-span-2">Authority</div>
+          <div className="col-span-3">Execution Details</div>
+          <div className="col-span-2 text-center">Node Address</div>
+          <div className="col-span-2 text-right">Handshake</div>
         </div>
 
-        <div className="bg-[#0a0a0a]/40 backdrop-blur-xl rounded-3xl border border-white/5 overflow-hidden">
-          <table className="w-full">
-            <thead>
-              <tr className="border-b border-border">
-                {["", "Action", "User", "Details", "MAC", "IP", "Time"].map((h) => (
-                  <th key={h} className="text-[10px] text-muted-foreground font-medium text-left px-4 py-3">{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td colSpan={7} className="text-center py-12">
-                    <Loader2 className="w-6 h-6 animate-spin text-primary mx-auto mb-2" />
-                    <p className="text-[10px] uppercase font-bold tracking-widest text-muted-foreground">Pulling Secure Audit Stream...</p>
-                  </td>
-                </tr>
-              ) : liveLogs.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="text-center py-12">
-                    <p className="text-xs text-muted-foreground uppercase font-bold">No logs found in secure node</p>
-                  </td>
-                </tr>
-              ) : (
-                liveLogs.map((l, i) => {
-                  const Icon = iconMap[l.type as keyof typeof iconMap] || FileText;
-                  return (
-                    <motion.tr 
-                      key={i} 
-                      initial={{ opacity: 0, x: -10 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      transition={{ delay: i * 0.03 }}
-                      className="border-b border-border last:border-0 hover:bg-secondary/50"
-                    >
-                      <td className="px-4 py-3"><Icon className={`w-3.5 h-3.5 ${l.type === "alert" ? "text-warning" : "text-muted-foreground"}`} /></td>
-                      <td className="px-4 py-3 text-xs text-foreground font-medium">{l.action}</td>
-                      <td className="px-4 py-3 text-xs text-muted-foreground">{l.user}</td>
-                      <td className="px-4 py-3 text-[10px] text-muted-foreground max-w-xs truncate">{l.details}</td>
-                      <td className="px-4 py-3 text-[10px] font-mono text-muted-foreground">{l.mac}</td>
-                      <td className="px-4 py-3 text-[10px] font-mono text-muted-foreground">{l.ip}</td>
-                      <td className="px-4 py-3 text-[10px] text-muted-foreground">{l.time}</td>
-                    </motion.tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
+        <div className="divide-y divide-white/[0.03]">
+          {loading ? (
+             <div className="py-20 text-center">
+                <Loader2 className="w-10 h-10 animate-spin text-primary mx-auto mb-4" />
+                <p className="text-[10px] font-black uppercase tracking-[0.3em] text-muted-foreground">Synchronizing Audit Matrix...</p>
+             </div>
+          ) : liveLogs.length === 0 ? (
+             <div className="py-20 text-center opacity-40">
+                <p className="text-[10px] font-black uppercase tracking-[0.2em]">Zero interaction vectors detected</p>
+             </div>
+          ) : (
+            liveLogs.map((l, i) => {
+              const Icon = iconMap[l.type as keyof typeof iconMap] || FileText;
+              return (
+                <motion.div 
+                  key={i} 
+                  initial={{ opacity: 0, scale: 0.98 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={{ delay: i * 0.03 }}
+                  className="grid grid-cols-1 md:grid-cols-12 px-8 py-5 items-center hover:bg-white/[0.02] transition-colors group relative"
+                >
+                  <div className="col-span-1 flex justify-center mb-2 md:mb-0">
+                    <div className="w-8 h-8 rounded-xl bg-white/5 flex items-center justify-center border border-white/10 group-hover:border-primary/20 transition-colors">
+                      <Icon className={`w-4 h-4 ${l.type === "alert" ? "text-warning" : "text-zinc-500 group-hover:text-primary transition-colors"}`} />
+                    </div>
+                  </div>
+                  
+                  <div className="col-span-2 mb-1 md:mb-0">
+                    <p className="text-[10px] font-black text-white uppercase tracking-widest">{l.action}</p>
+                    <div className="flex md:hidden items-center gap-2 mt-1">
+                       <span className="text-[8px] font-bold uppercase text-muted-foreground">{l.user}</span>
+                    </div>
+                  </div>
+
+                  <div className="col-span-2 hidden md:block">
+                    <p className="text-[10px] font-bold text-muted-foreground tracking-tight">{l.user}</p>
+                  </div>
+
+                  <div className="col-span-3 mb-2 md:mb-0">
+                    <p className="text-[10px] font-mono font-bold text-foreground opacity-80 group-hover:opacity-100 transition-opacity truncate pr-4">{l.details}</p>
+                  </div>
+
+                  <div className="col-span-2 text-center hidden md:block">
+                    <p className="text-[9px] font-mono text-zinc-500 group-hover:text-zinc-400 transition-colors">{l.mac}</p>
+                    <p className="text-[8px] font-mono text-zinc-700">{l.ip}</p>
+                  </div>
+
+                  <div className="col-span-2 text-right">
+                    <p className="text-[10px] font-black text-muted-foreground uppercase opacity-40 group-hover:opacity-100 transition-opacity whitespace-nowrap">{l.time}</p>
+                  </div>
+                </motion.div>
+              );
+            })
+          )}
         </div>
       </div>
     </div>
