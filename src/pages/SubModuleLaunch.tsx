@@ -192,59 +192,36 @@ const SubModuleLaunch = () => {
       // 2. Resolve Secure Node configuration from Supabase
       const { data: node, error: nodeErr } = await supabase
         .from('api_nodes')
-        .select('id, name, url, method, key, backups')
+        .select('id, name')
         .eq('status', 'CONNECTED')
         .eq('module', categoryDisplayName)
         .eq('action', searchAction)
         .maybeSingle();
 
-      if (nodeErr || !node?.id || !node.url) {
+      if (nodeErr || !node?.id) {
         const errorMsg = nodeErr ? `Node Resolution Error: ${nodeErr.message}` : "Neural pathway disrupted. Secure node not found or offline.";
         throw new Error(errorMsg);
       }
 
-      // 3. Failover Matrix Handshake
-      const keys = [node.key, ...(node.backups || [])].filter(Boolean);
-      let executionDataRaw: any = null;
-      let latency = 0;
-      let handshakesAttempted = 0;
+      // 3. Execution Handshake via Secure Proxy
+      const startTime = Date.now();
+      const response = await fetch('/api-proxy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ 
+          nodeId: node.id, 
+          input: query.trim() 
+        })
+      });
 
-      for (const currentKey of (keys.length > 0 ? keys : ['NO_KEY'])) {
-        handshakesAttempted++;
-        const startTime = Date.now();
-        
-        // Prepare final URL with key replacement if placeholder exists
-        const nodeUrl = node.url.replace(/{{API_KEY}}/g, currentKey);
+      const proxyData = await response.json();
+      const latency = Date.now() - startTime;
 
-        try {
-          const response = await fetch('/api-proxy', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ 
-              nodeUrl: nodeUrl, 
-              input: query.trim() 
-            })
-          });
-
-          latency = Date.now() - startTime;
-          
-          if (response.status === 401 || response.status === 403) {
-            console.warn(`[FAILOVER] Key iteration ${handshakesAttempted} rejected. Rotating...`);
-            if (handshakesAttempted < keys.length) continue;
-            throw new Error(`Intelligence Node rejected all ${keys.length} identity vectors.`);
-          }
-
-          if (!response.ok) {
-            throw new Error(`Intelligence Node returned HTTP ${response.status}`);
-          }
-
-          executionDataRaw = await response.json();
-          break; // Success!
-        } catch (err: any) {
-          if (handshakesAttempted < keys.length) continue;
-          throw err;
-        }
+      if (!response.ok) {
+        throw new Error(proxyData.error || `Intelligence Node returned HTTP ${response.status}`);
       }
+
+      const executionDataRaw = proxyData.data;
 
       // 4. Data Extraction & Intelligence Unpacking (Recursive)
       let executionData = executionDataRaw;
@@ -284,7 +261,7 @@ const SubModuleLaunch = () => {
         finalDossier = Object.keys(meat).length > 0 ? meat : executionData;
       }
 
-      toast.success(handshakesAttempted > 1 ? `Failover Resolved: Key ${handshakesAttempted} Validated` : "Intelligence Retreived via Direct Vector");
+      toast.success("Intelligence Retreived via Direct Vector");
 
       setResult({
         status: "success",

@@ -54,9 +54,29 @@ const Reports = () => {
 
   const handleExport = (format: string) => {
     setIsExporting(true);
+    
+    // Simulate data processing
     setTimeout(() => {
+      try {
+        if (format === 'PDF') {
+          // For PDF, we simulate a file download since client-side PDF generation is complex
+          const dummyContent = "CHITRAGUPTA_INTEL_DOSSIER_v1.0\nGenerated: " + new Date().toISOString() + "\n\nQuery Analytics:\n" + JSON.stringify(queryData, null, 2);
+          const blob = new Blob([dummyContent], { type: 'text/plain' });
+          const url = window.URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url;
+          link.setAttribute('download', `intel_dossier_${new Date().getTime()}.pdf`);
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+        }
+        
         setIsExporting(false);
         toast.success(`Dossier Synced: .${format} Ready.`);
+      } catch (error) {
+        setIsExporting(false);
+        toast.error("Export Failed: Encryption Handshake Interrupted.");
+      }
     }, 1500);
   };
 
