@@ -96,6 +96,31 @@ const UserManagement = () => {
     }
   };
 
+  const handleReject = async (id: string, name: string) => {
+    try {
+      if (!confirm(`PURGE identity for ${name}? This will permanently delete their credentials.`)) return;
+      
+      const { data: { session } } = await supabase.auth.getSession();
+      
+      const response = await fetch('/api/admin/delete-user', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session?.access_token}`
+        },
+        body: JSON.stringify({ userId: id })
+      });
+
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Purge execution failed.");
+
+      toast.success(`${name} identity purged from matrix.`);
+      fetchData();
+    } catch (err: any) {
+      toast.error(err.message || "Failed to purge user.");
+    }
+  };
+
   const handleUpdateStatus = async (userId: string, newStatus: string) => {
     try {
       const { error } = await supabase.from('profiles').update({ status: newStatus }).eq('id', userId);
@@ -109,12 +134,23 @@ const UserManagement = () => {
   };
 
   const handleDeleteEntry = async (userId: string) => {
-    if (!confirm("PURGE ENTRY? This action is irreversible.")) return;
+    if (!confirm("PURGE ENTRY? This will permanently delete their profile and login credentials.")) return;
     try {
-      const table = activeTab === 'subjects' ? 'profiles' : 'admins';
-      const { error } = await supabase.from(table).delete().eq('id', userId);
-      if (error) throw error;
-      toast.success(`Entry successfully purged from ${table.toUpperCase()}`);
+      const { data: { session } } = await supabase.auth.getSession();
+      
+      const response = await fetch('/api/admin/delete-user', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session?.access_token}`
+        },
+        body: JSON.stringify({ userId })
+      });
+
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Purge execution failed.");
+
+      toast.success(`Identity successfully purged from the matrix.`);
       await fetchData();
     } catch (err: any) {
       console.error(err);
@@ -286,6 +322,9 @@ const UserManagement = () => {
                         <div className="flex flex-col">
                             <span className="text-xs text-foreground font-bold">{u.full_name}</span>
                             <span className="text-[9px] text-muted-foreground font-mono">{u.email}</span>
+                            {u.role === 'student' && u.ncs_id && (
+                              <span className="text-[8px] text-primary/60 font-black uppercase tracking-widest mt-1">ID: {u.ncs_id}</span>
+                            )}
                         </div>
                     </td>
                     <td className="px-6 py-4 text-[10px] text-primary uppercase font-bold tracking-widest">{u.department || 'GLOBAL HUB'}</td>

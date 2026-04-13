@@ -1,8 +1,8 @@
 import { useState, useEffect } from "react";
-import { Users, Clock, Wallet, Activity, AlertTriangle, CheckCircle, XCircle, Loader2, Database, TrendingUp, BarChart3, Shield, Edit2, Save, X } from "lucide-react";
+import { Users, Clock, Wallet, Activity, AlertTriangle, CheckCircle, XCircle, Loader2, Database, TrendingUp, BarChart3, Shield, Edit2, Save, X, Eye, Mail, User, Upload, ShieldAlert } from "lucide-react";
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis, Cell } from "recharts";
 import { Skeleton } from "@/components/ui/skeleton";
-import { motion } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
@@ -44,6 +44,7 @@ const AdminDashboard = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [liveStats, setLiveStats] = useState(initialStats);
   const [pendingUsers, setPendingUsers] = useState<any[]>([]);
+  const [selectedUser, setSelectedUser] = useState<any | null>(null);
   const { profile, updateProfile } = useAuth();
 
   // Admin profile editing state
@@ -85,27 +86,44 @@ const AdminDashboard = () => {
 
   const fetchData = async () => {
     try {
-      const { count: userCount } = await supabase.from('profiles').select('*', { count: 'exact', head: true });
-      const { count: pendingCount } = await supabase.from('profiles').select('*', { count: 'exact', head: true }).eq('status', 'pending');
+      console.log("[DIAGNOSTIC] Initializing Dashboard Sync...");
+      
+      const { count: userCount, error: userError } = await supabase.from('profiles').select('*', { count: 'exact', head: true });
+      const { count: pendingCount, error: pendingError } = await supabase.from('profiles').select('*', { count: 'exact', head: true }).eq('status', 'pending');
       const { data: creditData } = await supabase.from('profiles').select('credits');
 
-      const { data: pendingList } = await supabase
+      const { data: pendingList, error: listError } = await supabase
         .from('profiles')
         .select('*')
         .eq('status', 'pending')
         .limit(3);
+
+      console.log("[DIAGNOSTIC] Sync Results:", {
+        totalSubjects: userCount,
+        pendingCount: pendingCount,
+        resultsLength: pendingList?.length || 0,
+        userError: userError?.message,
+        pendingError: pendingError?.message,
+        listError: listError?.message,
+        timestamp: new Date().toLocaleTimeString()
+      });
+
+      if (userError || pendingError || listError) {
+        const primaryError = userError?.message || pendingError?.message || listError?.message;
+        console.warn("[DIAGNOSTIC] Database Connectivity Warning:", primaryError);
+      }
 
       const totalCredits = creditData?.reduce((acc, curr) => acc + (curr.credits || 0), 0) || 0;
 
       const updatedStats = [...initialStats];
       updatedStats[0].value = (userCount || 0).toString();
       updatedStats[1].value = (pendingCount || 0).toString();
-      updatedStats[2].value = `₹${(totalCredits / 1000).toFixed(1)}k`;
+      updatedStats[2].value = `₹${((totalCredits || 0) / 1000).toFixed(1)}k`;
 
       setLiveStats(updatedStats);
       if (pendingList) setPendingUsers(pendingList);
     } catch (err) {
-      console.warn("Dashboard sync error", err);
+      console.error("[DIAGNOSTIC] HARD CRASH in fetchData:", err);
     } finally {
       setIsLoading(false);
     }
@@ -123,6 +141,31 @@ const AdminDashboard = () => {
       fetchData();
     } catch (err: any) {
       toast.error(err.message || "Failed to approve user.");
+    }
+  };
+
+  const handleReject = async (id: string, name: string) => {
+    try {
+      if (!confirm(`PURGE identity for ${name}? This will permanently delete their credentials.`)) return;
+      
+      const { data: { session } } = await supabase.auth.getSession();
+      
+      const response = await fetch('/api/admin/delete-user', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session?.access_token}`
+        },
+        body: JSON.stringify({ userId: id })
+      });
+
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Purge execution failed.");
+
+      toast.success(`${name} identity purged from matrix.`);
+      fetchData();
+    } catch (err: any) {
+      toast.error(err.message || "Failed to purge user.");
     }
   };
 
@@ -300,17 +343,121 @@ const AdminDashboard = () => {
                     >
                       <div className="flex-1 min-w-0">
                         <p className="text-xs font-black text-foreground truncate uppercase tracking-tight">{u.full_name}</p>
-                        <p className="text-[10px] text-muted-foreground uppercase font-black tracking-tighter mt-1 opacity-60">{u.department || 'FIELD UNIT'} • CLEARANCE L{u.level}</p>
+                        <p className="text-[10px] text-muted-foreground uppercase font-black tracking-tighter mt-1 opacity-60">
+                          {u.role === 'student' ? `STUDENT • NCS: ${u.ncs_id || 'Missing'}` : `${u.role?.toUpperCase() || 'FIELD UNIT'} • TID: ${u.id?.slice(0,8) || 'N/A'}`}
+                        </p>
                       </div>
                       <div className="flex gap-2">
+                        <button 
+                          onClick={() => setSelectedUser(u)} 
+                          className="p-2.5 rounded-xl bg-primary/10 text-primary hover:bg-primary hover:text-black border border-primary/20 transition-all"
+                        >
+                          <Eye className="w-4 h-4" />
+                        </button>
                         <button onClick={() => handleApprove(u.id, u.full_name)} className="p-2.5 rounded-xl bg-success/10 text-success hover:bg-success hover:text-black border border-success/20 transition-all"><CheckCircle className="w-4 h-4" /></button>
-                        <button className="p-2.5 rounded-xl bg-destructive/10 text-destructive hover:bg-destructive hover:text-white border border-destructive/20 transition-all"><XCircle className="w-4 h-4" /></button>
+                        <button onClick={() => handleReject(u.id, u.full_name)} className="p-2.5 rounded-xl bg-destructive/10 text-destructive hover:bg-destructive hover:text-white border border-destructive/20 transition-all"><XCircle className="w-4 h-4" /></button>
                       </div>
                     </motion.div>
                   ))}
                 </div>
               </motion.div>
             </div>
+
+            {/* DOSSIER REVIEW MODAL */}
+            <AnimatePresence>
+              {selectedUser && (
+                <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+                  <motion.div 
+                    initial={{ opacity: 0 }} 
+                    animate={{ opacity: 1 }} 
+                    exit={{ opacity: 0 }} 
+                    onClick={() => setSelectedUser(null)} 
+                    className="absolute inset-0 bg-black/80 backdrop-blur-md" 
+                  />
+                  <motion.div 
+                    initial={{ opacity: 0, scale: 0.95, y: 20 }} 
+                    animate={{ opacity: 1, scale: 1, y: 0 }} 
+                    exit={{ opacity: 0, scale: 0.95, y: 20 }} 
+                    className="bg-[#0a0a0a] w-full max-w-xl p-8 rounded-[2.5rem] border border-white/10 shadow-2xl relative z-10 overflow-hidden"
+                  >
+                    <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-primary to-transparent opacity-50" />
+                    
+                    <div className="flex items-center justify-between mb-10">
+                      <div className="flex items-center gap-4">
+                        <div className="w-14 h-14 rounded-2xl bg-primary/10 flex items-center justify-center border border-primary/20">
+                          <Users className="w-7 h-7 text-primary" />
+                        </div>
+                        <div>
+                          <h2 className="text-xl font-black text-white uppercase tracking-[0.1em]">Subject Dossier Audit</h2>
+                          <p className="text-[10px] text-muted-foreground uppercase font-black tracking-widest mt-1">Classification: Confidential • ID: {selectedUser.id?.slice(0, 12) || 'UNKNOWN'}</p>
+                        </div>
+                      </div>
+                      <button onClick={() => setSelectedUser(null)} className="p-2.5 rounded-2xl hover:bg-white/5 text-muted-foreground transition-all">
+                        <X className="w-6 h-6" />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-6 mb-10">
+                      <div className="space-y-1.5 p-4 rounded-2xl bg-white/5 border border-white/5 group hover:border-primary/20 transition-all">
+                        <label className="text-[9px] font-black text-muted-foreground uppercase tracking-widest flex items-center gap-2">
+                          <User className="w-3 h-3" /> Full Identity
+                        </label>
+                        <p className="text-sm font-black text-white uppercase">{selectedUser.full_name}</p>
+                      </div>
+                      <div className="space-y-1.5 p-4 rounded-2xl bg-white/5 border border-white/5 group hover:border-primary/20 transition-all">
+                        <label className="text-[9px] font-black text-muted-foreground uppercase tracking-widest flex items-center gap-2">
+                          <Activity className="w-3 h-3" /> Operating Role
+                        </label>
+                        <p className="text-sm font-black text-primary uppercase">{selectedUser.role?.replace('_', ' ') || 'Subject'}</p>
+                      </div>
+                      <div className="space-y-1.5 p-4 rounded-2xl bg-white/5 border border-white/5 group hover:border-primary/20 transition-all col-span-2">
+                        <label className="text-[9px] font-black text-muted-foreground uppercase tracking-widest flex items-center gap-2">
+                          <Mail className="absolute left-0 w-3 h-3 invisible" /> Contact Matrix
+                        </label>
+                        <div className="flex justify-between items-center">
+                          <p className="text-sm font-black text-white/90 font-mono">{selectedUser.email}</p>
+                          <p className="text-sm font-black text-white/90 font-mono">{selectedUser.phone}</p>
+                        </div>
+                      </div>
+
+                      {selectedUser.role === 'student' && (
+                        <div className="space-y-1.5 p-5 rounded-3xl bg-primary/5 border border-primary/20 col-span-2 shadow-inner">
+                          <label className="text-[9px] font-black text-primary uppercase tracking-widest flex items-center gap-2">
+                            <Shield className="w-3 h-3" /> Institutional Vector (NCS ID)
+                          </label>
+                          <p className="text-lg font-black text-primary font-mono tracking-[0.2em]">{selectedUser.ncs_id || 'NOT REGISTERED'}</p>
+                        </div>
+                      )}
+
+                      <div className="col-span-2 space-y-3">
+                         <label className="text-[9px] font-black text-muted-foreground uppercase tracking-widest flex items-center gap-2">
+                            <Database className="w-3 h-3" /> Identity Proof Handshake
+                         </label>
+                         <div className="aspect-video bg-black/40 border-2 border-dashed border-white/10 rounded-3xl flex flex-col items-center justify-center gap-3 group hover:border-primary/20 transition-all cursor-pointer">
+                            <Upload className="w-8 h-8 text-white/10 group-hover:text-primary transition-colors" />
+                            <p className="text-[10px] font-black text-white/20 uppercase tracking-widest group-hover:text-white/40">Secure Repository: Pending Scan</p>
+                         </div>
+                      </div>
+                    </div>
+
+                    <div className="flex gap-4">
+                      <button 
+                        onClick={() => { handleApprove(selectedUser.id, selectedUser.full_name); setSelectedUser(null); }}
+                        className="flex-1 bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.2em] hover:brightness-110 transition-all shadow-lg flex items-center justify-center gap-2"
+                      >
+                        <CheckCircle className="w-4 h-4" /> Grant clearance
+                      </button>
+                      <button 
+                         onClick={() => { handleReject(selectedUser.id, selectedUser.full_name); setSelectedUser(null); }}
+                         className="flex-1 bg-destructive/10 text-destructive border border-destructive/20 py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.2em] hover:bg-destructive hover:text-white transition-all flex items-center justify-center gap-2"
+                      >
+                        <XCircle className="w-4 h-4" /> Decline access
+                      </button>
+                    </div>
+                  </motion.div>
+                </div>
+              )}
+            </AnimatePresence>
 
             {/* PERFORMANCE TELEMETRY SECTION */}
             <motion.div 
@@ -362,10 +509,12 @@ const AdminDashboard = () => {
                   {/* ERROR RATE */}
                   <div className="bg-black/20 border border-white/5 rounded-3xl p-5 flex flex-col justify-between group hover:border-destructive/40 transition-all shadow-inner relative overflow-hidden">
                      <div className="absolute top-0 left-0 w-full h-[1px] bg-gradient-to-r from-transparent via-destructive/40 to-transparent" />
-                     <span className="text-[9px] uppercase font-black text-muted-foreground tracking-widest block mb-4">System Error Rate</span>
+                     <span className="text-[9px] uppercase font-black text-muted-foreground tracking-widest block mb-4">System Identity Health</span>
                      <div className="flex items-end justify-between">
-                        <p className="text-2xl font-black text-foreground">0.02<span className="text-[10px] text-muted-foreground ml-1">%</span></p>
-                        <AlertTriangle className="w-5 h-5 text-destructive/20 group-hover:rotate-12 transition-transform" />
+                        <p className="text-2xl font-black text-foreground">
+                           {pendingUsers.length > 0 ? "SYNCED" : "NOMINAL"}
+                        </p>
+                        <ShieldAlert className={`w-5 h-5 ${pendingUsers.length > 0 ? "text-primary animate-pulse" : "text-muted-foreground opacity-20"}`} />
                      </div>
                   </div>
                </div>

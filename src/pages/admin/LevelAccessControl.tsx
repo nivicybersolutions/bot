@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { ShieldCheck, Phone, Mail, Box, ArrowLeft, ChevronDown, ChevronUp, Car, Building2, Cpu, Save, Loader2 } from "lucide-react";
+import { ShieldCheck, Phone, Mail, Box, ArrowLeft, ChevronDown, ChevronUp, Car, Building2, Cpu, Save, Loader2, Smartphone, Shield, Globe, Database, Layers, Layout, Wrench, Zap, Hash } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
@@ -88,6 +88,29 @@ export const MODULES_DATA = [
   }
 ];
 
+const PREDEFINED_ICONS: Record<string, any> = {
+  Phone,
+  Mail,
+  Car,
+  Building2,
+  Cpu,
+  Shield,
+  Globe,
+  Database,
+  Smartphone,
+  Layers,
+  Layout,
+  Wrench,
+  Zap,
+  Hash,
+  Box
+};
+
+const DynamicIcon = ({ name, className }: { name: string; className?: string }) => {
+  const IconComponent = PREDEFINED_ICONS[name] || Cpu;
+  return <IconComponent className={className} />;
+};
+
 const LevelAccessControl = () => {
   const { level } = useParams<{ level: string }>();
   const navigate = useNavigate();
@@ -107,16 +130,47 @@ const LevelAccessControl = () => {
         const { data: mData } = await supabase.from('modules').select('*').order('sort_order');
         const { data: sData } = await supabase.from('sub_modules').select('*').order('sort_order');
         
-        const combined = (mData || []).map(m => ({
-          ...m,
-          title: m.label,
-          desc: `Dynamic Module: ${m.id}`,
-          subModules: (sData || []).filter(s => s.module_id === m.id)
-        }));
+        // 2. Merge with Static Baseline (Deduplicated)
+        const dbModIds = new Set((mData || []).map(m => m.id));
+        const finalModules = [...(mData || [])];
+        
+        // Add static ones if they aren't in DB yet
+        MODULES_DATA.forEach(sMod => {
+          if (!dbModIds.has(sMod.id)) {
+             finalModules.push({
+               id: sMod.id,
+               label: sMod.title,
+               icon_name: sMod.id === 'phone' ? 'Phone' : 
+                          sMod.id === 'email' ? 'Mail' : 
+                          sMod.id === 'vehicle' ? 'Car' : 
+                          sMod.id === 'corporate' ? 'Building2' : 
+                          sMod.id === 'modules' ? 'Cpu' : 'Box',
+               sort_order: 999
+             });
+          }
+        });
+
+        const combined = finalModules.map(m => {
+          const staticMatch = MODULES_DATA.find(sm => sm.id === m.id);
+          const dbSubs = (sData || []).filter(s => s.module_id === m.id);
+          const staticSubs = staticMatch?.subModules || [];
+          
+          // Deduplicate sub-modules
+          const subMap = new Map();
+          staticSubs.forEach(s => subMap.set(s.id, { ...s, name: s.name, id: s.id }));
+          dbSubs.forEach(s => subMap.set(s.id, s));
+
+          return {
+            ...m,
+            title: m.label || staticMatch?.title || m.id,
+            desc: staticMatch?.desc || `Dynamic Architecture Vector: ${m.id}`,
+            subModules: Array.from(subMap.values())
+          };
+        });
         
         setDynamicModules(combined);
 
-        // 2. Fetch Permissions for this level
+        // 3. Fetch Permissions for this level
         const { data: rightsData } = await supabase
           .from('access_control')
           .select('permissions')
@@ -126,7 +180,10 @@ const LevelAccessControl = () => {
         const defaults: Record<string, boolean> = {};
         combined.forEach(mod => {
           defaults[mod.id] = true;
-          mod.subModules.forEach((sub: any) => { defaults[sub.access_key || sub.id] = true; });
+          mod.subModules.forEach((sub: any) => { 
+            const subKey = sub.access_key || sub.id;
+            defaults[subKey] = true; 
+          });
         });
 
         if (rightsData?.permissions) {

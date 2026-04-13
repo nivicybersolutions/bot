@@ -132,4 +132,41 @@ app.post('/api/admin/create-user', async (req, res) => {
   }
 });
 
+// Endpoint to permanently PURGE a user (Auth + Profile)
+app.post('/api/admin/delete-user', async (req, res) => {
+  try {
+    const { userId } = req.body;
+
+    if (!userId) {
+      return res.status(400).json({ error: 'Identity ID required' });
+    }
+
+    console.log(`[SERVER] Purge Instruction: ${userId}`);
+
+    // 1. Delete from Auth (Admin API)
+    const { error: authError } = await supabaseAdmin.auth.admin.deleteUser(userId);
+    if (authError) {
+      console.error('[SERVER] Auth Purge Fault:', authError.message);
+      // We continue to profile deletion anyway to ensure cleanup
+    }
+
+    // 2. Delete from Profiles (Cascades/Cleanup)
+    const { error: profileError } = await supabaseAdmin
+      .from('profiles')
+      .delete()
+      .eq('id', userId);
+
+    if (profileError) {
+      console.error('[SERVER] Profile Purge Fault:', profileError.message);
+      return res.status(500).json({ error: profileError.message });
+    }
+
+    return res.status(200).json({ success: true, message: 'Identity Purged' });
+
+  } catch (err) {
+    console.error('[SERVER] Purge Global Fault:', err.message);
+    return res.status(500).json({ error: 'Internal Matrix Error' });
+  }
+});
+
 export default app;

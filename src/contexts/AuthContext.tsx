@@ -18,6 +18,8 @@ export interface DatabaseProfile {
   is_admin: boolean;
   credits: number;
   created_at: string;
+  ncs_id?: string;
+  id_proof_url?: string;
 }
 
 interface AuthContextType {
@@ -25,7 +27,7 @@ interface AuthContextType {
   profile: DatabaseProfile | null;
   isLoading: boolean;
   signInWithPassword: (email: string, password: string) => Promise<{ error: Error | null; user: User | null }>;
-  signUp: (email: string, password: string, fullName: string, phone: string, role: UserRole) => Promise<{ error: Error | null; user: User | null }>;
+  signUp: (email: string, password: string, fullName: string, phone: string, role: UserRole, ncsId?: string, idProofUrl?: string) => Promise<{ error: Error | null; user: User | null }>;
   sendOtp: (phone: string) => Promise<{ error: Error | null }>;
   verifyOtp: (phone: string, token: string) => Promise<{ error: Error | null }>;
   logout: () => Promise<void>;
@@ -141,7 +143,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const signUp = async (email: string, password: string, fullName: string, phone: string, role: UserRole) => {
+  const signUp = async (email: string, password: string, fullName: string, phone: string, role: UserRole, ncsId?: string, idProofUrl?: string) => {
     try {
       const { data, error } = await supabase.auth.signUp({
         email,
@@ -151,31 +153,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             full_name: fullName,
             phone: phone,
             role: role,
+            ncs_id: ncsId,
+            id_proof_url: idProofUrl, // Pass to the DB Trigger
           }
         }
       });
 
       if (error) throw error;
-
-      if (data.user) {
-        // Create profile in profiles table
-        const { error: profileError } = await supabase
-          .from("profiles")
-          .insert([
-            {
-              id: data.user.id,
-              full_name: fullName,
-              email: email,
-              phone: phone,
-              role: role,
-              level: 1,
-              status: "pending",
-              credits: 100
-            }
-          ]);
-        
-        if (profileError) console.error("Profile creation error:", profileError);
-      }
+      
+      // We no longer manually insert into 'profiles' here.
+      // The Postgres Trigger 'on_auth_user_created' now handles this 
+      // atomically to prevent primary key collisions and orphans.
 
       return { error: null, user: data.user };
     } catch (error: any) {
