@@ -11,17 +11,7 @@ const initialStats = [
   { label: "Total Subjects", value: "0", icon: Users, change: "Registered" },
   { label: "Pending Review", value: "0", icon: AlertTriangle, change: "Needs attention" },
   { label: "System Credits", value: "₹0", icon: Wallet, change: "Global balance" },
-  { label: "Active Nodes", value: "1", icon: Activity, change: "Real-time" },
-];
-
-const chartData = [
-  { date: "Mon", users: 45, searches: 320, peak: 350 },
-  { date: "Tue", users: 52, searches: 410, peak: 440 },
-  { date: "Wed", users: 48, searches: 380, peak: 410 },
-  { date: "Thu", users: 61, searches: 520, peak: 560 },
-  { date: "Fri", users: 55, searches: 480, peak: 520 },
-  { date: "Sat", users: 38, searches: 290, peak: 330 },
-  { date: "Sun", users: 42, searches: 350, peak: 390 },
+  { label: "Active Nodes", value: "0", icon: Activity, change: "Real-time" },
 ];
 
 const CustomTooltip = ({ active, payload, label }: any) => {
@@ -43,6 +33,7 @@ const CustomTooltip = ({ active, payload, label }: any) => {
 const AdminDashboard = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [liveStats, setLiveStats] = useState(initialStats);
+  const [chartData, setChartData] = useState<any[]>([]);
   const [pendingUsers, setPendingUsers] = useState<any[]>([]);
   const [selectedUser, setSelectedUser] = useState<any | null>(null);
   const { profile, updateProfile } = useAuth();
@@ -91,6 +82,7 @@ const AdminDashboard = () => {
       const { count: userCount, error: userError } = await supabase.from('profiles').select('*', { count: 'exact', head: true });
       const { count: pendingCount, error: pendingError } = await supabase.from('profiles').select('*', { count: 'exact', head: true }).eq('status', 'pending');
       const { data: creditData } = await supabase.from('profiles').select('credits');
+      const { count: nodeCount } = await supabase.from('api_nodes').select('*', { count: 'exact', head: true });
 
       const { data: pendingList, error: listError } = await supabase
         .from('profiles')
@@ -98,20 +90,36 @@ const AdminDashboard = () => {
         .eq('status', 'pending')
         .limit(3);
 
-      console.log("[DIAGNOSTIC] Sync Results:", {
-        totalSubjects: userCount,
-        pendingCount: pendingCount,
-        resultsLength: pendingList?.length || 0,
-        userError: userError?.message,
-        pendingError: pendingError?.message,
-        listError: listError?.message,
-        timestamp: new Date().toLocaleTimeString()
-      });
+      // LIVE CHART DATA: Last 7 Days searches
+      const sevenDaysAgo = new Date();
+      sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+      
+      const { data: searchHistory } = await supabase
+        .from('search_history')
+        .select('created_at')
+        .gte('created_at', sevenDaysAgo.toISOString());
 
-      if (userError || pendingError || listError) {
-        const primaryError = userError?.message || pendingError?.message || listError?.message;
-        console.warn("[DIAGNOSTIC] Database Connectivity Warning:", primaryError);
+      // Group by day of week
+      const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+      const last7Days = [];
+      for (let i = 6; i >= 0; i--) {
+        const d = new Date();
+        d.setDate(d.getDate() - i);
+        last7Days.push({ 
+          date: dayNames[d.getDay()], 
+          searches: 0, 
+          rawDate: d.toISOString().split('T')[0] 
+        });
       }
+
+      if (searchHistory) {
+        searchHistory.forEach(s => {
+          const dateStr = s.created_at.split('T')[0];
+          const dayData = last7Days.find(d => d.rawDate === dateStr);
+          if (dayData) dayData.searches++;
+        });
+      }
+      setChartData(last7Days);
 
       const totalCredits = creditData?.reduce((acc, curr) => acc + (curr.credits || 0), 0) || 0;
 
@@ -119,6 +127,7 @@ const AdminDashboard = () => {
       updatedStats[0].value = (userCount || 0).toString();
       updatedStats[1].value = (pendingCount || 0).toString();
       updatedStats[2].value = `₹${((totalCredits || 0) / 1000).toFixed(1)}k`;
+      updatedStats[3].value = (nodeCount || 0).toString();
 
       setLiveStats(updatedStats);
       if (pendingList) setPendingUsers(pendingList);
@@ -305,14 +314,14 @@ const AdminDashboard = () => {
                       <XAxis dataKey="date" axisLine={false} tickLine={false} tick={{ fontSize: 9, fill: "#666", fontWeight: 'bold' }} />
                       <Tooltip cursor={{ fill: 'rgba(255,255,255,0.03)' }} content={<CustomTooltip />} />
                       <Bar dataKey="searches" radius={[6, 6, 0, 0]} barSize={28}>
-                         {chartData.map((entry, index) => (
-                           <Cell 
-                             key={`cell-${index}`} 
-                             fill={index === 3 ? "#B0E4CC" : "#6c63ff"} 
-                             fillOpacity={index === 3 || index === 4 ? 0.8 : 0.4} 
-                             className="filter drop-shadow-[0_0_15px_rgba(182,230,206,0.2)]" 
-                           />
-                         ))}
+                          {chartData.map((entry, index) => (
+                            <Cell 
+                              key={`cell-${index}`} 
+                              fill={index === 6 ? "#B0E4CC" : "#6c63ff"} 
+                              fillOpacity={index === 6 ? 0.9 : 0.4} 
+                              className="filter drop-shadow-[0_0_15px_rgba(182,230,206,0.2)]" 
+                            />
+                          ))}
                       </Bar>
                     </BarChart>
                   </ResponsiveContainer>

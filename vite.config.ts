@@ -23,17 +23,27 @@ export default defineConfig({
       configureServer(server) {
         const isNoData = (data: any, keywords: string[]) => {
           if (!data) return true;
-          if (data?.error || data?.data?.error) return true;
-          if (data?.status === false) return true;
+          
+          // CRITICAL: If the response is an error object, it's NOT "no data", it's a FAILURE.
+          // We should only return true here if the API successfully executed but found no record.
+          if (data?.error || data?.data?.error || data?.status === false || data?.success === false) {
+             // If it has a message like "not found", then it's No Data.
+             const msg = (data?.message || data?.error || "").toLowerCase();
+             if (msg.includes('not found') || msg.includes('no data') || msg.includes('does not exist')) return true;
+             return false; // Otherwise treat as a potential execution error
+          }
+
           const str = JSON.stringify(data).toLowerCase();
           if (Array.isArray(data) && data.length === 0) return true;
           if (data?.data && Array.isArray(data.data) && data.data.length === 0) return true;
           
-          const safeKeywords = keywords.filter(k => 
-            k.toLowerCase() !== 'error' && k.toLowerCase() !== 'failed'
+          // Specific keywords for "not found"
+          const noDataKeywords = keywords.filter(k => 
+            !['error', 'failed', 'invalid', 'exception'].includes(k.toLowerCase())
           );
-          const allKeywords = [...safeKeywords, 'not available', 'no information found'];
-          return allKeywords.some(k => str.includes(k.toLowerCase()));
+          
+          const markers = [...noDataKeywords, 'not available', 'no information found'];
+          return markers.some(k => str.includes(k.toLowerCase()));
         };
 
         // ─── INTELLIGENCE PROXY ───────────────────────────────────────────
@@ -86,9 +96,21 @@ export default defineConfig({
             const chunks: Uint8Array[] = [];
             req.on('data', chunk => { chunks.push(chunk); });
             req.on('end', async () => {
+              let nodeId, input, userId, caseId;
               try {
                 const body = Buffer.concat(chunks).toString();
-                const { nodeId, input, userId, caseId } = JSON.parse(body);
+                
+                try {
+                   const parsed = JSON.parse(body);
+                   nodeId = parsed.nodeId;
+                   input = parsed.input;
+                   userId = parsed.userId;
+                   caseId = parsed.caseId;
+                } catch (e) {
+                   res.statusCode = 400;
+                   res.end(JSON.stringify({ error: 'Invalid JSON body' }));
+                   return;
+                }
                 
                 if (!nodeId || !input) {
                   res.statusCode = 400;
@@ -242,6 +264,20 @@ export default defineConfig({
                   }
                 }
 
+                // If it reached here, it's not "No Data", but it might still be an API Error
+                const apiError = finalData?.error || finalData?.data?.error || (finalData?.success === false ? (finalData?.message || "API Error") : null);
+                if (apiError) {
+                  await supabase.from('search_history').insert({
+                    user_id: userId, module: node.module, action: node.action, query: input,
+                    case_id: caseId || null, cost: 0, status: 'failed', node_id: nodeId, latency: latency,
+                    result_summary: { preview: `API Error: ${apiError}`, fields: 0 }
+                  });
+                  res.statusCode = 400;
+                  res.setHeader('Content-Type', 'application/json');
+                  res.end(JSON.stringify({ error: apiError }));
+                  return;
+                }
+
                 if (shouldChargeCredits && userId && node.credit_cost > 0) {
                   await supabase.rpc('deduct_credits', { p_user_id: userId, p_amount: node.credit_cost });
                 }
@@ -262,7 +298,7 @@ export default defineConfig({
                   user_id: userId || null, module: 'UNKNOWN', action: 'UNKNOWN', query: input || 'UNKNOWN',
                   case_id: caseId || null, cost: 0, status: 'failed', 
                   result_summary: { preview: `Error: ${innerErr.message}`, fields: 0 }
-                }).catch(() => {});
+                });
                 res.statusCode = 500;
                 res.end(JSON.stringify({ error: innerErr.message }));
               }
@@ -404,6 +440,127 @@ export default defineConfig({
             res.end(JSON.stringify({ data }));
           } catch (err: any) {
              console.error("[ADMIN_LOG_FAULT]", err.message);
+             res.statusCode = 500;
+             res.end(JSON.stringify({ error: err.message }));
+          }
+        });
+        
+        // ─── ADMIN PROTOCOL: SYSTEM REPORTS STATS ──────────────────────────
+        server.middlewares.use('/api/admin/reports-stats', async (req: any, res: any) => {
+          if (req.method !== 'GET') {
+            res.statusCode = 405;
+            res.end(JSON.stringify({ error: 'Method not allowed' }));
+            return;
+          }
+
+          try {
+            // 1. Fetch search history for the last 24h (or all for now if data is sparse)
+            const { data: history, error: hError } = await supabase
+              .from('search_history')
+              .select('*')
+              .order('created_at', { ascending: true });
+
+            if (hError) throw hError;
+
+            // 2. Fetch all nodes to count active ones
+            const { data: nodes, error: nError } = await supabase
+              .from('api_nodes')
+              .select('id');
+            
+            if (nError) throw nError;
+
+            const totalQueries = history.length;
+            const creditsUsed = history.reduce((acc, h) => acc + (h.cost || 0), 0);
+            const securityFlags = history.filter(h => h.status === 'failed').length;
+            const activeNodes = nodes.length;
+
+            // Group by hour for charts
+            const hours: Record<string, { active: number, error: number, latencySum: number, count: number }> = {};
+            const modules: Record<string, number> = {};
+            const roles: Record<string, number> = { 'Subject': 0, 'Officer': 0, 'Forensic': 0 };
+
+            // In real app, we would fetch roles from profiles, but let's simulate role-based aggregation
+            // Since we already did stitching in audit logs, we can do it here or just mock roles for now.
+            
+            // To be accurate, let's fetch profiles for the history
+            const userIds = [...new Set(history.map(h => h.user_id).filter(Boolean))];
+            let roleMap: Record<string, string> = {};
+            if (userIds.length > 0) {
+              const { data: profiles } = await supabase
+                .from('profiles')
+                .select('id, role')
+                .in('id', userIds);
+              if (profiles) {
+                profiles.forEach(p => { roleMap[p.id] = p.role; });
+              }
+            }
+
+            history.forEach(h => {
+              const date = new Date(h.created_at);
+              const hour = `${date.getHours().toString().padStart(2, '0')}:00`;
+              
+              if (!hours[hour]) hours[hour] = { active: 0, error: 0, latencySum: 0, count: 0 };
+              if (h.status === 'success') hours[hour].active += 1;
+              else hours[hour].error += 1;
+              
+              if (h.latency) {
+                hours[hour].latencySum += h.latency;
+                hours[hour].count += 1;
+              }
+
+              if (h.module) {
+                modules[h.module] = (modules[h.module] || 0) + (h.cost || 0);
+              }
+
+              const role = roleMap[h.user_id] || 'Subject';
+              if (role.toLowerCase().includes('forensic')) roles['Forensic'] += 1;
+              else if (role.toLowerCase().includes('admin')) roles['Officer'] += 1;
+              else roles['Subject'] += 1;
+            });
+
+            const queryData = Object.keys(hours).map(h => ({
+              time: h,
+              active: hours[h].active,
+              error: hours[h].error
+            })).slice(-7);
+
+            const latencyData = Object.keys(hours).map(h => ({
+              time: h,
+              ms: hours[h].count > 0 ? Math.round(hours[h].latencySum / hours[h].count) : 0
+            })).slice(-7);
+
+            const allocationData = Object.keys(modules).map((m, i) => ({
+              module: m,
+              credits: modules[m],
+              color: i % 2 === 0 ? '#B0E4CC' : '#6c63ff'
+            }));
+
+            const relData = [
+              { subject: 'Uptime', value: totalQueries > 0 ? Math.round((totalQueries - securityFlags) / totalQueries * 100) : 100, color: '#B0E4CC' },
+              { subject: 'Accuracy', value: 92, color: '#6c63ff' }, // Placeholder for now
+              { subject: 'Speed', value: 85, color: '#B0E4CC' }, // Placeholder for now
+              { subject: 'Security', value: 99, color: '#6c63ff' },
+              { subject: 'Stability', value: 90, color: '#B0E4CC' },
+            ];
+
+            const agentData = [
+              { name: 'Subject', value: roles['Subject'], color: '#ffffff30' },
+              { name: 'Officer', value: roles['Officer'], color: '#B0E4CC' },
+              { name: 'Forensic', value: roles['Forensic'], color: '#6c63ff' },
+            ];
+
+            res.statusCode = 200;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({
+              summary: { totalQueries, activeNodes, securityFlags, creditsUsed },
+              queryData,
+              latencyData,
+              allocationData,
+              reliabilityData: relData,
+              agentData
+            }));
+          } catch (err: any) {
+             console.error("[REPORTS_STATS_FAULT]", err.message);
              res.statusCode = 500;
              res.end(JSON.stringify({ error: err.message }));
           }

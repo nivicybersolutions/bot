@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   Palette, Save, RotateCcw, Download, Upload, Check, AlertTriangle, 
-  Image as ImageIcon, Square, Sliders, Code, Layout, PanelsTopLeft, CreditCard, PanelsRightBottom 
+  Image as ImageIcon, Square, Sliders, Code, Layout, PanelsTopLeft, CreditCard, PanelsRightBottom, Smartphone, Maximize, Grid 
 } from 'lucide-react';
 import { useTheme, Theme } from '@/hooks/useTheme';
 import { toast } from 'sonner';
@@ -33,10 +33,10 @@ const PATTERNS = [
 ];
 
 const LAYOUTS = [
-  { id: 'standard', name: 'Executive Three-Panel', desc: 'Full Dashboard, Central Focus, Aux Sidebars', icon: PanelsTopLeft },
-  { id: 'compact', name: 'Compact Deck', desc: 'Condensed Width Workspace (Focus Mode)', icon: CreditCard },
-  { id: 'immersive', name: 'Immersive Canvas', desc: 'Edge-to-Edge Fluid Fullscreen Matrix', icon: Square },
-  { id: 'minimal', name: 'Sleek Focus', desc: 'Dual-Pane Command Interface', icon: PanelsRightBottom },
+  { id: 'standard', name: 'Executive Three-Panel', desc: 'Symmetrical Enterprise Intelligence Architecture', icon: PanelsTopLeft },
+  { id: 'compact', name: 'Condensed Focus Mode', desc: 'Narrow Width Focused Workspace for Single-Target Operations', icon: Smartphone },
+  { id: 'immersive', name: 'Immersive Canvas', desc: 'Edge-to-Edge Elevation with Glassmorphism Depth', icon: Maximize },
+  { id: 'minimal', name: 'Fluid Fullscreen Matrix', desc: 'Boundary-Free Dynamic Matrix with Edge-to-Edge Fluidity', icon: Grid },
 ] as const;
 
 const Themes = () => {
@@ -232,32 +232,39 @@ const Themes = () => {
                 }} />
                 
                 {/* Simulated Architecture UI Layout */}
-                <div className="relative z-10 w-full h-full flex flex-col gap-3">
-                  <div className="h-4 w-full rounded glass-panel-subtle border border-white/10 flex items-center px-2 flex-shrink-0" style={{ backgroundColor: activeTheme.secondary }}>
-                      <div className="w-2 h-2 rounded-full mr-2" style={{ backgroundColor: activeTheme.primary }} />
-                      <div className="h-1.5 w-12 rounded bg-white/20" />
+                <div className="relative z-10 w-full h-full flex flex-col gap-2">
+                  <div className="h-6 w-full rounded-xl glass-panel-subtle border border-white/10 flex items-center px-3 flex-shrink-0" style={{ backgroundColor: activeTheme.secondary }}>
+                      <div className="w-1.5 h-1.5 rounded-full mr-2 shadow-[0_0_8px_rgba(var(--primary),0.5)]" style={{ backgroundColor: activeTheme.primary }} />
+                      <div className="h-1 w-10 rounded-full bg-white/20" />
+                      <div className="ml-auto flex gap-1.5">
+                        <div className="w-1.5 h-1.5 rounded-full bg-white/5" />
+                        <div className="w-1.5 h-1.5 rounded-full bg-white/5" />
+                      </div>
                   </div>
                   
-                  <div className="flex-1 flex gap-3 min-h-0">
+                  <div className="flex-1 flex gap-2 min-h-0">
                     {/* Left Sidebar Simulation */}
-                    <div className={`h-full rounded-2xl border border-white/10 flex flex-col gap-2 p-2 ${activeTheme.layout === 'compact' ? 'w-8' : 'w-16'}`} style={{ backgroundColor: activeTheme.secondary }}>
-                       <div className="w-full h-2 bg-white/10 rounded-sm mb-2" />
-                       <div className="w-full h-1.5 bg-white/5 rounded-sm" />
-                       <div className="w-full h-1.5 bg-white/5 rounded-sm" />
-                       <div className="w-full h-1.5 bg-white/5 rounded-sm" />
+                    <div className={`h-full rounded-2xl border border-white/5 flex flex-col gap-2 p-2 transition-all duration-500 overflow-hidden ${activeTheme.layout === 'compact' ? 'w-0 opacity-0 -translate-x-full' : 'w-10'}`} style={{ backgroundColor: activeTheme.secondary }}>
+                       <div className="w-full h-2 bg-white/10 rounded-lg mb-1" />
+                       {[1,2,3,4].map(i => <div key={i} className="w-full h-1.5 bg-white/5 rounded-full" />)}
                     </div>
-
+ 
                     {/* Middle Content */}
-                    <div className="flex-1 rounded-2xl border border-white/10 p-3 flex flex-col gap-3" style={{ backgroundColor: activeTheme.background }}>
-                       <div className="w-full h-1/2 rounded-xl" style={{ backgroundColor: activeTheme.primary }} />
-                       <div className="w-full h-1/2 rounded-xl border border-white/10" style={{ backgroundColor: activeTheme.secondary }} />
+                    <div className="flex-1 rounded-2xl border border-white/10 p-2.5 flex flex-col gap-2.5 shadow-inner transition-all duration-500" style={{ backgroundColor: activeTheme.background + '44' }}>
+                       <div className="w-full h-1/3 rounded-xl border border-white/5 flex items-center justify-center overflow-hidden" style={{ backgroundColor: activeTheme.primary + '11' }}>
+                          <div className="w-1/2 h-1.5 rounded-full bg-white/10" />
+                       </div>
+                       <div className="grid grid-cols-2 gap-2 h-2/3">
+                          <div className="rounded-xl border border-white/5 bg-white/[0.02]" />
+                          <div className="rounded-xl border border-white/5 bg-white/[0.02]" />
+                       </div>
                     </div>
-
+ 
                     {/* Right Panel Simulation */}
                     {activeTheme.layout !== 'compact' && activeTheme.layout !== 'minimal' && (
-                      <div className="w-12 h-full rounded-2xl border border-white/10 p-2 flex flex-col gap-2" style={{ backgroundColor: activeTheme.secondary }}>
-                         <div className="w-full h-6 rounded-md bg-white/10" />
-                         <div className="w-full h-6 rounded-md bg-white/5" />
+                      <div className="w-10 h-full rounded-2xl border border-white/5 p-2 flex flex-col gap-2" style={{ backgroundColor: activeTheme.secondary }}>
+                         <div className="w-full h-4 rounded-lg bg-white/10" />
+                         <div className="w-full h-full rounded-lg bg-white/5" />
                       </div>
                     )}
                   </div>

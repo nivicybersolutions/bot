@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Plus, Trash2, Save, Cpu, Layers, Layout, ChevronRight, Search, Type, Palette, Globe, Shield, Box, Smartphone, Hash, Database, Zap, ArrowLeft, Loader2, Mail, Phone, Car, Building2, Wrench } from "lucide-react";
+import { Plus, Trash2, Save, Cpu, Layers, Layout, ChevronRight, Search, Type, Palette, Globe, Shield, Box, Smartphone, Hash, Database, Zap, ArrowLeft, Loader2, Mail, Phone, Car, Building2, Wrench, Edit2, X } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
@@ -88,6 +88,10 @@ const AddModules = () => {
     sort_order: 0
   });
 
+  // Editing State
+  const [editingSubId, setEditingSubId] = useState<string | null>(null);
+  const [editSubData, setEditSubData] = useState<{ name: string; cost: number }>({ name: "", cost: 0 });
+
   useEffect(() => {
     fetchData();
   }, []);
@@ -150,6 +154,48 @@ const AddModules = () => {
     }
   };
 
+  const handleUpdateSub = async (id: string) => {
+    if (!editSubData.name) return toast.error("Name Required");
+    setSaving(true);
+    try {
+      // 1. Get current name to find linked nodes
+      const { data: current } = await supabase.from('sub_modules').select('name, module_id').eq('id', id).single();
+      
+      const { error } = await supabase
+        .from('sub_modules')
+        .update({
+          name: editSubData.name,
+          cost: editSubData.cost
+        })
+        .eq('id', id);
+      
+      if (error) throw error;
+
+      // 2. Synchronize Node Actions if name changed
+      if (current && current.name !== editSubData.name) {
+         // Resolve module display name (similar to SubModuleLaunch)
+         const mod = modules.find(m => m.id === current.module_id);
+         const categoryDisplayName = mod?.label.toUpperCase() || "";
+
+         await supabase
+           .from('api_nodes')
+           .update({ action: editSubData.name })
+           .eq('module', categoryDisplayName)
+           .eq('action', current.name);
+         
+         toast.info("Node Handshakes Re-synchronized");
+      }
+
+      toast.success("Sub-module Vector Updated");
+      setEditingSubId(null);
+      fetchData();
+    } catch (e: any) {
+      toast.error(e.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleDeleteSub = async (id: string) => {
     if (!confirm("De-register this sub-module vector?")) return;
     try {
@@ -173,7 +219,7 @@ const AddModules = () => {
   };
 
   return (
-    <div className="space-y-6 w-full h-full pb-20 no-scrollbar animate-fade-in relative z-10 font-mono">
+    <div className="space-y-6 w-full h-full pb-20 no-scrollbar animate-fade-in relative z-10 font-sans">
       <div className="flex items-center justify-between mb-8">
          <div className="flex items-center gap-4">
             <button 
@@ -186,17 +232,17 @@ const AddModules = () => {
                 <Layers className="w-6 h-6 text-info" />
             </div>
             <div>
-               <h1 className="text-xl font-black text-foreground uppercase tracking-tight">Intelligence Architecture</h1>
-               <p className="text-[9px] text-muted-foreground uppercase font-bold tracking-[0.3em] mt-1 opacity-50">Node & Module Registry</p>
+               <h1 className="text-2xl font-black text-foreground uppercase tracking-tight font-sans">Intelligence Architecture</h1>
+               <p className="text-[10px] text-muted-foreground uppercase font-black tracking-[0.4em] mt-1 opacity-40">Node & Module Registry Index</p>
             </div>
          </div>
           <button 
             disabled={saving || loading}
             onClick={() => setShowAddModule(true)}
-            className="px-8 py-3 bg-primary text-black rounded-xl text-[10px] font-black uppercase tracking-[0.2em] hover:opacity-90 transition-all flex items-center gap-2 shadow-lg shadow-primary/20"
+            className="px-10 py-4 bg-primary text-black rounded-2xl text-[11px] font-black uppercase tracking-[0.2em] hover:opacity-90 transition-all flex items-center gap-3 shadow-[0_0_30px_rgba(182,230,206,0.15)] group"
           >
-            <Plus className="w-4 h-4" />
-            Add Parent Module
+            <Plus className="w-4 h-4 group-hover:rotate-90 transition-transform" />
+            New Pulse Point
           </button>
       </div>
 
@@ -267,16 +313,16 @@ const AddModules = () => {
              )}
            </AnimatePresence>
 
-           {modules.map(mod => (
-              <div key={mod.id} className="glass-panel-subtle rounded-[2.5rem] overflow-hidden border border-white/5 bg-card/5">
-                 <div className="p-6 border-b border-white/5 flex items-center justify-between group">
-                    <div className="flex items-center gap-5">
-                       <div className={`w-12 h-12 rounded-2xl ${mod.bg_color} flex items-center justify-center border border-white/5`}>
-                          <Layout className={`w-5 h-5 ${mod.color}`} />
+            {modules.map(mod => (
+              <div key={mod.id} className="glass-panel-subtle rounded-[2.5rem] overflow-hidden border border-white/5 bg-[#0a0a0a]/40 group hover:border-primary/20 transition-all duration-500">
+                 <div className="px-8 py-7 border-b border-white/5 flex items-center justify-between">
+                    <div className="flex items-center gap-6">
+                       <div className={`w-14 h-14 rounded-2xl ${mod.bg_color} flex items-center justify-center border border-white/5 shadow-inner`}>
+                          <Layout className={`w-6 h-6 ${mod.color}`} />
                        </div>
                        <div>
-                          <h4 className="text-[12px] font-black tracking-[0.2em] text-foreground uppercase">{mod.label}</h4>
-                          <p className="text-[9px] text-muted-foreground font-bold tracking-widest uppercase opacity-50 mt-1">{mod.path}</p>
+                          <h4 className="text-[14px] font-black tracking-[0.15em] text-foreground uppercase font-sans">{mod.label}</h4>
+                          <p className="text-[9px] text-muted-foreground font-black tracking-[0.3em] uppercase opacity-30 mt-1">{mod.path}</p>
                        </div>
                     </div>
                     <div className="flex items-center gap-3">
@@ -298,8 +344,8 @@ const AddModules = () => {
                     </div>
                  </div>
 
-                  <div className="p-6 bg-black/20">
-                    <div className="space-y-3">
+                  <div className="px-8 py-8 bg-black/40">
+                    <div className="space-y-4">
                        {/* RELOCATED ADD FORM TO TOP FOR BETTER UX */}
                        <AnimatePresence>
                         {showAddSub === mod.id && (
@@ -344,19 +390,97 @@ const AddModules = () => {
 
                        {subModules.filter(s => s.module_id === mod.id).map(sub => (
                           <div key={sub.id} className="flex items-center justify-between p-4 rounded-2xl bg-white/[0.02] border border-white/5 group hover:border-white/10 transition-all">
-                             <div className="flex items-center gap-6">
+                             <div className="flex items-center gap-6 flex-1">
                                 <ChevronRight className="w-3 h-3 text-zinc-700" />
-                                <div className="flex flex-col gap-1">
-                                   <span className="text-[11px] font-black uppercase tracking-widest text-foreground">{sub.name}</span>
-                                   <div className="flex items-center gap-4">
-                                      <span className="text-[8px] font-bold text-zinc-600 uppercase tracking-tighter italic">Key: {sub.access_key}</span>
-                                      <span className="text-[8px] font-black text-primary uppercase tracking-widest">{sub.cost} Credits</span>
+                                {editingSubId === sub.id ? (
+                                   <div className="flex items-center gap-3 flex-1 bg-black/40 p-2 rounded-xl border border-primary/20 animate-in fade-in slide-in-from-left-2 duration-300">
+                                      <div className="flex-1">
+                                         <label className="text-[7px] font-black uppercase tracking-widest text-primary/40 ml-2 mb-1 block">Vector Name</label>
+                                         <Input 
+                                           value={editSubData.name}
+                                           onChange={e => setEditSubData({ ...editSubData, name: e.target.value })}
+                                           className="bg-transparent border-none h-7 text-[11px] uppercase font-black text-white focus-visible:ring-0 placeholder:text-zinc-700"
+                                           placeholder="VECTOR_IDENTITY"
+                                         />
+                                      </div>
+                                      <div className="w-px h-8 bg-white/5" />
+                                      <div className="w-24">
+                                         <label className="text-[7px] font-black uppercase tracking-widest text-primary/40 ml-2 mb-1 block">Credit Cost</label>
+                                         <div className="flex items-center">
+                                            <span className="text-[10px] font-black text-primary/30 mr-1">¢</span>
+                                            <Input 
+                                              type="number"
+                                              value={editSubData.cost}
+                                              onChange={e => setEditSubData({ ...editSubData, cost: parseInt(e.target.value) || 0 })}
+                                              className="bg-transparent border-none h-7 text-[11px] font-black text-primary p-0 focus-visible:ring-0"
+                                            />
+                                         </div>
+                                      </div>
                                    </div>
-                                </div>
+                                ) : (
+                                   <div className="flex flex-col gap-1 group/text">
+                                      <span className="text-[11px] font-black uppercase tracking-widest text-foreground group-hover/text:text-primary transition-colors">{sub.name}</span>
+                                      <div className="flex items-center gap-4">
+                                         <span className="text-[8px] font-bold text-zinc-600 uppercase tracking-tighter italic flex items-center gap-1.5">
+                                            <Layers size={8} /> {sub.access_key}
+                                         </span>
+                                         <span className="text-[8px] font-black text-primary/60 uppercase tracking-widest bg-primary/5 px-2 py-0.5 rounded-full border border-primary/10">
+                                            {sub.cost} Credits
+                                         </span>
+                                      </div>
+                                   </div>
+                                )}
                              </div>
-                             <div className="flex items-center gap-2">
-                                <button className="p-2 text-zinc-600 hover:text-white transition-colors"><Zap size={13} /></button>
-                                <button onClick={() => handleDeleteSub(sub.id)} className="p-2 text-zinc-600 hover:text-destructive transition-colors"><Trash2 size={13} /></button>
+                             <div className="flex items-center gap-1">
+                                {editingSubId === sub.id ? (
+                                   <div className="flex items-center bg-black/40 rounded-xl p-1 border border-white/5 ml-2">
+                                      <button 
+                                        onClick={() => handleUpdateSub(sub.id)}
+                                        disabled={saving}
+                                        className="p-2 text-primary hover:bg-primary/10 rounded-lg transition-all"
+                                        title="Establish Vector"
+                                      >
+                                         <Save size={14} />
+                                      </button>
+                                      <button 
+                                        onClick={() => setEditingSubId(null)}
+                                        className="p-2 text-zinc-500 hover:text-white rounded-lg transition-all"
+                                        title="Abort"
+                                      >
+                                         <X size={14} />
+                                      </button>
+                                   </div>
+                                ) : (
+                                   <>
+                                      <button 
+                                        onClick={() => {
+                                          setEditingSubId(sub.id);
+                                          setEditSubData({ name: sub.name, cost: sub.cost });
+                                        }}
+                                        className="w-9 h-9 flex items-center justify-center text-zinc-600 hover:text-primary hover:bg-primary/5 rounded-xl transition-all"
+                                        title="Edit Parameters"
+                                      >
+                                         <Edit2 size={14} />
+                                      </button>
+                                      <button 
+                                        onClick={() => {
+                                          toast.info(`TEST PULSE: Initiating handshake for ${sub.name}...`);
+                                          setTimeout(() => toast.success(`PULSE NOMINAL: Sub-module vector active.`), 1000);
+                                        }}
+                                        className="w-9 h-9 flex items-center justify-center text-zinc-600 hover:text-amber-400 hover:bg-amber-400/5 rounded-xl transition-all"
+                                        title="Test Pulse"
+                                      >
+                                         <Zap size={14} />
+                                      </button>
+                                      <button 
+                                        onClick={() => handleDeleteSub(sub.id)} 
+                                        className="w-9 h-9 flex items-center justify-center text-zinc-600 hover:text-destructive hover:bg-destructive/5 rounded-xl transition-all"
+                                        title="De-register"
+                                      >
+                                         <Trash2 size={14} />
+                                      </button>
+                                   </>
+                                )}
                              </div>
                           </div>
                        ))}

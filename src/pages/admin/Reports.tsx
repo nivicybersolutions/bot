@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { FileText, Download, TrendingUp, AlertCircle, ShieldCheck, Activity, Search, Calendar, Database, Layers, ExternalLink, Filter, LucideIcon, Loader2, BarChart3, LineChart as LineIcon, PieChart as PieIcon, Radar, Timer, Users, Zap, ShieldAlert } from "lucide-react";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
@@ -51,6 +51,27 @@ const ReportCard = ({ title, value, change, icon: Icon, color, delay }: { title:
 
 const Reports = () => {
   const [isExporting, setIsExporting] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [stats, setStats] = useState<any>(null);
+
+  useEffect(() => {
+    const fetchStats = async () => {
+      try {
+        const res = await fetch('/api/admin/reports-stats');
+        const json = await res.json();
+        if (json) {
+          setStats(json);
+        }
+      } catch (err) {
+        console.error("Failed to fetch reports stats", err);
+        toast.error("Handshake with Analytics Matrix Failed.");
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchStats();
+  }, []);
 
   const handleExport = (format: string) => {
     setIsExporting(true);
@@ -60,7 +81,7 @@ const Reports = () => {
       try {
         if (format === 'PDF') {
           // For PDF, we simulate a file download since client-side PDF generation is complex
-          const dummyContent = "CHITRAGUPTA_INTEL_DOSSIER_v1.0\nGenerated: " + new Date().toISOString() + "\n\nQuery Analytics:\n" + JSON.stringify(queryData, null, 2);
+          const dummyContent = "CHITRAGUPTA_INTEL_DOSSIER_v1.0\nGenerated: " + new Date().toISOString() + "\n\nQuery Analytics:\n" + JSON.stringify(stats?.queryData || [], null, 2);
           const blob = new Blob([dummyContent], { type: 'text/plain' });
           const url = window.URL.createObjectURL(blob);
           const link = document.createElement('a');
@@ -80,15 +101,39 @@ const Reports = () => {
     }, 1500);
   };
 
+  if (loading) {
+    return (
+      <div className="flex flex-col items-center justify-center h-full space-y-4">
+        <Loader2 className="w-12 h-12 animate-spin text-primary" />
+        <p className="text-[10px] font-black uppercase tracking-[0.4em] text-muted-foreground animate-pulse">Synchronizing Neural Analytics...</p>
+      </div>
+    );
+  }
+
+  // Fallback to static if no data yet but not loading
+  const displayQueryData = stats?.queryData || queryData;
+  const displayLatencyData = stats?.latencyData || latencyData;
+  const displayAllocationData = stats?.allocationData || allocationData;
+  const displayReliabilityData = stats?.reliabilityData || reliabilityData;
+  const displayAgentData = stats?.agentData || agentData;
+  const summary = stats?.summary || { totalQueries: "48.2k", activeNodes: "124", securityFlags: "09", creditsUsed: "642k" };
+
+  // Format summary numbers
+  const formatNum = (num: any) => {
+    if (typeof num === 'string') return num;
+    if (num >= 1000) return (num / 1000).toFixed(1) + 'k';
+    return num.toString().padStart(2, '0');
+  };
+
   return (
     <div className="space-y-6 w-full h-full pb-20 no-scrollbar animate-fade-in overflow-y-auto pr-1">
        
        {/* 🏙️ TOP HUD SUMMARY */}
        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-          <ReportCard title="Intel Queries" value="48.2k" change="+12%" icon={Search} color="text-primary" delay={0} />
-          <ReportCard title="Active Nodes" value="124" change="+5%" icon={Activity} color="text-indigo-400" delay={0.05} />
-          <ReportCard title="Security Flags" value="09" change="-22%" icon={ShieldAlert} color="text-success" delay={0.1} />
-          <ReportCard title="Credits Used" value="642k" change="+8%" icon={Database} color="text-amber-400" delay={0.15} />
+          <ReportCard title="Intel Queries" value={formatNum(summary.totalQueries)} change="+12%" icon={Search} color="text-primary" delay={0} />
+          <ReportCard title="Active Nodes" value={formatNum(summary.activeNodes)} change="+5%" icon={Activity} color="text-indigo-400" delay={0.05} />
+          <ReportCard title="Security Flags" value={formatNum(summary.securityFlags)} change="-22%" icon={ShieldAlert} color="text-success" delay={0.1} />
+          <ReportCard title="Credits Used" value={formatNum(summary.creditsUsed)} change="+8%" icon={Database} color="text-amber-400" delay={0.15} />
        </div>
 
        {/* 📈 BAR GRAPH OVERDRIVE GRID */}
@@ -108,7 +153,7 @@ const Reports = () => {
              </div>
              <div className="w-full h-52">
                 <ResponsiveContainer width="100%" height="100%">
-                   <BarChart data={queryData}>
+                   <BarChart data={displayQueryData}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#ffffff03" vertical={false} />
                       <XAxis dataKey="time" axisLine={false} tickLine={false} tick={{fill: '#ffffff20', fontSize: 8}} />
                       <YAxis hide />
@@ -128,7 +173,7 @@ const Reports = () => {
              </div>
              <div className="w-full h-52">
                 <ResponsiveContainer width="100%" height="100%">
-                   <BarChart data={latencyData}>
+                   <BarChart data={displayLatencyData}>
                       <XAxis dataKey="time" axisLine={false} tickLine={false} tick={{fill: '#ffffff20', fontSize: 8}} />
                       <YAxis hide />
                       <Tooltip cursor={{fill: 'rgba(255,255,255,0.02)'}} contentStyle={{backgroundColor: '#0c0c0c', border: '1px solid #ffffff10', borderRadius: '12px', fontSize: '8px'}} />
@@ -146,12 +191,12 @@ const Reports = () => {
              </div>
              <div className="w-full h-52">
                 <ResponsiveContainer width="100%" height="100%">
-                   <BarChart data={reliabilityData} layout="vertical">
+                   <BarChart data={displayReliabilityData} layout="vertical">
                       <XAxis type="number" hide domain={[0, 100]} />
                       <YAxis dataKey="subject" type="category" axisLine={false} tickLine={false} tick={{fill: '#ffffff60', fontSize: 8}} width={70} />
                       <Tooltip cursor={{fill: 'transparent'}} contentStyle={{backgroundColor: '#0c0c0c', border: '1px solid #ffffff10', borderRadius: '12px', fontSize: '8px'}} />
                       <Bar dataKey="value" radius={[0, 4, 4, 0]} barSize={10}>
-                         {reliabilityData.map((entry, index) => (<Cell key={`cell-${index}`} fill={entry.color} />))}
+                         {displayReliabilityData.map((entry: any, index: number) => (<Cell key={`cell-${index}`} fill={entry.color} />))}
                       </Bar>
                    </BarChart>
                 </ResponsiveContainer>
@@ -166,10 +211,10 @@ const Reports = () => {
              </div>
              <div className="w-full h-52">
                 <ResponsiveContainer width="100%" height="100%">
-                   <BarChart data={allocationData} layout="vertical">
+                   <BarChart data={displayAllocationData} layout="vertical">
                       <YAxis dataKey="module" type="category" axisLine={false} tickLine={false} tick={{fill: '#ffffff60', fontSize: 8}} width={60} />
                       <Bar dataKey="credits" radius={[0, 4, 4, 0]} barSize={10}>
-                         {allocationData.map((entry, index) => (<Cell key={`cell-${index}`} fill={entry.color} />))}
+                         {displayAllocationData.map((entry: any, index: number) => (<Cell key={`cell-${index}`} fill={entry.color} />))}
                       </Bar>
                    </BarChart>
                 </ResponsiveContainer>
@@ -184,10 +229,10 @@ const Reports = () => {
              </div>
              <div className="w-full h-52">
                 <ResponsiveContainer width="100%" height="100%">
-                   <BarChart data={agentData}>
+                   <BarChart data={displayAgentData}>
                       <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fill: '#ffffff30', fontSize: 8}} />
                       <Bar dataKey="value" radius={[4, 4, 0, 0]} barSize={25}>
-                         {agentData.map((entry, index) => (<Cell key={`cell-${index}`} fill={entry.color} />))}
+                         {displayAgentData.map((entry: any, index: number) => (<Cell key={`cell-${index}`} fill={entry.color} />))}
                       </Bar>
                    </BarChart>
                 </ResponsiveContainer>

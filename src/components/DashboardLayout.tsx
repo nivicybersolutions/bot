@@ -178,10 +178,22 @@ export function DashboardLayout() {
   const isCompact = theme?.layout === 'compact';
   const isMinimal = theme?.layout === 'minimal';
   
-  const outerPadding = isImmersive ? 'p-0' : 'p-2 md:p-4 lg:p-6';
-  const maxWidth = isImmersive ? 'max-w-none rounded-none' : isCompact ? 'max-w-[1280px]' : 'max-w-[1600px]';
-  const borderRadius = isImmersive ? 'rounded-none' : 'rounded-[2rem] md:rounded-[2.5rem]';
-  const heightClass = isImmersive ? 'h-screen' : 'h-[94vh]';
+  const outerPadding = (isImmersive || isMinimal) ? 'p-0' : 'p-2 md:p-6 lg:p-10';
+  const maxWidth = (isImmersive || isMinimal) ? 'max-w-none rounded-none' : isCompact ? 'max-w-[1080px]' : 'max-w-[1600px]';
+  const heightClass = (isImmersive || isMinimal) ? 'h-full min-h-screen' : 'h-[92vh]';
+  const borderRadius = (isImmersive || isMinimal) ? 'rounded-none' : 'rounded-[3rem]';
+  
+  // 1. Immersive Canvas: Boundary-free with Depth
+  // 2. Fluid Matrix: Translucent Edge-to-Edge Fluidity
+  // 3. Condensed Focus: Narrow width centered feed
+  // 4. Executive: Symmetrical Enterprise UI
+  const layoutClass = isImmersive 
+    ? 'border-white/10 bg-white/[0.03] backdrop-blur-[30px] shadow-[0_40px_100px_rgba(0,0,0,0.5)]' 
+    : isMinimal
+      ? 'border-none bg-transparent backdrop-blur-none shadow-none'
+      : isCompact 
+        ? 'border-primary/20 shadow-[0_0_50px_rgba(var(--primary),0.05)] bg-black/40'
+        : 'border-white/5 bg-card/20';
 
   return (
     <div className={`flex min-h-screen w-full relative overflow-hidden items-center justify-center ${outerPadding}`}>
@@ -189,7 +201,7 @@ export function DashboardLayout() {
         initial={{ opacity: 0, scale: 0.95, y: 30 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ duration: 1.2, ease: [0.22, 1, 0.36, 1], delay: 0.3 }}
-        className={`${maxWidth} w-full ${heightClass} glass-panel-subtle flex ${isImmersive ? 'p-0' : 'p-3 md:p-5 gap-3 md:gap-5'} ${borderRadius} relative z-10 highlight-dashboard`}
+        className={`${maxWidth} w-full ${heightClass} ${layoutClass} flex ${isImmersive ? 'p-0' : 'p-3 md:p-5 gap-3 md:gap-5'} ${borderRadius} relative z-10 highlight-dashboard transition-all duration-700`}
       >
         {/* Mobile Sidebar Overlay */}
         <AnimatePresence>

@@ -22,6 +22,38 @@ export function RightPanel() {
   const [isLoading, setIsLoading] = useState(true);
   const [liveActivity, setLiveActivity] = useState<any[]>([]);
   const [adminNotifications, setAdminNotifications] = useState<any[]>([]);
+  const [stats, setStats] = useState({ today: 0, success: 100, spent: 0 });
+
+  const fetchStats = async () => {
+    if (!profile?.id) return;
+    try {
+      const todayStart = new Date();
+      todayStart.setHours(0, 0, 0, 0);
+
+      let query = supabase
+        .from('search_history')
+        .select('created_at, status, cost');
+
+      if (!profile.is_admin) {
+        query = query.eq('user_id', profile.id);
+      }
+
+      const { data } = await query;
+      
+      if (data) {
+        const todaySearches = data.filter(s => new Date(s.created_at) >= todayStart).length;
+        const successCount = data.filter(s => s.status === 'success').length;
+        const totalSpent = data.reduce((acc, curr) => acc + (curr.cost || 0), 0);
+        const rate = data.length > 0 ? (successCount / data.length) * 100 : 100;
+
+        setStats({
+          today: todaySearches,
+          success: rate,
+          spent: totalSpent
+        });
+      }
+    } catch (e) {}
+  };
 
   const fetchNotifications = async () => {
     if (!profile?.is_admin) return;
@@ -90,9 +122,13 @@ export function RightPanel() {
     };
     
     fetchRecent();
-    const interval = setInterval(fetchRecent, 30000); // Auto-refresh every 30s
+    fetchStats();
+    const interval = setInterval(() => {
+      fetchRecent();
+      fetchStats();
+    }, 30000); // Auto-refresh every 30s
     return () => clearInterval(interval);
-  }, []);
+  }, [profile]);
 
   if (isLoading || authLoading) {
     return (
@@ -193,17 +229,17 @@ export function RightPanel() {
 
         {/* Quick stats */}
         <div className="px-2 pb-2 space-y-1">
-          <button onClick={() => toast.info("Opening daily stats...")} className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-secondary hover:bg-secondary/80 transition-colors">
-            <span className="text-[9px] text-muted-foreground">Today</span>
-            <span className="text-[10px] font-semibold text-foreground">24 searches</span>
+          <button onClick={() => toast.info(`You have executed ${stats.today} intelligence searches today.`)} className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-secondary hover:bg-secondary/80 transition-all border border-transparent hover:border-primary/20">
+            <span className="text-[9px] text-muted-foreground uppercase font-bold tracking-widest">Today</span>
+            <span className="text-[10px] font-black text-foreground">{stats.today} searches</span>
           </button>
-          <button onClick={() => toast.info("Opening success metrics...")} className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-secondary hover:bg-secondary/80 transition-colors">
-            <span className="text-[9px] text-muted-foreground">Success</span>
-            <span className="text-[10px] font-semibold text-success">98.5%</span>
+          <button onClick={() => toast.info(`Current system reliability at ${stats.success.toFixed(1)}%.`)} className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-secondary hover:bg-secondary/80 transition-all border border-transparent hover:border-success/20">
+            <span className="text-[9px] text-muted-foreground uppercase font-bold tracking-widest">Success</span>
+            <span className="text-[10px] font-black text-success">{stats.success.toFixed(1)}%</span>
           </button>
-          <button onClick={() => toast.info("Opening expense report...")} className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-secondary hover:bg-secondary/80 transition-colors">
-            <span className="text-[9px] text-muted-foreground">Spent</span>
-            <span className="text-[10px] font-semibold text-warning">₹145</span>
+          <button onClick={() => toast.info(`Total bandwidth consumption: ₹${stats.spent}`)} className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-secondary hover:bg-secondary/80 transition-all border border-transparent hover:border-warning/20">
+            <span className="text-[9px] text-muted-foreground uppercase font-bold tracking-widest">Spent</span>
+            <span className="text-[10px] font-black text-warning">₹{stats.spent}</span>
           </button>
         </div>
       </div>

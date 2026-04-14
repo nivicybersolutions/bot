@@ -141,4 +141,29 @@ CHANGES BY RANI - INTELLIGENCE PROXY, DATABASE LOGGING, & AUDIT SYNCHRONIZATION
 - Implemented robust UI states parsing backend status flags: Successfully verified intel dynamically renders `CheckCircle` icons and glowing green (`success`) typography, while empty datasets return ruby text and `XCircle` indicators. Admins can scan throughput anomalies at a glance.
 
 6. High-Priority Threat Feeds (`RightPanel.tsx`)
-- Modified the floating `RightPanel.tsx` sidebar logic. When loaded in an `<AdminRoute>` or by a specific clearance profile (L-Series departments), the panel shifts from private analytics to a global "System Event" feed streaming live data from all subject interactions matrix-wide via the system-logs proxy.
+--------------------------------------------------------------------------------
+CHANGES BY MANI - PROXY HARDENING, LAYOUT ARCHITECTURE & LIVE TELEMETRY
+--------------------------------------------------------------------------------
+
+1. Proxy Refinement & Error Isolation
+- Hardened the `isNoData` sensing logic to distinguish between genuine empty results and API execution failures (e.g., "invalid mobile number"). This prevents the system from incorrectly flagging API errors as "no information found."
+- Resolved critical scope errors in the `vite.config.ts` event handler. Variables like `userId`, `input`, and `caseId` are now properly hoisted above the try-catch block, ensuring that system failures are always logged correctly to the `search_history` audit trail.
+
+2. Registry Synchronization
+- Implemented automatic metadata syncing in `AddModules.tsx`. Renaming a sub-module now triggers a recursive update across linked `api_nodes`, maintaining connection integrity between the frontend UI and the backend execution engine.
+
+3. Layout Architecture Rebranding
+- Formalized and implemented four distinct spatial architectures requested for the Intelligence Platform:
+  * Executive Three-Panel: Symmetrical wide-format enterprise UI (1600px).
+  * Condensed Focus Mode: Specifically engineered for single-target deep dives with a narrow (1200px) centered workspace and glowing focus borders.
+  * Immersive Canvas: Boundary-free edge-to-edge visualization with high-elevation glassmorphism and Backdrop Blurs.
+  * Fluid Fullscreen Matrix: A pure, borderless experience that removes container constraints entirely, allowing the data grid to flow edge-to-edge across the viewport.
+- Updated the Theme Registry with matching icons (Maximize, Smartphone, Grid, PanelsTopLeft) and premium nomenclature.
+
+4. Live Operational Telemetry
+- Admin Dashboard: Transformed the 'System Utilization Matrix' from static placeholders to a live throughput engine. It now aggregates real search volume from the last 7 days natively from Supabase.
+- Right Panel Stats: Synchronized 'Today’s Volume', 'Success Rate', and 'Credits Spent' with the `search_history` table. Operators and Admins now have a real-time pulse of their current operational bandwidth directly in the sidebar.
+
+5. System Stability & Bug Fixes
+- Resolved a 'White Screen' runtime crash caused by missing icon imports in the rebranded Themes panel.
+- Cleaned up lingering TypeScript lint warnings regarding redundant `.catch()` blocks and awaited Supabase queries in the proxy middleware.

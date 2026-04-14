@@ -1318,9 +1318,9 @@ const UniversalHandshakeModal = ({ onClose, onAdd, allModules, protocolRegistry,
     responseMapping: string;
     authType: "apiKey" | "bearer" | "none" | "custom";
     node_type: 'url' | 'key';
-    base_url: string;
     key_param: string;
     input_param: string;
+    credit_cost: number;
   }>({
     name: "",
     key: "",
@@ -1337,7 +1337,8 @@ const UniversalHandshakeModal = ({ onClose, onAdd, allModules, protocolRegistry,
     node_type: 'url',
     base_url: "",
     key_param: "key",
-    input_param: "term"
+    input_param: "term",
+    credit_cost: 0
   });
 
   // RESTORE SYNC LOGIC: Ensure defaults are set once allModules load
@@ -1566,7 +1567,8 @@ const UniversalHandshakeModal = ({ onClose, onAdd, allModules, protocolRegistry,
       node_type: formData.node_type,
       base_url: formData.base_url,
       key_param: formData.key_param,
-      input_param: formData.input_param
+      input_param: formData.input_param,
+      credit_cost: formData.credit_cost
     };
     
     onAdd(newNode);
@@ -1832,6 +1834,38 @@ const UniversalHandshakeModal = ({ onClose, onAdd, allModules, protocolRegistry,
                 className="w-full bg-black/40 border border-white/10 rounded-xl p-4 text-[10px] font-mono text-zinc-500 h-16 outline-none focus:border-[#a8f0c6]/20"
               />
             </div>
+          </div>
+
+          {/* MATRIX PROTECTION */}
+          <div className="space-y-4 pt-4 border-t border-white/5">
+             <div className="flex items-center gap-2 mb-2">
+               <Shield className="w-4 h-4 text-amber-500" />
+               <label className="text-[10px] font-black text-zinc-500 uppercase tracking-widest">Matrix Protection & Billing</label>
+             </div>
+             <div className="grid grid-cols-2 gap-4">
+               <div className="space-y-1.5">
+                 <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Credit Consumption</label>
+                 <div className="relative">
+                   <div className="absolute left-4 top-1/2 -translate-y-1/2 text-amber-500/50 text-[10px] font-black">¢</div>
+                   <input 
+                     type="number"
+                     value={formData.credit_cost}
+                     onChange={e => setFormData({ ...formData, credit_cost: parseInt(e.target.value) || 0 })}
+                     placeholder="0"
+                     className="w-full bg-white/5 border border-white/10 rounded-xl pl-8 pr-4 py-3 text-xs font-black text-amber-500 outline-none focus:border-amber-500/30"
+                   />
+                 </div>
+               </div>
+               <div className="space-y-1.5">
+                 <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Node Protection</label>
+                 <div className="bg-white/5 border border-white/10 rounded-xl px-4 py-3 h-[42px] flex items-center justify-between">
+                    <span className="text-[9px] font-black text-zinc-600 uppercase">Auto-Shield</span>
+                    <div className="w-8 h-4 bg-primary/20 rounded-full relative">
+                       <div className="absolute right-1 top-1 w-2 h-2 bg-primary rounded-full" />
+                    </div>
+                 </div>
+               </div>
+             </div>
           </div>
 
           {/* FAILOVER MATRIX */}
