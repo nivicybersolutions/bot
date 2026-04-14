@@ -1,31 +1,97 @@
 import { useAuth } from "@/contexts/AuthContext";
-import { useState } from "react";
-import { Wallet as WalletIcon, Plus, ArrowDown, ArrowUp, RefreshCw, Zap, ShieldCheck, CreditCard, Sparkles, Gift } from "lucide-react";
+import { useState, useEffect } from "react";
+import { Wallet as WalletIcon, Plus, ArrowDown, ArrowUp, RefreshCw, Zap, ShieldCheck, CreditCard, Sparkles, Gift, Loader2 } from "lucide-react";
+import { supabase } from "@/lib/supabase";
+import { toast } from "sonner";
 
 const rechargePlans = [
-  { price: 100, credits: 90, tag: "Basic" },
-  { price: 500, credits: 450, tag: "Popular", featured: true },
-  { price: 1000, credits: 950, tag: "Pro" },
-  { price: 5000, credits: 4800, tag: "Enterprise" },
+  { id: 'basic', price: 100, credits: 900, tag: "Basic" },
+  { id: 'popular', price: 500, credits: 5000, tag: "Popular", featured: true },
+  { id: 'pro', price: 1000, credits: 11000, tag: "Pro" },
+  { id: 'enterprise', price: 5000, credits: 60000, tag: "Enterprise" },
 ];
 
 const subscriptionPlans = [
-  { price: 500, monthlyCredits: 550, label: "Starter Subscriber", savings: "10%" },
-  { price: 1000, monthlyCredits: 1150, label: "Pro Intelligence", savings: "15%", featured: true },
-  { price: 2000, monthlyCredits: 2500, label: "Elite Agency", savings: "25%" },
-];
-
-const transactions = [
-  { id: 1, type: "deduct", amount: 5, module: "Phone Intel - Director Phone", time: "2 min ago" },
-  { id: 2, type: "deduct", amount: 4, module: "Email Intel - Breach Lookup", time: "15 min ago" },
-  { id: 3, type: "topup", amount: 500, module: "Credit Top-up", time: "1 hr ago" },
-  { id: 4, type: "refund", amount: 3, module: "Failed Query Refund", time: "3 hr ago" },
-  { id: 5, type: "deduct", amount: 8, module: "Corporate Intel - GST Advanced", time: "5 hr ago" },
+  { id: 'starter', price: 500, monthlyCredits: 1000, label: "Starter Subscriber", savings: "10%", level: 2 },
+  { id: 'pro_intel', price: 1000, monthlyCredits: 2500, label: "Pro Intelligence", savings: "15%", featured: true, level: 2 },
+  { id: 'elite', price: 2000, monthlyCredits: 6000, label: "Elite Agency", savings: "25%", level: 3 },
 ];
 
 const WalletPage = () => {
-  const { profile } = useAuth();
+  const { profile, fetchProfile } = useAuth();
   const [activeTab, setActiveTab] = useState<'recharge' | 'subscription'>('recharge');
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [paymentHistory, setPaymentHistory] = useState<any[]>([]);
+  const [fetchingHistory, setFetchingHistory] = useState(true);
+
+  useEffect(() => {
+    const fetchHistory = async () => {
+      if (!profile?.id) return;
+      setFetchingHistory(true);
+      const { data } = await supabase
+        .from('payments')
+        .select('*')
+        .eq('user_id', profile.id)
+        .order('created_at', { ascending: false })
+        .limit(10);
+      
+      if (data) setPaymentHistory(data);
+      setFetchingHistory(false);
+    };
+    fetchHistory();
+  }, [profile?.id]);
+
+  const handlePayment = async (plan: any) => {
+    setIsProcessing(true);
+    const toastId = toast.loading(`Initializing Secure Payment to add ${plan.credits || plan.monthlyCredits} credits...`);
+    
+    try {
+      // RAZERPAY BRIDGE PLACEHOLDER
+      // In production, we trigger window.Razorpay here.
+      // For now, we simulate a successful transaction after 2 seconds.
+      setTimeout(async () => {
+        try {
+          // If Top-up
+          if (plan.credits) {
+             const { error } = await supabase.rpc('add_credits', { 
+               p_user_id: profile?.id, 
+               p_amount: plan.credits 
+             });
+             if (error) throw error;
+          } 
+          // If Subscription
+          else if (plan.monthlyCredits) {
+             const { error } = await supabase.rpc('activate_subscription', { 
+               p_user_id: profile?.id, 
+               p_level: plan.level,
+               p_bonus_credits: plan.monthlyCredits
+             });
+             if (error) throw error;
+          }
+
+          // Log payment record
+          await supabase.from('payments').insert({
+            user_id: profile?.id,
+            amount: plan.price,
+            credits_added: plan.credits || plan.monthlyCredits,
+            plan_name: plan.tag || plan.label,
+            status: 'completed'
+          });
+
+          await fetchProfile(profile?.id || "");
+          toast.success("Transaction Synchronized. Wallet Updated.", { id: toastId });
+          setIsProcessing(false);
+        } catch (err: any) {
+          toast.error("Internal Transaction Error (RPC)", { id: toastId });
+          setIsProcessing(false);
+        }
+      }, 2000);
+
+    } catch (err: any) {
+      toast.error("Payment Handshake Failed.", { id: toastId });
+      setIsProcessing(false);
+    }
+  };
   
   const canSubscribe = profile?.level && profile.level >= 2;
 
@@ -118,6 +184,8 @@ const WalletPage = () => {
                 {rechargePlans.map((plan) => (
                   <button 
                     key={plan.price}
+                    onClick={() => handlePayment(plan)}
+                    disabled={isProcessing}
                     className={`relative p-6 rounded-[1.5rem] border text-left transition-all hover:scale-[1.02] active:scale-95 group ${plan.featured ? 'bg-primary/5 border-primary shadow-[0_0_20px_rgba(0,255,163,0.05)]' : 'bg-card border-border hover:border-primary/40'}`}
                   >
                     {plan.featured && <span className="absolute top-4 right-4 bg-primary text-primary-foreground text-[8px] font-black px-2 py-0.5 rounded-full uppercase">Most Popular</span>}
@@ -175,8 +243,12 @@ const WalletPage = () => {
                           <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-widest">Monthly Credits</p>
                           <p className="text-2xl font-black text-primary">{plan.monthlyCredits} CC</p>
                         </div>
-                        <button className="bg-foreground text-background px-6 py-3 rounded-2xl text-xs font-black uppercase tracking-wider hover:opacity-90 active:scale-95 transition-all">
-                          Subscribe ₹{plan.price}
+                        <button 
+                          onClick={() => handlePayment(plan)}
+                          disabled={isProcessing}
+                          className="bg-foreground text-background px-6 py-3 rounded-2xl text-xs font-black uppercase tracking-wider hover:opacity-90 active:scale-95 transition-all"
+                        >
+                          {isProcessing ? <Loader2 className="w-4 h-4 animate-spin" /> : `Subscribe ₹${plan.price}`}
                         </button>
                       </div>
                     </div>
@@ -207,28 +279,35 @@ const WalletPage = () => {
           {/* History */}
           <div className="bg-card rounded-[1.5rem] border border-border overflow-hidden">
             <div className="px-5 py-4 border-b border-border flex items-center justify-between">
-              <h3 className="text-sm font-bold text-foreground">Activity Log</h3>
-              <RefreshCw className="w-3.5 h-3.5 text-muted-foreground cursor-pointer hover:text-primary" />
+              <h3 className="text-sm font-bold text-foreground">Payment Activity</h3>
+              {fetchingHistory ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5 text-muted-foreground cursor-pointer hover:text-primary" />}
             </div>
-            <div className="divide-y divide-border">
-              {transactions.map((t) => (
-                <div key={t.id} className="p-4 hover:bg-secondary/30 transition-all flex items-center justify-between group">
-                  <div className="flex items-center gap-3">
-                    <div className={`w-8 h-8 rounded-xl flex items-center justify-center ${t.type === "topup" ? "bg-success/5 border border-success/20" : t.type === "refund" ? "bg-info/5 border border-info/20" : "bg-destructive/5 border border-destructive/20"}`}>
-                      {t.type === "topup" ? <ArrowDown className="w-4 h-4 text-success" /> : t.type === "refund" ? <RefreshCw className="w-4 h-4 text-info" /> : <ArrowUp className="w-4 h-4 text-destructive" />}
-                    </div>
-                    <div>
-                      <p className="text-xs text-foreground font-medium group-hover:text-primary transition-colors">{t.module}</p>
-                      <p className="text-[10px] text-muted-foreground">{t.time}</p>
-                    </div>
-                  </div>
-                  <span className={`text-xs font-black ${t.type === "deduct" ? "text-destructive" : "text-success"}`}>
-                    {t.type === "deduct" ? "-" : "+"}{t.amount}
-                  </span>
+            <div className="divide-y divide-border min-h-[200px]">
+              {paymentHistory.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-12 text-center px-4">
+                   <CreditCard className="w-8 h-8 text-muted-foreground opacity-20 mb-2" />
+                   <p className="text-[10px] uppercase font-black tracking-widest text-muted-foreground opacity-40">No Transaction Data</p>
                 </div>
-              ))}
+              ) : (
+                paymentHistory.map((t) => (
+                  <div key={t.id} className="p-4 hover:bg-secondary/30 transition-all flex items-center justify-between group">
+                    <div className="flex items-center gap-3">
+                      <div className="w-8 h-8 rounded-xl flex items-center justify-center bg-success/5 border border-success/20">
+                        <ArrowDown className="w-4 h-4 text-success" />
+                      </div>
+                      <div>
+                        <p className="text-xs text-foreground font-medium group-hover:text-primary transition-colors">{t.plan_name}</p>
+                        <p className="text-[10px] text-muted-foreground">{new Date(t.created_at).toLocaleDateString()}</p>
+                      </div>
+                    </div>
+                    <span className="text-xs font-black text-success">
+                      +{t.credits_added}
+                    </span>
+                  </div>
+                ))
+              )}
             </div>
-            <button className="w-full py-3 text-[10px] font-bold text-muted-foreground uppercase border-t border-border hover:bg-secondary/50 transition-all">View All History</button>
+            <button className="w-full py-3 text-[10px] font-bold text-muted-foreground uppercase border-t border-border hover:bg-secondary/50 transition-all">Verify All Logs</button>
           </div>
         </div>
       </div>
