@@ -80,14 +80,14 @@ const AdminDashboard = () => {
       console.log("[DIAGNOSTIC] Initializing Dashboard Sync...");
       
       const { count: userCount, error: userError } = await supabase.from('profiles').select('*', { count: 'exact', head: true });
-      const { count: pendingCount, error: pendingError } = await supabase.from('pending_registrations').select('*', { count: 'exact', head: true });
       const { data: creditData } = await supabase.from('profiles').select('credits');
       const { count: nodeCount } = await supabase.from('api_nodes').select('*', { count: 'exact', head: true });
 
-      const { data: pendingList, error: listError } = await supabase
-        .from('pending_registrations')
-        .select('*')
-        .limit(3);
+      // Fetch Pending via Proxy for RLS Bypass
+      const pendingRes = await fetch('/api/admin/pending-users');
+      const pendingJson = await pendingRes.json();
+      const pendingList = pendingJson.data || [];
+      const pendingCount = pendingList.length;
 
       // LIVE CHART DATA: Last 7 Days searches
       const sevenDaysAgo = new Date();
@@ -203,25 +203,25 @@ const AdminDashboard = () => {
             <motion.div
               initial={{ opacity: 0, y: -10 }}
               animate={{ opacity: 1, y: 0 }}
-              className="glass-panel-subtle px-6 py-5 border border-white/5 relative overflow-hidden"
+              className="glass-panel-subtle p-8 border border-white/5 relative overflow-hidden"
             >
               <div className="flex items-center justify-between">
-                <div className="flex items-center gap-4">
-                  <div className="w-12 h-12 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center flex-shrink-0">
-                    <Shield className="w-6 h-6 text-primary" />
+                <div className="flex items-center gap-6">
+                  <div className="w-14 h-14 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center flex-shrink-0">
+                    <Shield className="w-7 h-7 text-primary" />
                   </div>
                   {isEditingProfile ? (
-                    <div className="flex flex-wrap items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-4">
                       <input
                         value={editedName}
                         onChange={e => setEditedName(e.target.value)}
-                        className="bg-secondary/40 border border-border rounded-xl px-3 py-1.5 text-sm font-bold text-foreground outline-none focus:border-primary transition-all"
+                        className="bg-secondary/40 border border-border rounded-xl px-4 py-2.5 text-sm font-bold text-foreground outline-none focus:border-primary transition-all"
                         placeholder="Full Name"
                       />
                       <select
                         value={editedDepartment}
                         onChange={e => setEditedDepartment(e.target.value)}
-                        className="bg-secondary/40 border border-border rounded-xl px-3 py-1.5 text-[11px] font-bold font-mono text-foreground outline-none focus:border-primary transition-all"
+                        className="bg-secondary/40 border border-border rounded-xl px-4 py-2.5 text-[11px] font-bold font-mono text-foreground outline-none focus:border-primary transition-all"
                       >
                         <option value="Cyber Cell">Cyber Cell</option>
                         <option value="Intelligence Wing">Intelligence Wing</option>
@@ -231,34 +231,37 @@ const AdminDashboard = () => {
                       <input
                         value={editedPhone}
                         onChange={e => setEditedPhone(e.target.value)}
-                        className="bg-secondary/40 border border-border rounded-xl px-3 py-1.5 text-[11px] font-mono text-foreground outline-none focus:border-primary transition-all"
+                        className="bg-secondary/40 border border-border rounded-xl px-4 py-2.5 text-[11px] font-mono text-foreground outline-none focus:border-primary transition-all"
                         placeholder="+91 XXXXX XXXXX"
                       />
                     </div>
                   ) : (
                     <div>
-                      <p className="text-sm font-black text-foreground uppercase tracking-wide">{profile?.full_name || "Master Admin"}</p>
-                      <div className="flex items-center gap-3 mt-1">
-                        <span className="text-[9px] font-bold text-primary uppercase tracking-widest px-2 py-0.5 rounded-full bg-primary/10 border border-primary/20">L3 • Master Admin</span>
-                        <span className="text-[9px] text-muted-foreground font-mono">{profile?.phone || "No phone set"}</span>
+                      <p className="text-base font-black text-foreground uppercase tracking-widest leading-none">{profile?.full_name || "Master Admin"}</p>
+                      <div className="flex items-center gap-4 mt-2.5">
+                        <span className="text-[10px] font-black text-primary uppercase tracking-[0.2em] px-3 py-1 rounded-full bg-primary/10 border border-primary/20">L3 • Master Admin</span>
+                        <div className="flex items-center gap-2">
+                           <div className="w-1 h-1 rounded-full bg-primary/40" />
+                           <span className="text-[10px] text-muted-foreground font-black uppercase tracking-widest">{profile?.phone || "No phone set"}</span>
+                        </div>
                       </div>
                     </div>
                   )}
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-3">
                   {isEditingProfile ? (
                     <>
                       <button
                         onClick={handleSaveProfile}
                         disabled={isSavingProfile}
-                        className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-success/10 text-success border border-success/20 text-[10px] font-black uppercase tracking-widest hover:bg-success hover:text-black transition-all"
+                        className="flex items-center gap-2 px-6 py-3 rounded-2xl bg-success/10 text-success border border-success/20 text-[10px] font-black uppercase tracking-widest hover:bg-success hover:text-black transition-all shadow-lg shadow-success/5"
                       >
                         {isSavingProfile ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                        Save
+                        Save Identity
                       </button>
                       <button
                         onClick={() => setIsEditingProfile(false)}
-                        className="p-2 rounded-xl bg-secondary/40 text-muted-foreground hover:text-foreground border border-border transition-all"
+                        className="p-3 rounded-2xl bg-secondary/40 text-muted-foreground hover:text-foreground border border-border transition-all"
                       >
                         <X className="w-4 h-4" />
                       </button>
@@ -266,7 +269,7 @@ const AdminDashboard = () => {
                   ) : (
                     <button
                       onClick={handleEditProfile}
-                      className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-secondary/40 text-muted-foreground border border-border text-[10px] font-black uppercase tracking-widest hover:text-foreground hover:border-primary/30 transition-all"
+                      className="flex items-center gap-2 px-5 py-3 rounded-2xl bg-secondary/40 text-muted-foreground border border-border text-[10px] font-black uppercase tracking-[0.15em] hover:text-foreground hover:border-primary/40 transition-all active:scale-95"
                     >
                       <Edit2 className="w-3.5 h-3.5" /> Edit Profile
                     </button>
@@ -275,29 +278,34 @@ const AdminDashboard = () => {
               </div>
             </motion.div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 px-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-8 px-1">
               {liveStats.map((s, index) => (
                 <motion.div 
                   key={s.label}
-                  initial={{ opacity: 0, scale: 0.9 }}
+                  initial={{ opacity: 0, scale: 0.95 }}
                   animate={{ opacity: 1, scale: 1 }}
                   transition={{ delay: index * 0.05 }}
-                  className="glass-panel-subtle p-5 card-hover border border-white/5 relative overflow-hidden group"
+                  className="glass-panel-subtle p-7 card-hover border border-white/5 relative overflow-hidden group"
                 >
-                  <div className="absolute top-0 right-0 p-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <TrendingUp className="w-3 h-3 text-primary/30" />
+                  <div className="absolute top-0 right-0 p-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <TrendingUp className="w-3.5 h-3.5 text-primary/40" />
                   </div>
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-[10px] uppercase font-bold tracking-widest text-muted-foreground opacity-60">{s.label}</span>
-                    <s.icon className="w-4 h-4 text-primary" />
+                  <div className="flex items-center justify-between mb-4">
+                    <span className="text-[10px] uppercase font-black tracking-[0.2em] text-muted-foreground opacity-50">{s.label}</span>
+                    <div className="p-2 rounded-xl bg-primary/5 border border-primary/10">
+                       <s.icon className="w-4 h-4 text-primary" />
+                    </div>
                   </div>
-                  <p className="text-2xl font-black text-foreground tracking-tight">{s.value}</p>
-                  <p className="text-[9px] font-bold text-primary/60 uppercase tracking-tighter mt-1">{s.change}</p>
+                  <p className="text-3xl font-black text-foreground tracking-tight mb-1">{s.value}</p>
+                  <div className="flex items-center gap-1.5">
+                     <div className="w-1 h-1 rounded-full bg-primary animate-pulse" />
+                     <p className="text-[9px] font-black text-primary uppercase tracking-widest">{s.change}</p>
+                  </div>
                 </motion.div>
               ))}
             </div>
 
-            <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 px-1">
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-8 lg:gap-12 px-1">
               <motion.div 
                 initial={{ opacity: 0, x: -20 }}
                 animate={{ opacity: 1, x: 0 }}

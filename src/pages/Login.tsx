@@ -66,7 +66,7 @@ const Login = () => {
       
       if (dbProfile?.status === 'blocked') throw new Error("BLOCKED: Identity flagged by Command Center.");
       if (dbProfile?.status === 'declined') throw new Error("DECLINED: Registration request rejected.");
-      if (dbProfile?.status === 'pending') throw new Error("PENDING: Identity awaits Admin Approval.");
+      if (dbProfile?.status === 'pending') throw new Error("ACCESS DENIED: Identity awaits Admin Approval. Please wait for clearance.");
 
       toast.success("Authentication successful.", { id: toastId });
       const targetRoute = dbProfile?.is_admin ? "/admin" : "/dashboard";
@@ -83,7 +83,7 @@ const Login = () => {
     const toastId = toast.loading("Establishing new identity...");
 
     try {
-      if (role === 'student' && !ncsId) throw new Error("NCS ID is mandatory for student clearance.");
+      if (role === 'student' && !ncsId) throw new Error("NCS ID is mandatory for member clearance.");
       
       const { error, user } = await signUp(email, password, fullName, phone, role, ncsId);
       if (error) throw error;
@@ -100,13 +100,13 @@ const Login = () => {
   const nextStep = () => {
     if (step === 1 && (!fullName || !email || !phone)) return toast.error("Complete mandatory identity fields.");
     
-    // Auto-skip Step 2 (NCS Validation) for non-student roles
+    // Auto-skip Step 2 (NCS Validation) for non-member roles
     if (step === 1 && role !== 'student') {
       setStep(3);
       return;
     }
 
-    if (step === 2 && role === 'student' && !ncsId) return toast.error("NCS ID mandatory for student authorization.");
+    if (step === 2 && role === 'student' && !ncsId) return toast.error("NCS ID mandatory for member authorization.");
     if (step === 3 && password.length < 6) return toast.error("Passcode must be at least 6 characters.");
     setStep(prev => prev + 1);
   };
@@ -214,7 +214,7 @@ const Login = () => {
                           <label className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Operational Role</label>
                           <div className="grid grid-cols-3 gap-2">
                             {[
-                              { id: 'student', label: 'STUDENT', icon: GraduationCap },
+                              { id: 'student', label: 'NCS MEMBER', icon: GraduationCap },
                               { id: 'law_enforcement', label: 'LAW ENFORCEMENT', icon: Shield },
                               { id: 'digital_forensic', label: 'DIGITAL FORENSICS', icon: Briefcase }
                             ].map(r => (
@@ -234,19 +234,21 @@ const Login = () => {
 
                   {step === 2 && (
                     <motion.div key="step2" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-6">
-                      <div className="text-center space-y-2 mb-4">
-                        <GraduationCap className="w-12 h-12 text-primary mx-auto opacity-40" />
-                        <h3 className="text-[12px] font-black text-white uppercase tracking-widest">Institutional Validation</h3>
-                        <p className="text-[9px] text-muted-foreground uppercase leading-relaxed font-bold tracking-tighter">Please provide your specialized identification credentials for higher clearance.</p>
-                      </div>
                       {role === 'student' ? (
-                        <div className="space-y-2">
-                          <label className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">NCS Identification ID</label>
-                          <div className="relative group">
-                            <Shield className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary" />
-                            <input value={ncsId} onChange={e => setNcsId(e.target.value)} placeholder="NCS-OSINT-XXXXX" className="w-full bg-black/60 rounded-2xl pl-12 pr-4 py-5 text-sm text-white border border-white/10 focus:border-primary/40 transition-all font-mono text-center tracking-widest shadow-inner shadow-primary/5" />
+                        <div className="space-y-4">
+                          <div className="text-center space-y-2 mb-4">
+                            <GraduationCap className="w-12 h-12 text-primary mx-auto opacity-40" />
+                            <h3 className="text-[12px] font-black text-white uppercase tracking-widest">NCS Institutional Validation</h3>
+                            <p className="text-[9px] text-muted-foreground uppercase leading-relaxed font-bold tracking-tighter">Enter your unique NCS Identification ID to proceed with member clearance.</p>
                           </div>
-                          <p className="text-[8px] text-primary/40 font-black uppercase tracking-widest text-center mt-2 animate-pulse">Mandatory Field Vector</p>
+                          <div className="space-y-2">
+                            <label className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">NCS Identification ID</label>
+                            <div className="relative group">
+                              <Shield className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary" />
+                              <input value={ncsId} onChange={e => setNcsId(e.target.value)} placeholder="NCS-OSINT-XXXXX" className="w-full bg-black/60 rounded-2xl pl-12 pr-4 py-5 text-sm text-white border border-white/10 focus:border-primary/40 transition-all font-mono text-center tracking-widest shadow-inner shadow-primary/5" />
+                            </div>
+                            <p className="text-[8px] text-primary/40 font-black uppercase tracking-widest text-center mt-2 animate-pulse">Required for NCS Clearance</p>
+                          </div>
                         </div>
                       ) : (
                         <div className="py-10 text-center bg-black/20 rounded-3xl border border-white/5 border-dashed">

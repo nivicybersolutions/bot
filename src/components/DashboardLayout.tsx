@@ -181,14 +181,12 @@ export function DashboardLayout() {
   const outerPadding = (isImmersive || isMinimal) ? 'p-0' : 'p-2 md:p-6 lg:p-10';
   const maxWidth = (isImmersive || isMinimal) ? 'max-w-none rounded-none' : isCompact ? 'max-w-[1080px]' : 'max-w-[1600px]';
   const heightClass = (isImmersive || isMinimal) ? 'h-full min-h-screen' : 'h-[92vh]';
-  const borderRadius = (isImmersive || isMinimal) ? 'rounded-none' : 'rounded-[3rem]';
+  const borderRadius = isImmersive ? 'rounded-[4rem]' : isMinimal ? 'rounded-none' : 'rounded-[3rem]';
   
-  // 1. Immersive Canvas: Boundary-free with Depth
-  // 2. Fluid Matrix: Translucent Edge-to-Edge Fluidity
-  // 3. Condensed Focus: Narrow width centered feed
-  // 4. Executive: Symmetrical Enterprise UI
+  // Immersive Canvas: Elevated Floating Intelligence
+  // Fluid Matrix: Translucent Edge-to-Edge Fluidity
   const layoutClass = isImmersive 
-    ? 'border-white/10 bg-white/[0.03] backdrop-blur-[30px] shadow-[0_40px_100px_rgba(0,0,0,0.5)]' 
+    ? 'border-none bg-transparent shadow-none' 
     : isMinimal
       ? 'border-none bg-transparent backdrop-blur-none shadow-none'
       : isCompact 
@@ -197,11 +195,19 @@ export function DashboardLayout() {
 
   return (
     <div className={`flex min-h-screen w-full relative overflow-hidden items-center justify-center ${outerPadding}`}>
+        {/* Ambient Depth Layer for Immersive Mode */}
+        {isImmersive && (
+          <div className="absolute inset-0 z-0 overflow-hidden pointer-events-none">
+            <div className="absolute top-[5%] left-[15%] w-[600px] h-[600px] bg-primary/10 rounded-full blur-[180px] animate-pulse" />
+            <div className="absolute bottom-[5%] right-[15%] w-[500px] h-[500px] bg-primary/5 rounded-full blur-[150px] animate-pulse transition-all" />
+          </div>
+        )}
+
       <motion.div 
         initial={{ opacity: 0, scale: 0.95, y: 30 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ duration: 1.2, ease: [0.22, 1, 0.36, 1], delay: 0.3 }}
-        className={`${maxWidth} w-full ${heightClass} ${layoutClass} flex ${isImmersive ? 'p-0' : 'p-3 md:p-5 gap-3 md:gap-5'} ${borderRadius} relative z-10 highlight-dashboard transition-all duration-700`}
+        className={`${maxWidth} w-full ${heightClass} ${layoutClass} flex ${isImmersive ? 'p-4 md:p-10 gap-6 md:gap-12' : 'p-3 md:p-5 gap-3 md:gap-5'} ${borderRadius} relative z-10 highlight-dashboard transition-all duration-700`}
       >
         {/* Mobile Sidebar Overlay */}
         <AnimatePresence>

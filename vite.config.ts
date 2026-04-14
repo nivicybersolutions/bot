@@ -339,7 +339,7 @@ export default defineConfig({
 
                 // Securely quarantine new applications into the pending matrix.
                 // We completely isolate this from auth.users and profiles until an Admin verifies.
-                const { error: pError } = await supabaseAdmin.from('pending_registrations').insert({
+                const { data: pData, error: pError } = await supabaseAdmin.from('pending_registrations').insert({
                   email,
                   password, // Temporarily stored for Admin to manually or automatically trigger Auth later
                   full_name,
@@ -347,7 +347,7 @@ export default defineConfig({
                   role: role || 'student',
                   ncs_id: ncs_id || null,
                   id_proof_url: id_proof_url || null
-                });
+                }).select().single();
                 
                 if (pError) {
                   console.error("[LOCAL_DEBUG] Pending Registration Error:", pError.message);
@@ -356,7 +356,7 @@ export default defineConfig({
 
                 res.statusCode = 200;
                 res.setHeader('Content-Type', 'application/json');
-                res.end(JSON.stringify({ success: true, user: { id: userId, email } }));
+                res.end(JSON.stringify({ success: true, user: { id: pData?.id, email } }));
 
               } catch (innerErr: any) {
                 console.error("[ADMIN_API_FAULT]", innerErr.message);
@@ -369,6 +369,24 @@ export default defineConfig({
             console.error("[ADMIN_API_CRITICAL]", err.message);
             res.statusCode = 500;
             res.end(JSON.stringify({ error: err.message }));
+          }
+        });
+
+        // ─── ADMIN PROTOCOL: PENDING REGISTRATIONS ─────────────────────────
+        server.middlewares.use('/api/admin/pending-users', async (req: any, res: any) => {
+          if (req.method !== 'GET') { res.statusCode = 405; res.end(JSON.stringify({ error: 'Method not allowed' })); return; }
+          try {
+            const { data, error } = await supabase
+              .from('pending_registrations')
+              .select('*')
+              .order('created_at', { ascending: false });
+            
+            if (error) throw error;
+            res.statusCode = 200;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ data }));
+          } catch (err: any) {
+            res.statusCode = 500; res.end(JSON.stringify({ error: err.message }));
           }
         });
 
