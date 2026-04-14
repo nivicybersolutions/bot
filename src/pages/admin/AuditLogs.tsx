@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { FileText, Search, Filter, User, LogIn, AlertTriangle, Key, Loader2 } from "lucide-react";
+import { FileText, Search, Filter, User, LogIn, AlertTriangle, Key, Loader2, CheckCircle, XCircle } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { motion } from "framer-motion";
 
@@ -12,21 +12,19 @@ const AuditLogs = () => {
   useEffect(() => {
     const fetchLogs = async () => {
       try {
-        const { data, error } = await supabase
-          .from('search_history')
-          .select('*, profiles(full_name)')
-          .order('created_at', { ascending: false })
-          .limit(20);
-
-        if (data) {
-          const transformed = data.map(log => ({
+        const res = await fetch('/api/admin/system-logs');
+        const json = await res.json();
+        
+        if (json.data) {
+          const transformed = json.data.map((log: any) => ({
             action: "Search Query",
             user: log.profiles?.full_name || "Unknown User",
             details: `${log.module}: ${log.query}`,
             mac: "A4:83:E7:2B:1F:01", // Placeholder until device tracking is live
             ip: "192.168.1.1",
             time: new Date(log.created_at).toLocaleTimeString(),
-            type: "search"
+            type: "search",
+            status: log.status
           }));
           setLiveLogs(transformed);
         }
@@ -92,13 +90,19 @@ const AuditLogs = () => {
                   className="grid grid-cols-1 md:grid-cols-12 px-8 py-5 items-center hover:bg-white/[0.02] transition-colors group relative"
                 >
                   <div className="col-span-1 flex justify-center mb-2 md:mb-0">
-                    <div className="w-8 h-8 rounded-xl bg-white/5 flex items-center justify-center border border-white/10 group-hover:border-primary/20 transition-colors">
-                      <Icon className={`w-4 h-4 ${l.type === "alert" ? "text-warning" : "text-zinc-500 group-hover:text-primary transition-colors"}`} />
+                    <div className={`w-8 h-8 rounded-xl flex items-center justify-center border transition-colors ${l.status === 'success' ? 'bg-success/10 border-success/20' : l.status === 'failed' ? 'bg-destructive/10 border-destructive/20' : 'bg-white/5 border-white/10 group-hover:border-primary/20'}`}>
+                      {l.status === "success" ? (
+                        <CheckCircle className="w-4 h-4 text-success" />
+                      ) : l.status === "failed" ? (
+                        <XCircle className="w-4 h-4 text-destructive" />
+                      ) : (
+                        <Icon className="w-4 h-4 text-zinc-500 group-hover:text-primary transition-colors" />
+                      )}
                     </div>
                   </div>
                   
                   <div className="col-span-2 mb-1 md:mb-0">
-                    <p className="text-[10px] font-black text-white uppercase tracking-widest">{l.action}</p>
+                    <p className={`text-[10px] font-black uppercase tracking-widest ${l.status === 'success' ? 'text-success/90' : l.status === 'failed' ? 'text-destructive/90' : 'text-white'}`}>{l.action}</p>
                     <div className="flex md:hidden items-center gap-2 mt-1">
                        <span className="text-[8px] font-bold uppercase text-muted-foreground">{l.user}</span>
                     </div>

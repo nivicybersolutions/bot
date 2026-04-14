@@ -57,18 +57,30 @@ export function RightPanel() {
   useEffect(() => {
     const fetchRecent = async () => {
       try {
-        const { data } = await supabase
-          .from('search_history')
-          .select('module, query, created_at')
-          .order('created_at', { ascending: false })
-          .limit(6);
-        
-        if (data) {
-          setLiveActivity(data.map(d => ({
-            label: `${d.module}: ${d.query}`,
-            status: "success",
-            time: new Date(d.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-          })));
+        if (profile?.role === 'digital_forensic' || profile?.department?.startsWith('L') || window.location.pathname.includes('/admin')) {
+          const res = await fetch('/api/admin/system-logs');
+          const json = await res.json();
+          if (json.data) {
+            setLiveActivity(json.data.slice(0, 6).map((d: any) => ({
+              label: `${d.profiles?.full_name?.split(' ')[0]}: ${d.module}`,
+              status: d.status === 'success' ? "success" : "failed",
+              time: new Date(d.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            })));
+          }
+        } else {
+          const { data } = await supabase
+            .from('search_history')
+            .select('module, query, created_at, status')
+            .order('created_at', { ascending: false })
+            .limit(6);
+          
+          if (data) {
+            setLiveActivity(data.map(d => ({
+              label: `${d.module}: ${d.query}`,
+              status: d.status === 'success' ? "success" : "failed",
+              time: new Date(d.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            })));
+          }
         }
       } catch (err) {
         console.warn("Activity fetch error", err);

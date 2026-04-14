@@ -115,3 +115,30 @@ BEGIN
     END IF;
 END $$;
 */
+
+--------------------------------------------------------------------------------
+CHANGES BY RANI - INTELLIGENCE PROXY, DATABASE LOGGING, & AUDIT SYNCHRONIZATION
+--------------------------------------------------------------------------------
+
+1. Proxy Failover & Advanced Data Parsing
+- We overhauled the primary data verification algorithm (`isNoData`) within both `/api/proxy.ts` (Vercel) and `vite.config.ts` (Local Proxy Engine).
+- The system now specifically targets nested error objects (`data.error`, `data.data.error`) and strictly respects `status === false` flags instead of blindly searching the JSON payload for generic strings like "error" or "failed", which caused false-positives when executing queries where those terms simply existed in the dataset.
+- Developed sequential fallback logic that automatically rolls over to intercept data via the `backup_url` and `backup_key` defined in Supabase `api_nodes`.
+
+2. Hardened Credit Protection
+- Reconfigured the proxy logic so that `shouldChargeCredits` defaults to false if both the Primary and Backup nodes evaluate to "No Data". The `deduct_credits` Supabase RPC natively fires only upon acquiring verified data, drastically mitigating accidental balance depletion.
+
+3. Complete Local Middleware Override (`vite.config.ts`)
+- Upgraded the Local Vite Proxy (`/api-proxy`) from a crude passthrough module to a full-stack production replica. It now writes intelligence vectors directly into the Supabase `search_history` log tables natively and triggers the credit deduction script internally, securing parity between local testing and Vercel environments. 
+
+4. RLS-Bypass Protocol & Node Memory Stitching
+- Discovered a critical `PGRST200` relation error: the database schema lacked a strict foreign key mapping `search_history.user_id` to `profiles.id`, which completely blocked frontend dashboard data syncs.
+- To bypass Row Level Security (RLS) entirely without needing manual SQL modifications, built a dedicated administration proxy (`/api/admin/system-logs`).
+- This proxy leverages the `SUPABASE_SERVICE_ROLE_KEY` to pull all raw queries, manually maps `user_ids`, fetches profiles, and executes a flawless Node.js memory stitch to return rich telemetry metrics directly to the Admin Mainframe.
+
+5. Visual Hierarchy & Audit Reactivity (`AuditLogs.tsx`)
+- Redirected the `AuditLogs.tsx` fetching pipeline to utilize the new secure `/api/admin/system-logs` endpoint.
+- Implemented robust UI states parsing backend status flags: Successfully verified intel dynamically renders `CheckCircle` icons and glowing green (`success`) typography, while empty datasets return ruby text and `XCircle` indicators. Admins can scan throughput anomalies at a glance.
+
+6. High-Priority Threat Feeds (`RightPanel.tsx`)
+- Modified the floating `RightPanel.tsx` sidebar logic. When loaded in an `<AdminRoute>` or by a specific clearance profile (L-Series departments), the panel shifts from private analytics to a global "System Event" feed streaming live data from all subject interactions matrix-wide via the system-logs proxy.

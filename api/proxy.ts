@@ -9,10 +9,18 @@ const supabase = createClient(
 // Check if API response means "no data"
 const isNoData = (data: any, keywords: string[]) => {
   if (!data) return true
+  if (data?.error || data?.data?.error) return true
+  if (data?.status === false) return true
   const str = JSON.stringify(data).toLowerCase()
   if (Array.isArray(data) && data.length === 0) return true
   if (data?.data && Array.isArray(data.data) && data.data.length === 0) return true
-  return keywords.some(k => str.includes(k.toLowerCase()))
+  
+  // Remove overly broad keywords from the raw string search
+  const safeKeywords = keywords.filter(k => 
+    k.toLowerCase() !== 'error' && k.toLowerCase() !== 'failed'
+  );
+  const allKeywords = [...safeKeywords, 'not available', 'no information found']
+  return allKeywords.some(k => str.includes(k.toLowerCase()))
 }
 
 // Build final URL helper
@@ -130,7 +138,7 @@ export default async function handler(
               query: input,
               case_id: caseId || null,
               cost: 0,
-              status: 'no_data',
+              status: 'failed',
               node_id: nodeId,
               latency: latency,
               result_summary: { preview: 'No data found (Both primary & backup)', fields: 0 }
@@ -147,7 +155,7 @@ export default async function handler(
             query: input,
             case_id: caseId || null,
             cost: 0,
-            status: 'no_data',
+            status: 'failed',
             node_id: nodeId,
             latency: latency,
             result_summary: { preview: 'No data found', fields: 0 }

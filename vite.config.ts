@@ -21,6 +21,21 @@ export default defineConfig({
     {
       name: 'api-proxy-middleware',
       configureServer(server) {
+        const isNoData = (data: any, keywords: string[]) => {
+          if (!data) return true;
+          if (data?.error || data?.data?.error) return true;
+          if (data?.status === false) return true;
+          const str = JSON.stringify(data).toLowerCase();
+          if (Array.isArray(data) && data.length === 0) return true;
+          if (data?.data && Array.isArray(data.data) && data.data.length === 0) return true;
+          
+          const safeKeywords = keywords.filter(k => 
+            k.toLowerCase() !== 'error' && k.toLowerCase() !== 'failed'
+          );
+          const allKeywords = [...safeKeywords, 'not available', 'no information found'];
+          return allKeywords.some(k => str.includes(k.toLowerCase()));
+        };
+
         // ─── INTELLIGENCE PROXY ───────────────────────────────────────────
         server.middlewares.use('/api-proxy', async (req: any, res: any) => {
           const url = new URL(req.url || '', `http://${req.headers.host}`);
@@ -73,7 +88,7 @@ export default defineConfig({
             req.on('end', async () => {
               try {
                 const body = Buffer.concat(chunks).toString();
-                const { nodeId, input } = JSON.parse(body);
+                const { nodeId, input, userId, caseId } = JSON.parse(body);
                 
                 if (!nodeId || !input) {
                   res.statusCode = 400;
@@ -86,9 +101,10 @@ export default defineConfig({
                 const { data: node, error } = await supabase
                   .from('api_nodes')
                   .select(`
-                    url, key, method, name,
+                    id, url, key, method, name, module, action,
                     node_type, base_url, key_param, input_param,
-                    headers, body_template, auth_type
+                    headers, body_template, auth_type,
+                    backup_key, backup_url, backup_base_url, credit_cost, no_data_keywords
                   `)
                   .eq('id', nodeId)
                   .single();
@@ -144,6 +160,13 @@ export default defineConfig({
                   fetchHeaders = { ...fetchHeaders, ...node.headers };
                 }
 
+                console.log(`[LOCAL_PROXY] Primary Handshake: ${finalUrl.split('?')[0]}`);
+                const startTime = Date.now();
+                let finalData: any = null;
+                let shouldChargeCredits = true;
+                let latency = 0;
+                const keywords = node.no_data_keywords || ['not found', 'no data', 'invalid', 'no result', '[]', '{}'];
+
                 const fetchOptions: any = { method, headers: fetchHeaders };
                 if (method === 'POST' && node.body_template) {
                   fetchOptions.body = node.body_template
@@ -153,16 +176,93 @@ export default defineConfig({
                     .replace('{query}', input);
                 }
 
-                console.log(`[LOCAL_PROXY] Handshake: ${finalUrl.split('?')[0]}`);
-                
-                const response = await fetch(finalUrl, fetchOptions);
-                const data = await response.json();
-                
-                res.statusCode = response.status;
+                const primaryRes = await fetch(finalUrl, fetchOptions);
+                finalData = await primaryRes.json();
+                latency = Date.now() - startTime;
+
+                if (isNoData(finalData, keywords)) {
+                  // Try backup if available
+                  if (node.backup_key || node.backup_url) {
+                    let backupFinalUrl = '';
+                    const isBackupKeyMode = node.node_type === 'key' || (!node.backup_url && node.backup_key && node.backup_base_url);
+                    if (isBackupKeyMode) {
+                      const keyParam = node.key_param || 'key';
+                      const inputParam = node.input_param || 'term';
+                      const base = node.backup_base_url || node.base_url;
+                      const separator = base.includes('?') ? '&' : '?';
+                      backupFinalUrl = `${base}${separator}${keyParam}=${encodeURIComponent(node.backup_key || node.key)}&${inputParam}=${encodeURIComponent(input)}`;
+                    } else {
+                      backupFinalUrl = (node.backup_url || node.url)
+                        .replace('{term}', encodeURIComponent(input))
+                        .replace('{{input}}', encodeURIComponent(input))
+                        .replace('{input}', encodeURIComponent(input))
+                        .replace('{mobile}', encodeURIComponent(input))
+                        .replace('{number}', encodeURIComponent(input))
+                        .replace('{query}', encodeURIComponent(input))
+                        .replace('{phone}', encodeURIComponent(input));
+                    }
+
+                    let backupHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+                    if (node.auth_type === 'bearer' && (node.backup_key || node.key)) {
+                      backupHeaders['Authorization'] = `Bearer ${node.backup_key || node.key}`;
+                    }
+                    if (node.headers && typeof node.headers === 'object') {
+                      backupHeaders = { ...backupHeaders, ...node.headers };
+                    }
+
+                    console.log(`[LOCAL_PROXY] Backup Handshake: ${backupFinalUrl.split('?')[0]}`);
+                    const backupRes = await fetch(backupFinalUrl, { method, headers: backupHeaders });
+                    const backupData = await backupRes.json();
+                    latency = Date.now() - startTime;
+
+                    if (isNoData(backupData, keywords)) {
+                      shouldChargeCredits = false;
+                      await supabase.from('search_history').insert({
+                        user_id: userId, module: node.module, action: node.action, query: input,
+                        case_id: caseId || null, cost: 0, status: 'failed', node_id: nodeId, latency: latency,
+                        result_summary: { preview: 'No data found (Both primary & backup)', fields: 0 }
+                      });
+                      res.statusCode = 200;
+                      res.setHeader('Content-Type', 'application/json');
+                      res.end(JSON.stringify({ noData: true, message: 'No intelligence found for this target.', creditsCharged: 0 }));
+                      return;
+                    }
+                    finalData = backupData;
+                  } else {
+                    shouldChargeCredits = false;
+                    await supabase.from('search_history').insert({
+                      user_id: userId, module: node.module, action: node.action, query: input,
+                      case_id: caseId || null, cost: 0, status: 'failed', node_id: nodeId, latency: latency,
+                      result_summary: { preview: 'No data found', fields: 0 }
+                    });
+                    res.statusCode = 200;
+                    res.setHeader('Content-Type', 'application/json');
+                    res.end(JSON.stringify({ noData: true, message: 'No intelligence found for this target.', creditsCharged: 0 }));
+                    return;
+                  }
+                }
+
+                if (shouldChargeCredits && userId && node.credit_cost > 0) {
+                  await supabase.rpc('deduct_credits', { p_user_id: userId, p_amount: node.credit_cost });
+                }
+
+                await supabase.from('search_history').insert({
+                  user_id: userId, module: node.module, action: node.action, query: input,
+                  case_id: caseId || null, cost: shouldChargeCredits ? (node.credit_cost || 0) : 0, status: 'success', 
+                  node_id: nodeId, latency: latency,
+                  result_summary: { preview: JSON.stringify(finalData).substring(0, 300), fields: Object.keys(finalData?.data?.[0] || finalData || {}).length }
+                });
+
+                res.statusCode = 200;
                 res.setHeader('Content-Type', 'application/json');
-                res.end(JSON.stringify({ data, nodeName: node.name }));
+                res.end(JSON.stringify({ data: finalData, nodeName: node.name, creditsCharged: shouldChargeCredits ? node.credit_cost : 0 }));
               } catch (innerErr: any) {
                 console.error("[PROXY_INNER_FAULT]", innerErr.message);
+                await supabase.from('search_history').insert({
+                  user_id: userId || null, module: 'UNKNOWN', action: 'UNKNOWN', query: input || 'UNKNOWN',
+                  case_id: caseId || null, cost: 0, status: 'failed', 
+                  result_summary: { preview: `Error: ${innerErr.message}`, fields: 0 }
+                }).catch(() => {});
                 res.statusCode = 500;
                 res.end(JSON.stringify({ error: innerErr.message }));
               }
@@ -257,6 +357,55 @@ export default defineConfig({
             console.error("[ADMIN_API_CRITICAL]", err.message);
             res.statusCode = 500;
             res.end(JSON.stringify({ error: err.message }));
+          }
+        });
+
+        // ─── ADMIN PROTOCOL: SYSTEM AUDIT LOGS ─────────────────────────────
+        server.middlewares.use('/api/admin/system-logs', async (req: any, res: any) => {
+          if (req.method !== 'GET') {
+            res.statusCode = 405;
+            res.end(JSON.stringify({ error: 'Method not allowed' }));
+            return;
+          }
+
+          try {
+            const { data: logs, error: logsError } = await supabase
+              .from('search_history')
+              .select('*')
+              .order('created_at', { ascending: false })
+              .limit(50);
+              
+            if (logsError) throw logsError;
+
+            // Extract unique user_ids
+            const userIds = [...new Set(logs.map((l: any) => l.user_id).filter(Boolean))];
+            
+            // Fetch associated profiles
+            let profilesDict: Record<string, string> = {};
+            if (userIds.length > 0) {
+              const { data: profiles, error: pError } = await supabase
+                .from('profiles')
+                .select('id, full_name')
+                .in('id', userIds);
+                
+              if (!pError && profiles) {
+                profiles.forEach((p: any) => { profilesDict[p.id] = p.full_name; });
+              }
+            }
+
+            // Stitch profiles into log objects
+            const data = logs.map((log: any) => ({
+              ...log,
+              profiles: log.user_id && profilesDict[log.user_id] ? { full_name: profilesDict[log.user_id] } : null
+            }));
+            
+            res.statusCode = 200;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ data }));
+          } catch (err: any) {
+             console.error("[ADMIN_LOG_FAULT]", err.message);
+             res.statusCode = 500;
+             res.end(JSON.stringify({ error: err.message }));
           }
         });
       }
