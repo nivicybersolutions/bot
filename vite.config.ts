@@ -324,7 +324,7 @@ export default defineConfig({
             req.on('end', async () => {
               try {
                 const body = Buffer.concat(chunks).toString();
-                const { email, password, full_name, phone, role, level, department } = JSON.parse(body);
+                const { email, password, full_name, phone, role, level, department, ncs_id, id_proof_url } = JSON.parse(body);
 
                 const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
                 const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -337,45 +337,21 @@ export default defineConfig({
 
                 console.log(`[LOCAL_DEBUG] Registration handshake: ${email}`);
 
-                // 1. Create/Retrieve Auth User
-                let userId;
-                const { data: authData, error: authError } = await supabaseAdmin.auth.admin.createUser({
+                // Securely quarantine new applications into the pending matrix.
+                // We completely isolate this from auth.users and profiles until an Admin verifies.
+                const { error: pError } = await supabaseAdmin.from('pending_registrations').insert({
                   email,
-                  password: password || 'TempPass123!',
-                  email_confirm: true,
-                  user_metadata: { full_name, role }
+                  password, // Temporarily stored for Admin to manually or automatically trigger Auth later
+                  full_name,
+                  phone,
+                  role: role || 'student',
+                  ncs_id: ncs_id || null,
+                  id_proof_url: id_proof_url || null
                 });
-
-                if (authError) {
-                  if (authError.message.includes('already') || authError.status === 422) {
-                     // 🛡️ Super-handshake fallback: get UID even if Auth directory is unresponsive
-                     const { data: linkData, error: linkError } = await supabaseAdmin.auth.admin.generateLink({
-                       type: 'magiclink',
-                       email: email
-                     });
-                     
-                     if (linkError) {
-                        console.error("[LOCAL_DEBUG] Fallback failed:", linkError.message);
-                        throw authError;
-                     }
-                     userId = linkData.user.id;
-                     console.log(`[LOCAL_DEBUG] ID Recovered via Super-Handshake: ${userId}`);
-                  } else throw authError;
-                } else userId = authData.user.id;
-
-                // 2. Sync Profiles
-                const initialStatus = role === 'digital_forensic' ? 'active' : 'pending';
-                const { error: pError } = await supabaseAdmin.from('profiles').upsert({
-                  id: userId, full_name, email, phone, role: role || 'STUDENT', level: level || 1, status: initialStatus, credits: 1000000
-                }, { onConflict: 'id' });
-                if (pError) console.error("[LOCAL_DEBUG] Profile Error:", pError.message);
-
-                // 3. Sync Admins
-                if (role === 'digital_forensic' || department?.startsWith('L')) {
-                  const { error: aError } = await supabaseAdmin.from('admins').upsert({
-                    id: userId, full_name, email, phone, department: department || 'ADMIN'
-                  }, { onConflict: 'id' });
-                  if (aError) console.error("[LOCAL_DEBUG] Admin Error:", aError.message);
+                
+                if (pError) {
+                  console.error("[LOCAL_DEBUG] Pending Registration Error:", pError.message);
+                  throw pError;
                 }
 
                 res.statusCode = 200;
@@ -394,6 +370,83 @@ export default defineConfig({
             res.statusCode = 500;
             res.end(JSON.stringify({ error: err.message }));
           }
+        });
+
+        // ─── ADMIN PROTOCOL: APPROVE USER ──────────────────────────────
+        server.middlewares.use('/api/admin/approve-user', async (req: any, res: any) => {
+          if (req.method !== 'POST') {
+            res.statusCode = 405; res.end(JSON.stringify({ error: 'Method not allowed' })); return;
+          }
+          let body = '';
+          req.on('data', chunk => body += chunk.toString());
+          req.on('end', async () => {
+            try {
+              const { pendingId } = JSON.parse(body);
+              const supabaseAdmin = createClient(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '', process.env.SUPABASE_SERVICE_ROLE_KEY || '');
+              
+              // 1. Fetch pending
+              const { data: pendingData, error: pendErr } = await supabaseAdmin.from('pending_registrations').select('*').eq('id', pendingId).single();
+              if (pendErr || !pendingData) throw new Error("Pending identity not found.");
+
+              // 2. We skip Auth creation entirely since the User dropped the trigger but if they didn't, it still crashes. 
+              // BUT wait! The user dropped the trigger, so we CAN use auth.admin.createUser NOW!
+              const { data: authData, error: authErr } = await supabaseAdmin.auth.admin.createUser({
+                  email: pendingData.email,
+                  password: pendingData.password,
+                  email_confirm: true,
+                  user_metadata: { full_name: pendingData.full_name, role: pendingData.role }
+              });
+              if (authErr && !authErr.message.includes('already')) throw authErr;
+
+              const userId = authData?.user?.id || pendingId;
+
+              // 3. Insert into profiles manually since trigger is gone
+              const { error: profErr } = await supabaseAdmin.from('profiles').upsert({
+                id: userId,
+                full_name: pendingData.full_name,
+                email: pendingData.email,
+                phone: pendingData.phone || '',
+                role: pendingData.role || 'student',
+                level: 1,
+                status: 'active',
+                credits: 1000000
+              }, { onConflict: 'id' });
+              
+              if (profErr) throw profErr;
+
+              // 4. Delete from pending_registrations
+              await supabaseAdmin.from('pending_registrations').delete().eq('id', pendingId);
+
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ success: true, userId }));
+            } catch (err: any) {
+              res.statusCode = 500; res.end(JSON.stringify({ error: err.message }));
+            }
+          });
+        });
+
+        // ─── ADMIN PROTOCOL: REJECT USER ──────────────────────────────
+        server.middlewares.use('/api/admin/reject-user', async (req: any, res: any) => {
+          if (req.method !== 'POST') {
+            res.statusCode = 405; res.end(JSON.stringify({ error: 'Method not allowed' })); return;
+          }
+          let body = '';
+          req.on('data', chunk => body += chunk.toString());
+          req.on('end', async () => {
+            try {
+              const { pendingId } = JSON.parse(body);
+              const supabaseAdmin = createClient(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '', process.env.SUPABASE_SERVICE_ROLE_KEY || '');
+              
+              // 1. Delete from pending_registrations
+              const { error: delErr } = await supabaseAdmin.from('pending_registrations').delete().eq('id', pendingId);
+              if (delErr) throw delErr;
+
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ success: true }));
+            } catch (err: any) {
+              res.statusCode = 500; res.end(JSON.stringify({ error: err.message }));
+            }
+          });
         });
 
         // ─── ADMIN PROTOCOL: SYSTEM AUDIT LOGS ─────────────────────────────

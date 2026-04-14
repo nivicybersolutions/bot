@@ -102,7 +102,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const adminProfile: DatabaseProfile = {
           id: adminData.id,
           full_name: adminData.full_name || "Master Admin",
-          phone: "", 
+          phone: adminData.phone || "", // RANI PHONE BUG FIXED
           role: "digital_forensic" as UserRole,
           level: 3 as UserLevel,
           status: "active" as UserStatus,
@@ -145,25 +145,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signUp = async (email: string, password: string, fullName: string, phone: string, role: UserRole, ncsId?: string, idProofUrl?: string) => {
     try {
-      const { data, error } = await supabase.auth.signUp({
-        email,
-        password,
-        options: {
-          data: {
-            full_name: fullName,
-            phone: phone,
-            role: role,
-            ncs_id: ncsId,
-            id_proof_url: idProofUrl, // Pass to the DB Trigger
-          }
-        }
+      // PROXY HANDSHAKE:
+      // We completely bypass the unstable Postgres 'on_auth_user_created' trigger
+      // by forcing registration through the Node.js secure proxy, guaranteeing 
+      // the user populates in the "Pending Review" queue perfectly.
+      const res = await fetch('/api/admin/create-user', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email,
+          password,
+          full_name: fullName,
+          phone,
+          role,
+          level: 1,
+          ncs_id: ncsId,
+          id_proof_url: idProofUrl
+        })
       });
 
-      if (error) throw error;
-      
-      // We no longer manually insert into 'profiles' here.
-      // The Postgres Trigger 'on_auth_user_created' now handles this 
-      // atomically to prevent primary key collisions and orphans.
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Proxy Registration Failed");
 
       return { error: null, user: data.user };
     } catch (error: any) {

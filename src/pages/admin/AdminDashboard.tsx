@@ -80,14 +80,13 @@ const AdminDashboard = () => {
       console.log("[DIAGNOSTIC] Initializing Dashboard Sync...");
       
       const { count: userCount, error: userError } = await supabase.from('profiles').select('*', { count: 'exact', head: true });
-      const { count: pendingCount, error: pendingError } = await supabase.from('profiles').select('*', { count: 'exact', head: true }).eq('status', 'pending');
+      const { count: pendingCount, error: pendingError } = await supabase.from('pending_registrations').select('*', { count: 'exact', head: true });
       const { data: creditData } = await supabase.from('profiles').select('credits');
       const { count: nodeCount } = await supabase.from('api_nodes').select('*', { count: 'exact', head: true });
 
       const { data: pendingList, error: listError } = await supabase
-        .from('profiles')
+        .from('pending_registrations')
         .select('*')
-        .eq('status', 'pending')
         .limit(3);
 
       // LIVE CHART DATA: Last 7 Days searches
@@ -144,9 +143,16 @@ const AdminDashboard = () => {
 
   const handleApprove = async (id: string, name: string) => {
     try {
-      const { error } = await supabase.from('profiles').update({ status: 'active' }).eq('id', id);
-      if (error) throw error;
-      toast.success(`${name} access granted.`);
+      const { data: { session } } = await supabase.auth.getSession();
+      const response = await fetch('/api/admin/approve-user', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session?.access_token}` },
+        body: JSON.stringify({ pendingId: id })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Approval failed.");
+      
+      toast.success(`${name} access granted & Auth generated.`);
       fetchData();
     } catch (err: any) {
       toast.error(err.message || "Failed to approve user.");
@@ -159,13 +165,13 @@ const AdminDashboard = () => {
       
       const { data: { session } } = await supabase.auth.getSession();
       
-      const response = await fetch('/api/admin/delete-user', {
+      const response = await fetch('/api/admin/reject-user', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${session?.access_token}`
         },
-        body: JSON.stringify({ userId: id })
+        body: JSON.stringify({ pendingId: id })
       });
 
       const data = await response.json();
