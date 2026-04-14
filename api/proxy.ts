@@ -6,6 +6,37 @@ const supabase = createClient(
   process.env.SUPABASE_SERVICE_ROLE_KEY!
 )
 
+// Check if API response means "no data"
+const isNoData = (data: any, keywords: string[]) => {
+  if (!data) return true
+  const str = JSON.stringify(data).toLowerCase()
+  if (Array.isArray(data) && data.length === 0) return true
+  if (data?.data && Array.isArray(data.data) && data.data.length === 0) return true
+  return keywords.some(k => str.includes(k.toLowerCase()))
+}
+
+// Build final URL helper
+const buildFinalUrl = (
+  nodeUrl: string | null,
+  apiKey: string | null, 
+  baseUrl: string | null,
+  nodeType: string,
+  keyParam: string,
+  inputParam: string,
+  input: string
+) => {
+  if (nodeType === 'key' || (!nodeUrl && apiKey && baseUrl)) {
+    const sep = baseUrl!.includes('?') ? '&' : '?'
+    return `${baseUrl}${sep}${keyParam}=${apiKey}&${inputParam}=${encodeURIComponent(input)}`
+  }
+  return (nodeUrl || '')
+    .replace('{term}', encodeURIComponent(input))
+    .replace('{{input}}', encodeURIComponent(input))
+    .replace('{input}', encodeURIComponent(input))
+    .replace('{mobile}', encodeURIComponent(input))
+    .replace('{query}', encodeURIComponent(input))
+}
+
 export default async function handler(
   req: VercelRequest,
   res: VercelResponse
@@ -19,19 +50,21 @@ export default async function handler(
     return res.status(405).json({ error: 'Method not allowed' })
   }
 
+  const startTime = Date.now()
+  const { nodeId, input, userId, caseId } = req.body
+
+  if (!nodeId || !input) {
+    return res.status(400).json({ error: 'Missing nodeId or input' })
+  }
+
   try {
-    const { nodeId, input } = req.body
-
-    if (!nodeId || !input) {
-      return res.status(400).json({ error: 'Missing nodeId or input' })
-    }
-
     const { data: node, error } = await supabase
       .from('api_nodes')
       .select(`
-        url, key, method, name,
+        id, name, url, key, method, module, action,
         node_type, base_url, key_param, input_param,
-        headers, body_template, auth_type
+        headers, body_template, auth_type,
+        backup_key, backup_url, backup_base_url, credit_cost, no_data_keywords
       `)
       .eq('id', nodeId)
       .single()
@@ -40,97 +73,135 @@ export default async function handler(
       return res.status(404).json({ error: 'Node not found' })
     }
 
-    let finalUrl = ''
-    const method = node.method || 'GET'
+    const keywords = node.no_data_keywords || ['not found', 'no data', 'invalid', 'no result', '[]', '{}']
+    
+    // Primary call
+    const primaryUrl = buildFinalUrl(
+      node.url, node.key, node.base_url,
+      node.node_type, node.key_param || 'key', 
+      node.input_param || 'term', input
+    )
+    
+    let finalData: any = null
+    let shouldChargeCredits = true
+    let latency = 0
 
-    // Determine mode
-    const isKeyMode = node.node_type === 'key' || 
-                      (!node.url && node.key && node.base_url)
-
-    if (isKeyMode) {
-      // KEY MODE: build URL from parts
-      const keyParam   = node.key_param   || 'key'
-      const inputParam = node.input_param || 'term'
-      const base       = node.base_url
-
-      if (!base) {
-        return res.status(400).json({
-          error: 'Node is in key mode but base_url is missing. ' +
-                 'Please add base_url in Supabase api_nodes table.'
-        })
-      }
-
-      if (!node.key) {
-        return res.status(400).json({
-          error: 'Node is in key mode but key is missing. ' +
-                 'Please add the API key in Supabase api_nodes table.'
-        })
-      }
-
-      // Check if base_url already has query params
-      const separator = base.includes('?') ? '&' : '?'
-      finalUrl = `${base}${separator}${keyParam}=${encodeURIComponent(node.key)}&${inputParam}=${encodeURIComponent(input)}`
-
-    } else {
-      // URL MODE: replace placeholder in template
-      if (!node.url) {
-        return res.status(400).json({ error: 'Node has no url configured' })
-      }
-
-      finalUrl = node.url
-        .replace('{term}',    encodeURIComponent(input))
-        .replace('{{input}}', encodeURIComponent(input))
-        .replace('{input}',   encodeURIComponent(input))
-        .replace('{mobile}',  encodeURIComponent(input))
-        .replace('{number}',  encodeURIComponent(input))
-        .replace('{query}',   encodeURIComponent(input))
-        .replace('{phone}',   encodeURIComponent(input))
-    }
-
-    // Build headers
-    let fetchHeaders: Record<string, string> = {
-      'Content-Type': 'application/json'
-    }
-
-    // If auth_type is bearer, add Authorization header
-    if (node.auth_type === 'bearer' && node.key) {
-      fetchHeaders['Authorization'] = `Bearer ${node.key}`
-    }
-
-    // Merge any custom headers from DB
-    if (node.headers && typeof node.headers === 'object') {
-      fetchHeaders = { ...fetchHeaders, ...node.headers }
-    }
-
-    const startTime = Date.now()
-
-    const fetchOptions: RequestInit = {
-      method,
-      headers: fetchHeaders,
-    }
-
-    // For POST requests use body_template if provided
-    if (method === 'POST' && node.body_template) {
-      fetchOptions.body = node.body_template
-        .replace('{term}',    input)
-        .replace('{input}',   input)
-        .replace('{mobile}',  input)
-        .replace('{query}',   input)
-    }
-
-    const apiRes = await fetch(finalUrl, fetchOptions)
-    const latency = Date.now() - startTime
-
-    if (!apiRes.ok) {
-      return res.status(apiRes.status).json({
-        error: `API returned HTTP ${apiRes.status}`
+    try {
+      const primaryRes = await fetch(primaryUrl, { 
+        method: node.method || 'GET',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(node.auth_type === 'bearer' && node.key ? { 'Authorization': `Bearer ${node.key}` } : {}),
+          ...(typeof node.headers === 'object' ? node.headers : {})
+        }
       })
-    }
+      finalData = await primaryRes.json()
+      latency = Date.now() - startTime
 
-    const data = await apiRes.json()
-    return res.status(200).json({ data, latency, nodeName: node.name })
+      if (isNoData(finalData, keywords)) {
+        // Try backup if available
+        if (node.backup_key || node.backup_url) {
+          const backupUrl = buildFinalUrl(
+            node.backup_url || node.url,
+            node.backup_key || node.key,
+            node.backup_base_url || node.base_url,
+            node.node_type,
+            node.key_param || 'key',
+            node.input_param || 'term',
+            input
+          )
+          const backupRes = await fetch(backupUrl, { 
+            method: node.method || 'GET',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(node.auth_type === 'bearer' && node.key ? { 'Authorization': `Bearer ${node.key}` } : {}),
+              ...(typeof node.headers === 'object' ? node.headers : {})
+            }
+          })
+          const backupData = await backupRes.json()
+          latency = Date.now() - startTime
+
+          if (isNoData(backupData, keywords)) {
+            shouldChargeCredits = false
+            await supabase.from('search_history').insert({
+              user_id: userId,
+              module: node.module,
+              action: node.action,
+              query: input,
+              case_id: caseId || null,
+              cost: 0,
+              status: 'no_data',
+              node_id: nodeId,
+              latency: latency,
+              result_summary: { preview: 'No data found (Both primary & backup)', fields: 0 }
+            })
+            return res.status(200).json({ noData: true, message: 'No intelligence found for this target.', creditsCharged: 0 })
+          }
+          finalData = backupData
+        } else {
+          shouldChargeCredits = false
+          await supabase.from('search_history').insert({
+            user_id: userId,
+            module: node.module,
+            action: node.action,
+            query: input,
+            case_id: caseId || null,
+            cost: 0,
+            status: 'no_data',
+            node_id: nodeId,
+            latency: latency,
+            result_summary: { preview: 'No data found', fields: 0 }
+          })
+          return res.status(200).json({ noData: true, message: 'No intelligence found for this target.', creditsCharged: 0 })
+        }
+      }
+
+      // Deduct credits only if real data returned
+      if (shouldChargeCredits && userId && node.credit_cost > 0) {
+        await supabase.rpc('deduct_credits', {
+          p_user_id: userId,
+          p_amount: node.credit_cost
+        })
+      }
+
+      // Final log
+      await supabase.from('search_history').insert({
+        user_id: userId,
+        module: node.module,
+        action: node.action,
+        query: input,
+        case_id: caseId || null,
+        cost: shouldChargeCredits ? (node.credit_cost || 0) : 0,
+        status: 'success',
+        node_id: nodeId,
+        latency: latency,
+        result_summary: {
+          preview: JSON.stringify(finalData).substring(0, 300),
+          fields: Object.keys(finalData?.data?.[0] || finalData || {}).length
+        }
+      })
+
+      return res.status(200).json({ data: finalData, latency, nodeName: node.name, creditsCharged: shouldChargeCredits ? node.credit_cost : 0 })
+
+    } catch (apiErr: any) {
+      latency = Date.now() - startTime
+      await supabase.from('search_history').insert({
+        user_id: userId,
+        module: node.module,
+        action: node.action,
+        query: input,
+        case_id: caseId || null,
+        cost: 0,
+        status: 'failed',
+        node_id: nodeId,
+        latency: latency,
+        result_summary: { preview: `Error: ${apiErr.message}`, fields: 0 }
+      })
+      return res.status(500).json({ error: apiErr.message })
+    }
 
   } catch (err: any) {
     return res.status(500).json({ error: err.message })
   }
 }
+

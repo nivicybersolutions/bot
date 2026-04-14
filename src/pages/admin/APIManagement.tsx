@@ -63,6 +63,14 @@ interface Node {
   base_url?: string;
   key_param?: string;
   input_param?: string;
+  backup_key?: string;
+  backup_url?: string;
+  backup_base_url?: string;
+  credit_cost?: number;
+  no_data_keywords?: string[];
+  health_status?: string;
+  last_health_check?: string;
+  consecutive_failures?: number;
 }
 
 // --- HELPERS ---
@@ -98,7 +106,15 @@ const mapDbToNode = (dbNode: any): Node => ({
   node_type: dbNode.node_type || 'url',
   base_url: dbNode.base_url,
   key_param: dbNode.key_param,
-  input_param: dbNode.input_param
+  input_param: dbNode.input_param,
+  backup_key: dbNode.backup_key,
+  backup_url: dbNode.backup_url,
+  backup_base_url: dbNode.backup_base_url,
+  credit_cost: dbNode.credit_cost || 0,
+  no_data_keywords: dbNode.no_data_keywords || [],
+  health_status: dbNode.health_status,
+  last_health_check: dbNode.last_health_check,
+  consecutive_failures: dbNode.consecutive_failures || 0
 });
 
 const mapNodeToDb = (node: Node) => ({
@@ -122,7 +138,15 @@ const mapNodeToDb = (node: Node) => ({
   node_type: node.node_type,
   base_url: node.base_url,
   key_param: node.key_param,
-  input_param: node.input_param
+  input_param: node.input_param,
+  backup_key: node.backup_key,
+  backup_url: node.backup_url,
+  backup_base_url: node.backup_base_url,
+  credit_cost: node.credit_cost,
+  no_data_keywords: node.no_data_keywords,
+  health_status: node.health_status,
+  last_health_check: node.last_health_check,
+  consecutive_failures: node.consecutive_failures
 });
 
 const getHostname = (url: string) => {
@@ -650,13 +674,22 @@ const APIManagement = () => {
                           <Network size={15} />
                         </div>
                         <div>
-                          <h3 className="text-xs font-black tracking-widest uppercase mb-1">{node.name}</h3>
+                          <div className="flex items-center gap-2 mb-1">
+                            <h3 className="text-xs font-black tracking-widest uppercase">{node.name}</h3>
+                            <div className={`w-2 h-2 rounded-full ${node.health_status === 'healthy' ? 'bg-green-500 animate-pulse shadow-[0_0_8px_#22c55e]' : node.health_status === 'failed' ? 'bg-red-500 shadow-[0_0_8px_#ef4444]' : 'bg-yellow-500 shadow-[0_0_8px_#eab308]'}`} title={`Health: ${node.health_status || 'unknown'}`} />
+                          </div>
                           <div className="flex items-center gap-1.5">
                             <div className={`w-1.5 h-1.5 rounded-full ${node.status === 'CONNECTED' ? 'bg-primary shadow-[0_0_5px_#a8f0c6]' : node.status === 'PENDING' ? 'bg-yellow-400 animate-pulse' : node.status === 'ERROR' ? 'bg-red-500' : 'bg-zinc-600'}`} />
                             <span className="text-[9px] text-zinc-400 uppercase font-black tracking-widest">
                                {node.status === 'CONNECTED' ? 'Live' : node.status === 'PENDING' ? 'Syncing...' : node.status === 'ERROR' ? 'Protocol Error' : 'Offline'}
                             </span>
+                            {node.consecutive_failures > 0 && (
+                              <span className="text-[8px] text-red-500 font-bold ml-1 uppercase">[{node.consecutive_failures} FAILURES]</span>
+                            )}
                           </div>
+                          {node.last_health_check && (
+                            <p className="text-[7px] text-zinc-600 uppercase font-bold mt-1 tracking-tighter">Checked {formatDistanceToNow(new Date(node.last_health_check), { addSuffix: true })}</p>
+                          )}
                         </div>
                       </div>
 
@@ -672,12 +705,15 @@ const APIManagement = () => {
 
                       {/* Right: Response & Controls */}
                       <div className="flex items-center gap-5 flex-shrink-0">
-                        {node.status === 'CONNECTED' && (
-                          <div className="flex flex-col items-end w-16">
-                            <p className="text-[8px] text-zinc-500 uppercase font-bold mb-0.5 tracking-widest">Latency</p>
-                            <p className="text-[11px] font-black tracking-wider text-primary drop-shadow-[0_0_5px_rgba(168,240,198,0.4)]">{node.latency}ms</p>
-                          </div>
-                        )}
+                        <div className="flex flex-col items-end w-20">
+                          {node.status === 'CONNECTED' && (
+                            <>
+                              <p className="text-[8px] text-zinc-500 uppercase font-bold mb-0.5 tracking-widest">Latency</p>
+                              <p className="text-[11px] font-black tracking-wider text-primary drop-shadow-[0_0_5px_rgba(168,240,198,0.4)]">{node.latency}ms</p>
+                            </>
+                          )}
+                          <p className="text-[8px] text-amber-500 font-bold mt-0.5 tracking-tighter uppercase">{node.credit_cost > 0 && `${node.credit_cost} Credits`}</p>
+                        </div>
                         <div className="flex items-center gap-2" onClick={e => e.stopPropagation()}>
                           <button 
                             onClick={() => handleTestNode(node.id)}
@@ -1037,6 +1073,61 @@ const APIManagement = () => {
                     />
                   )}
                 </div>
+              </div>
+
+              {/* COST & PROTECTION */}
+              <div className="space-y-4 pt-4 border-t border-white/5">
+                 <div className="grid grid-cols-2 gap-4">
+                   <div className="space-y-2">
+                     <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Credit Cost</label>
+                     <input 
+                       type="number"
+                       value={editingNode.credit_cost || 0}
+                       onChange={e => setEditingNode({ ...editingNode, credit_cost: parseInt(e.target.value) || 0 })}
+                       className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-xs font-bold text-amber-500 outline-none focus:border-amber-500/30"
+                     />
+                   </div>
+                   <div className="space-y-2">
+                     <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">No-Data Keywords</label>
+                     <input 
+                       value={(editingNode.no_data_keywords || []).join(', ')}
+                       onChange={e => setEditingNode({ ...editingNode, no_data_keywords: e.target.value.split(',').map(s => s.trim()).filter(Boolean) })}
+                       placeholder="not found, invalid, []..."
+                       className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-[10px] font-bold text-zinc-400 outline-none"
+                     />
+                   </div>
+                 </div>
+              </div>
+
+              {/* BACKUP NODE CONFIG */}
+              <div className="space-y-4 pt-4 border-t border-white/5">
+                 <label className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Failover Backup Node (Secondary)</label>
+                 <div className="space-y-3">
+                   <div className="space-y-1.5">
+                     <label className="text-[8px] font-black text-zinc-600 uppercase tracking-widest ml-1">Backup Key</label>
+                      <input 
+                        type={showKey ? "text" : "password"}
+                        value={editingNode.backup_key || ""}
+                        onChange={e => setEditingNode({ ...editingNode, backup_key: e.target.value })}
+                        className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-[10px] font-mono text-zinc-500 outline-none"
+                      />
+                   </div>
+                   <div className="space-y-1.5">
+                     <label className="text-[8px] font-black text-zinc-600 uppercase tracking-widest ml-1">Backup URL / Base URL</label>
+                      <input 
+                        value={editingNode.backup_url || editingNode.backup_base_url || ""}
+                        onChange={e => {
+                          if (editingNode.node_type === 'key') {
+                            setEditingNode({ ...editingNode, backup_base_url: e.target.value, backup_url: "" });
+                          } else {
+                            setEditingNode({ ...editingNode, backup_url: e.target.value, backup_base_url: "" });
+                          }
+                        }}
+                        placeholder={editingNode.node_type === 'key' ? "Backup Base URL..." : "Backup Template URL..."}
+                        className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-[10px] font-mono text-zinc-500 outline-none"
+                      />
+                   </div>
+                 </div>
               </div>
 
               {/* Latency History */}

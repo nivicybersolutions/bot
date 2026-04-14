@@ -245,12 +245,20 @@ const SubModuleLaunch = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ 
           nodeId: node.id, 
-          input: query.trim() 
+          input: query.trim(),
+          userId: profile?.id,
+          caseId: caseId || null
         })
       });
 
       const proxyData = await response.json();
       const latency = Date.now() - startTime;
+
+      if (proxyData.noData) {
+        setErrorDisplay({ title: "🔍 NO DATA FOUND", msg: "No intelligence found for this target. Credits not charged." });
+        setLoading(false);
+        return;
+      }
 
       if (!response.ok) {
         throw new Error(proxyData.error || `Intelligence Node returned HTTP ${response.status}`);
@@ -305,7 +313,7 @@ const SubModuleLaunch = () => {
         category: categoryDisplayName,
         caseId: caseId || null,
         data: finalDossier,
-        creditsUsed: actionCost,
+        creditsUsed: proxyData.creditsCharged ?? actionCost,
         latency: latency,
         timestamp: new Date().toISOString(),
       });

@@ -34,6 +34,24 @@ export function DashboardLayout() {
   const { profile, isLoading: authLoading } = useAuth();
 
   const { theme } = useTheme();
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  useEffect(() => {
+    if (!profile?.is_admin) return;
+
+    const fetchUnreadCount = async () => {
+      const { count } = await supabase
+        .from('admin_notifications')
+        .select('*', { count: 'exact', head: true })
+        .eq('read', false);
+      
+      setUnreadCount(count || 0);
+    };
+
+    fetchUnreadCount();
+    const interval = setInterval(fetchUnreadCount, 30000);
+    return () => clearInterval(interval);
+  }, [profile]);
 
   // Admin Route Guard: block non-admins from /admin/* paths
   const isAdminRoute = location.pathname.startsWith("/admin");
@@ -273,13 +291,35 @@ export function DashboardLayout() {
                     )}
                   </AnimatePresence>
 
-                  <button onClick={() => setIsRightOpen(true)} className="lg:hidden p-2 rounded-full hover:bg-white/10 text-foreground relative flex-shrink-0 ml-1">
-                    <div className="absolute top-2 right-2 w-1.5 h-1.5 bg-destructive rounded-full animate-pulse shadow-[0_0_8px_#ef4444]" />
+                  <button 
+                    onClick={() => setIsRightOpen(true)} 
+                    className="lg:hidden p-2 rounded-full hover:bg-white/10 text-foreground relative flex-shrink-0 ml-1"
+                  >
+                    {unreadCount > 0 && (
+                      <div className="absolute top-2 right-2 w-3.5 h-3.5 bg-destructive rounded-full flex items-center justify-center text-[7px] font-black text-white shadow-[0_0_8px_#ef4444] z-10">
+                        {unreadCount > 99 ? '99+' : unreadCount}
+                      </div>
+                    )}
                     <Bell className="w-5 h-5" />
                   </button>
-                  <div className="hidden lg:flex flex-col items-end pr-3 border-l border-white/10 ml-2 h-8 justify-center min-w-[100px]">
-                    <span className="text-[11px] font-mono font-bold text-white tracking-widest leading-none">{currentTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })}</span>
-                    <span className="text-[8px] font-bold text-primary/60 tracking-tighter uppercase mt-0.5">NODE_STATUS: ONLINE</span>
+
+                  <div className="hidden lg:flex items-center gap-1 ml-2">
+                    <button 
+                      onClick={() => setIsRightOpen(true)} 
+                      className="p-2 rounded-full hover:bg-white/10 text-foreground relative flex-shrink-0 group"
+                    >
+                      {unreadCount > 0 && (
+                        <div className="absolute top-1.5 right-1.5 w-3.5 h-3.5 bg-destructive rounded-full flex items-center justify-center text-[7px] font-black text-white shadow-[0_0_8px_#ef4444] group-hover:scale-110 transition-transform z-10">
+                          {unreadCount > 99 ? '99+' : unreadCount}
+                        </div>
+                      )}
+                      <Bell className="w-5 h-5" />
+                    </button>
+                    
+                    <div className="flex flex-col items-end pr-3 border-l border-white/10 ml-2 h-8 justify-center min-w-[100px]">
+                      <span className="text-[11px] font-mono font-bold text-white tracking-widest leading-none">{currentTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })}</span>
+                      <span className="text-[8px] font-bold text-primary/60 tracking-tighter uppercase mt-0.5">NODE_STATUS: ONLINE</span>
+                    </div>
                   </div>
                 </div>
               </>

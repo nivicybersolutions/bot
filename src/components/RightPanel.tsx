@@ -5,6 +5,7 @@ import { Activity, CheckCircle, XCircle, Wallet, TrendingUp, Bell, Zap } from "l
 import { toast } from "sonner";
 import { motion } from "framer-motion";
 import { Skeleton } from "@/components/ui/skeleton";
+import { formatDistanceToNow } from "date-fns";
 import avatar from "@/assets/avatar.png";
 
 const recentActivity = [
@@ -20,6 +21,38 @@ export function RightPanel() {
   const { user, profile, isLoading: authLoading } = useAuth();
   const [isLoading, setIsLoading] = useState(true);
   const [liveActivity, setLiveActivity] = useState<any[]>([]);
+  const [adminNotifications, setAdminNotifications] = useState<any[]>([]);
+
+  const fetchNotifications = async () => {
+    if (!profile?.is_admin) return;
+    try {
+      const { data } = await supabase
+        .from('admin_notifications')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(10);
+      if (data) setAdminNotifications(data);
+    } catch (e) {}
+  };
+
+  const handleMarkAsRead = async (id: string) => {
+    try {
+      const { error } = await supabase
+        .from('admin_notifications')
+        .update({ read: true })
+        .eq('id', id);
+      if (!error) {
+        setAdminNotifications(prev => prev.map(n => n.id === id ? { ...n, read: true } : n));
+        toast.success("Notification marked as read");
+      }
+    } catch (e) {}
+  };
+
+  useEffect(() => {
+    fetchNotifications();
+    const interval = setInterval(fetchNotifications, 60000);
+    return () => clearInterval(interval);
+  }, [profile]);
 
   useEffect(() => {
     const fetchRecent = async () => {
@@ -164,18 +197,38 @@ export function RightPanel() {
       </div>
 
       {/* Notifications card */}
-      <button 
-        onClick={() => toast.warning("Viewing credit alerts...")}
-        className="glass-panel rounded-2xl p-3 text-left hover:border-primary/50 transition-colors cursor-pointer block"
-      >
-        <div className="flex items-center gap-1.5 mb-2">
+      <div className="glass-panel rounded-2xl p-3 flex-shrink-0 flex flex-col overflow-hidden max-h-[250px]">
+        <div className="flex items-center gap-1.5 mb-2 px-1">
           <Bell className="w-3 h-3 text-primary" />
           <h4 className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">Alerts</h4>
-          <span className="ml-auto w-4 h-4 rounded-full bg-generic-gradient flex items-center justify-center text-[8px] font-bold text-black">3</span>
+          {adminNotifications.filter(n => !n.read).length > 0 && (
+            <span className="ml-auto w-4 h-4 rounded-full bg-destructive flex items-center justify-center text-[8px] font-bold text-white shadow-[0_0_5px_rgba(239,68,68,0.4)]">
+              {adminNotifications.filter(n => !n.read).length}
+            </span>
+          )}
         </div>
-        <p className="text-[10px] text-foreground leading-relaxed">Credits running low</p>
-        <p className="text-[9px] text-muted-foreground mt-0.5">Top up to continue searches</p>
-      </button>
+        
+        <div className="flex-1 overflow-y-auto space-y-2 pr-1 cyber-scroll">
+          {adminNotifications.length === 0 ? (
+            <div className="px-3 py-6 text-center">
+               <p className="text-[9px] text-muted-foreground font-bold uppercase tracking-widest opacity-40">No priority alerts</p>
+            </div>
+          ) : adminNotifications.map((n) => (
+            <div 
+              key={n.id} 
+              onClick={() => handleMarkAsRead(n.id)}
+              className={`p-2 rounded-xl border transition-all cursor-pointer group ${n.read ? 'bg-black/20 border-white/5 opacity-60' : 'bg-destructive/5 border-destructive/20 hover:border-destructive/40'}`}
+            >
+              <div className="flex items-center justify-between mb-1">
+                 <span className={`text-[8px] font-black uppercase tracking-widest ${n.read ? 'text-zinc-500' : 'text-destructive'}`}>{n.type?.replace(/_/g, ' ')}</span>
+                 <span className="text-[7px] text-zinc-600 font-mono">{formatDistanceToNow(new Date(n.created_at), { addSuffix: true }).replace('about ', '')}</span>
+              </div>
+              <p className={`text-[9px] leading-tight font-bold ${n.read ? 'text-zinc-400' : 'text-white'}`}>{n.node_name}</p>
+              <p className="text-[8px] text-muted-foreground line-clamp-2 mt-1 decoration-destructive/20 group-hover:underline underline-offset-4">{n.reason}</p>
+            </div>
+          ))}
+        </div>
+      </div>
 
       {/* Bottom card */}
       <motion.button 

@@ -1,0 +1,117 @@
+--mani
+
+SUMMARY OF WORK: CYBER CHITRAGUPTA INTELLIGENCE PLATFORM ENHANCEMENTS
+
+1. DATABASE & ARCHITECTURE (Supabase)
+   - Enabled 'pg_cron' and 'http' extensions for automated tasks.
+   - Updated 'search_history' schema: added action, case_id, cost, status, node_id, and latency columns.
+   - Updated 'api_nodes' schema: added backup_key, backup_url, backup_base_url, credit_cost, no_data_keywords, and health monitoring columns.
+   - Created 'admin_notifications' table with RLS (Row Level Security) for administrative tracking.
+   - Implemented SQL RPC functions: 'deduct_credits' and 'refund_credits' for atomic credit management.
+   - Configured a 30-minute automated cron job to trigger the API Health Monitor.
+
+2. BACKUP & PROXY LOGIC (api/proxy.ts)
+   - Implemented 'isNoData' detection logic using configurable keywords (e.g., "not found", "[]").
+   - Integrated automatic search logging for all execution states: 'success', 'failed', and 'no_data'.
+   - Built a failover system: the proxy now automatically attempts a backup call if the primary node yields no results.
+   - Implemented Credit Protection: users are only charged 'credit_cost' if valid intelligence is retrieved. No data = 0 charge.
+
+3. FRONTEND INTEGRATION (User Interface)
+   - Updated 'SubModuleLaunch.tsx': now sends 'userId' and 'caseId' context to the proxy and handles 'noData' responses with user-friendly alerts.
+   - Refactored 'SearchHistory.tsx': replaced static data with live Supabase logs.
+   - Implemented Smart Masking:
+     * Phones: first 5 chars + xxxxx
+     * Emails: first 3 chars + ***@domain
+     * Others: first 6 chars + xxxxxx
+   - Updated 'RecentSearches.tsx' widget: now reflects last 5 real-time activity hits on the dashboard.
+   - Updated 'APIManagement.tsx': added inputs for credit cost and backup nodes; implemented real-time health dots (pulsing green for healthy, red for failed).
+   - Sidebar/Header: Integrated a live notification badge for admins to see node alerts.
+
+4. SYSTEM MONITORING & CLEANUP
+   - Created and deployed the 'health-monitor' Supabase Edge Function.
+   - Configured handleFailure logic to auto-insert priority alerts for administrators.
+   - Cleaned local workspace: removed Deno/IDE config files causing red squiggles while ensuring the cloud logic remains active.
+
+5. MODIFIED FILES LIST
+   - api/proxy.ts (Core backend logic)
+   - src/pages/SearchHistory.tsx (History Page UI)
+   - src/components/dashboard/RecentSearches.tsx (Dashboard Widget UI)
+   - src/pages/SubModuleLaunch.tsx (Request Handler UI)
+   - src/pages/admin/APIManagement.tsx (Admin Node Editor UI)
+   - src/components/DashboardLayout.tsx (Header/Notification logic)
+   - src/components/RightPanel.tsx (Notification details)
+
+6. COMPLETE SQL MIGRATION CODE (FOR REFERENCE)
+/*
+--------------------------------------------------------------------------------
+-- FULL CYBER CHITRAGUPTA SQL BLOCK
+--------------------------------------------------------------------------------
+-- 1. ENABLE EXTENSIONS
+CREATE EXTENSION IF NOT EXISTS pg_cron;
+CREATE EXTENSION IF NOT EXISTS http;
+
+-- 2. UPGADE SEARCH HISTORY
+ALTER TABLE public.search_history 
+ADD COLUMN IF NOT EXISTS action text,
+ADD COLUMN IF NOT EXISTS case_id text,
+ADD COLUMN IF NOT EXISTS cost integer DEFAULT 0,
+ADD COLUMN IF NOT EXISTS status text DEFAULT 'success',
+ADD COLUMN IF NOT EXISTS node_id uuid,
+ADD COLUMN IF NOT EXISTS latency integer;
+
+-- 3. UPGRADE API NODES
+ALTER TABLE public.api_nodes
+ADD COLUMN IF NOT EXISTS backup_key text,
+ADD COLUMN IF NOT EXISTS backup_url text,
+ADD COLUMN IF NOT EXISTS backup_base_url text,
+ADD COLUMN IF NOT EXISTS credit_cost integer DEFAULT 0,
+ADD COLUMN IF NOT EXISTS no_data_keywords text[] DEFAULT 
+  ARRAY['not found','no data','invalid','no result','not available','error','failed','[]','{}'],
+ADD COLUMN IF NOT EXISTS health_status text DEFAULT 'unknown',
+ADD COLUMN IF NOT EXISTS last_health_check timestamptz,
+ADD COLUMN IF NOT EXISTS consecutive_failures integer DEFAULT 0,
+ADD COLUMN IF NOT EXISTS alert_sent_at timestamptz;
+
+-- 4. CREATE ADMIN NOTIFICATIONS TABLE
+CREATE TABLE IF NOT EXISTS public.admin_notifications (
+  id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
+  type text,
+  node_id uuid REFERENCES public.api_nodes(id),
+  node_name text,
+  reason text,
+  message text,
+  read boolean DEFAULT false,
+  created_at timestamptz DEFAULT now()
+);
+
+-- 5. CREDIT RPC FUNCTIONS
+CREATE OR REPLACE FUNCTION deduct_credits(p_user_id uuid, p_amount integer) 
+RETURNS void AS $$
+BEGIN
+  UPDATE public.profiles SET credits = credits - p_amount
+  WHERE id = p_user_id AND credits >= p_amount;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+CREATE OR REPLACE FUNCTION refund_credits(p_user_id uuid, p_amount integer) 
+RETURNS void AS $$
+BEGIN
+  UPDATE public.profiles SET credits = credits + p_amount
+  WHERE id = p_user_id;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- 6. SAFE RLS POLICY CREATION
+ALTER TABLE public.admin_notifications ENABLE ROW LEVEL SECURITY;
+DO $$ 
+BEGIN 
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_policies 
+        WHERE tablename = 'admin_notifications' 
+        AND policyname = 'Admins can read notifications'
+    ) THEN
+        CREATE POLICY "Admins can read notifications" ON public.admin_notifications
+        FOR SELECT USING (EXISTS (SELECT 1 FROM public.admins WHERE admins.id = auth.uid()));
+    END IF;
+END $$;
+*/
