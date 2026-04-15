@@ -176,8 +176,8 @@ const Profile = () => {
                   />
                 ) : (
                   <div className="flex items-center justify-between bg-white/5 rounded-2xl px-4 py-3 border border-white/5 group-hover:border-white/10 transition-all">
-                    <span className={`text-xs ${!f.value ? 'text-destructive/70 font-bold' : 'text-white/90'}`}>
-                      {f.value || "REQUIRED FIELD MISSING"}
+                    <span className={`text-xs ${(!f.value && f.key === 'phone') ? 'text-white/90' : !f.value ? 'text-destructive/70 font-bold' : 'text-white/90'}`}>
+                      {f.value || (f.key === 'phone' ? user?.phone : null) || "REQUIRED FIELD MISSING"}
                     </span>
                     {!f.editable && <Lock className="w-3 h-3 text-white/10" />}
                     {f.key === 'phone' && !isEditing && (

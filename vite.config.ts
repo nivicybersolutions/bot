@@ -488,22 +488,24 @@ export default defineConfig({
             const userIds = [...new Set(logs.map((l: any) => l.user_id).filter(Boolean))];
             
             // Fetch associated profiles
-            let profilesDict: Record<string, string> = {};
+            let profilesDict: Record<string, any> = {};
             if (userIds.length > 0) {
               const { data: profiles, error: pError } = await supabase
                 .from('profiles')
-                .select('id, full_name')
+                .select('id, full_name, role')
                 .in('id', userIds);
                 
               if (!pError && profiles) {
-                profiles.forEach((p: any) => { profilesDict[p.id] = p.full_name; });
+                profiles.forEach((p: any) => { 
+                  profilesDict[p.id] = { full_name: p.full_name, role: p.role }; 
+                });
               }
             }
 
             // Stitch profiles into log objects
             const data = logs.map((log: any) => ({
               ...log,
-              profiles: log.user_id && profilesDict[log.user_id] ? { full_name: profilesDict[log.user_id] } : null
+              profiles: log.user_id && profilesDict[log.user_id] ? profilesDict[log.user_id] : null
             }));
             
             res.statusCode = 200;
@@ -635,6 +637,55 @@ export default defineConfig({
              res.statusCode = 500;
              res.end(JSON.stringify({ error: err.message }));
           }
+        });
+
+        // ─── ADMIN PROTOCOL: DELETE USER ──────────────────────────────
+        server.middlewares.use('/api/admin/delete-user', async (req: any, res: any) => {
+          if (req.method !== 'POST') {
+            res.statusCode = 405; res.end(JSON.stringify({ error: 'Method not allowed' })); return;
+          }
+          let body = '';
+          req.on('data', chunk => body += chunk.toString());
+          req.on('end', async () => {
+            try {
+              const { userId } = JSON.parse(body);
+              const supabaseAdmin = createClient(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '', process.env.SUPABASE_SERVICE_ROLE_KEY || '');
+              
+              // 0. Clean up dependencies first (handle FK constraints)
+              const potentialTables = [
+                { name: 'search_history', col: 'user_id' },
+                { name: 'devices', col: 'user_id' },
+                { name: 'mac_bindings', col: 'user_id' },
+                { name: 'audit_logs', col: 'user_id' },
+                { name: 'search_logs', col: 'user_id' },
+                { name: 'admin_notifications', col: 'user_id' },
+                { name: 'admins', col: 'id' }
+              ];
+              
+              for (const table of potentialTables) {
+                try {
+                  await supabaseAdmin.from(table.name).delete().eq(table.col, userId);
+                } catch (e) {
+                  console.warn(`[PURGE_CLEANUP] Skip ${table.name}:`, e);
+                }
+              }
+              
+              // 1. Delete from profiles
+              const { error: profErr } = await supabaseAdmin.from('profiles').delete().eq('id', userId);
+              if (profErr) throw profErr;
+
+              // 2. Delete from Supabase Auth
+              const { error: authErr } = await supabaseAdmin.auth.admin.deleteUser(userId);
+              if (authErr && !authErr.message.includes('found')) throw authErr;
+
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ success: true }));
+            } catch (err: any) {
+              console.error("[DELETE_USER_FAULT]", err);
+              res.statusCode = 500;
+              res.end(JSON.stringify({ error: err.message || 'Database Fault', details: err }));
+            }
+          });
         });
       }
     }

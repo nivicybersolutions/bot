@@ -12,7 +12,7 @@ export interface DatabaseProfile {
   id: string;
   full_name: string;
   email?: string;
-  phone: string;
+  phone?: string;
   role: UserRole;
   level: UserLevel;
   status: UserStatus;
@@ -128,7 +128,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         ]) as any;
 
         if (data) {
-          finalProfile = { ...data, is_admin: data.is_admin || false };
+          // Fallback to auth phone if profile phone is missing
+          const { data: { user } } = await supabase.auth.getUser();
+          finalProfile = { 
+            ...data, 
+            phone: data.phone || user?.phone || "",
+            is_admin: data.is_admin || false 
+          };
         }
       }
 

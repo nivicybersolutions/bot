@@ -29,18 +29,43 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(400).json({ error: 'Missing userId' })
     }
 
-    // Delete from profiles first (FK constraint)
-    await supabaseAdmin.from('profiles').delete().eq('id', userId)
+    // Exhaustive cleanup of all suspected identity tables
+    const potentialTables = [
+      { name: 'search_history', col: 'user_id' },
+      { name: 'devices', col: 'user_id' },
+      { name: 'mac_bindings', col: 'user_id' },
+      { name: 'audit_logs', col: 'user_id' },
+      { name: 'search_logs', col: 'user_id' },
+      { name: 'admin_notifications', col: 'user_id' },
+      { name: 'admins', col: 'id' }
+    ]
 
-    // Delete from admins table if present
-    await supabaseAdmin.from('admins').delete().eq('id', userId)
+    for (const table of potentialTables) {
+      try {
+        await supabaseAdmin.from(table.name).delete().eq(table.col, userId)
+      } catch (e) {
+        console.warn(`[PURGE] Skip ${table.name}:`, e)
+      }
+    }
 
-    // Delete from Supabase Auth
+    // 2. Delete from profiles (Primary FK anchor)
+    const { error: profErr } = await supabaseAdmin.from('profiles').delete().eq('id', userId)
+    if (profErr) {
+      console.error('[PURGE_FAULT] Profile deletion failed:', profErr)
+      return res.status(500).json({ error: 'Profiles Integrity Violation', details: profErr.message, code: profErr.code })
+    }
+
+    // 3. Delete from Supabase Auth
     const { error: authErr } = await supabaseAdmin.auth.admin.deleteUser(userId)
-    if (authErr) throw authErr
+    if (authErr && !authErr.message.includes('found')) {
+      console.error('[PURGE_FAULT] Auth deletion failed:', authErr)
+      return res.status(500).json({ error: 'Auth Handshake Failed', details: authErr.message })
+    }
 
     return res.status(200).json({ success: true })
+
   } catch (err: any) {
-    return res.status(500).json({ error: err.message })
+    console.error('[DELETE_USER_FATAL]', err)
+    return res.status(500).json({ error: 'Purge Matrix Fatal', details: err.message })
   }
 }

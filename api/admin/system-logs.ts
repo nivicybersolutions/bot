@@ -43,22 +43,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // Extract unique user_ids
     const userIds = [...new Set(logs.map((l: any) => l.user_id).filter(Boolean))]
 
-    let profilesDict: Record<string, string> = {}
+    let profilesDict: Record<string, any> = {}
     if (userIds.length > 0) {
       const { data: profiles, error: pError } = await supabase
         .from('profiles')
-        .select('id, full_name')
+        .select('id, full_name, role')
         .in('id', userIds)
 
       if (!pError && profiles) {
-        profiles.forEach((p: any) => { profilesDict[p.id] = p.full_name })
+        profiles.forEach((p: any) => { 
+          profilesDict[p.id] = { full_name: p.full_name, role: p.role } 
+        })
       }
     }
 
     const data = logs.map((log: any) => ({
       ...log,
       profiles: log.user_id && profilesDict[log.user_id]
-        ? { full_name: profilesDict[log.user_id] }
+        ? profilesDict[log.user_id]
         : null
     }))
 

@@ -20,6 +20,7 @@ const UserManagement = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [activeMenuId, setActiveMenuId] = useState<string | null>(null);
   const [showPass, setShowPass] = useState(false);
+  const [confirmModal, setConfirmModal] = useState<{isOpen: boolean; userId: string; userName: string; action: 'purge' | 'reject' | 'promote'} | null>(null);
   
   // FORM STATES (NAME, MAIL, PHONE, PASSWORD + DEPT)
   const [newUser, setNewUser] = useState({ full_name: "", email: "", phone: "", password: "", role: "STUDENT", level: 1, department: "L1" });
@@ -97,28 +98,7 @@ const UserManagement = () => {
   };
 
   const handleReject = async (id: string, name: string) => {
-    try {
-      if (!confirm(`PURGE identity for ${name}? This will permanently delete their credentials.`)) return;
-      
-      const { data: { session } } = await supabase.auth.getSession();
-      
-      const response = await fetch('/api/admin/delete-user', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${session?.access_token}`
-        },
-        body: JSON.stringify({ userId: id })
-      });
-
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Purge execution failed.");
-
-      toast.success(`${name} identity purged from matrix.`);
-      fetchData();
-    } catch (err: any) {
-      toast.error(err.message || "Failed to purge user.");
-    }
+    setConfirmModal({ isOpen: true, userId: id, userName: name, action: 'purge' });
   };
 
   const handleUpdateStatus = async (userId: string, newStatus: string) => {
@@ -133,8 +113,14 @@ const UserManagement = () => {
     }
   };
 
-  const handleDeleteEntry = async (userId: string) => {
-    if (!confirm("PURGE ENTRY? This will permanently delete their profile and login credentials.")) return;
+  const handleDeleteEntry = async (userId: string, userName: string) => {
+    setConfirmModal({ isOpen: true, userId: userId, userName: userName, action: 'purge' });
+  };
+
+  const executePurge = async () => {
+    if (!confirmModal) return;
+    const { userId, userName } = confirmModal;
+    setSubmitting(true);
     try {
       const { data: { session } } = await supabase.auth.getSession();
       
@@ -147,15 +133,51 @@ const UserManagement = () => {
         body: JSON.stringify({ userId })
       });
 
-      const data = await response.json();
+      const responseText = await response.text();
+      let data;
+      try {
+        data = responseText ? JSON.parse(responseText) : {};
+      } catch (e) {
+        throw new Error("Server returned an invalid response.");
+      }
       if (!response.ok) throw new Error(data.error || "Purge execution failed.");
 
-      toast.success(`Identity successfully purged from the matrix.`);
+      toast.success(`${userName} successfully purged from the matrix.`);
+      setConfirmModal(null);
       await fetchData();
     } catch (err: any) {
       console.error(err);
       toast.error(err.message || "Failed to purge entry.");
+    } finally {
+      setSubmitting(false);
     }
+  };
+
+  const downloadRegistry = () => {
+    if (items.length === 0) return toast.error("No data to export.");
+    
+    const headers = ["Full Name", "Email", "Phone", "Department", "Tier", "Security Status"];
+    const rows = items.map(u => [
+       u.full_name,
+       u.email,
+       u.phone,
+       u.department || 'GLOBAL HUB',
+       `L${u.level || 3}`,
+       u.status || 'Verified'
+    ]);
+
+    const csvContent = "data:text/csv;charset=utf-8," 
+      + headers.join(",") + "\n" 
+      + rows.map(e => e.join(",")).join("\n");
+
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement("a");
+    link.setAttribute("href", encodedUri);
+    link.setAttribute("download", `CHITRAGUPTA_REGISTRY_${new Date().toISOString().split('T')[0]}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    toast.success("Identity registry downloaded successfully.");
   };
 
   const handleAddUser = async (e: React.FormEvent) => {
@@ -295,9 +317,12 @@ const UserManagement = () => {
                 <Search className="w-3.5 h-3.5 text-muted-foreground" />
                 <input placeholder="Search mainframe..." className="bg-transparent text-xs text-foreground outline-none w-40" />
              </div>
-             <button onClick={() => setIsModalOpen(true)} className={`px-4 py-2 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all shadow-lg ${activeTab === 'subjects' ? 'bg-primary text-black' : 'bg-destructive text-white animate-pulse'}`}>
-                {activeTab === 'subjects' ? '+ New Full Access Entry' : '+ Grant Master Authority'}
-             </button>
+              <button onClick={downloadRegistry} className="px-4 py-2 rounded-2xl bg-white/5 border border-white/10 text-white/60 text-[10px] font-black uppercase tracking-widest hover:bg-white/10 hover:text-white transition-all flex items-center gap-2">
+                 <Database className="w-3.5 h-3.5" /> Export Dossiers
+              </button>
+              <button onClick={() => setIsModalOpen(true)} className={`px-4 py-2 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all shadow-lg ${activeTab === 'subjects' ? 'bg-primary text-black' : 'bg-destructive text-white animate-pulse'}`}>
+                 {activeTab === 'subjects' ? '+ New Full Access Entry' : '+ Grant Master Authority'}
+              </button>
           </div>
         </div>
 
@@ -376,7 +401,7 @@ const UserManagement = () => {
                             
                             <DropdownMenuItem 
                               className="flex items-center gap-2.5 px-3 py-2 rounded-2xl text-[10px] font-bold text-destructive hover:bg-destructive/10 transition-all uppercase cursor-pointer"
-                              onClick={() => handleDeleteEntry(u.id)}
+                              onClick={() => handleDeleteEntry(u.id, u.full_name)}
                             >
                               <Trash2 className="w-3.5 h-3.5" /> Purge Matrix
                             </DropdownMenuItem>
@@ -462,6 +487,30 @@ const UserManagement = () => {
                     </form>
                   </>
                 )}
+             </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {confirmModal && (
+          <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
+             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setConfirmModal(null)} className="absolute inset-0 bg-black/80 backdrop-blur-md" />
+             <motion.div initial={{ opacity: 0, scale: 0.9, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.9, y: 20 }} className="bg-[#0a0a0a] w-full max-w-md p-8 rounded-[2.5rem] border border-destructive/30 shadow-[0_0_50px_rgba(239,68,68,0.2)] relative z-10 text-center" >
+                <div className="w-20 h-20 rounded-full bg-destructive/10 border border-destructive/20 flex items-center justify-center mx-auto mb-6">
+                   <ShieldAlert className="w-10 h-10 text-destructive animate-pulse" />
+                </div>
+                <h2 className="text-xl font-black text-white uppercase tracking-widest mb-2">Initialize Purge Protocol</h2>
+                <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-widest leading-relaxed mb-8">
+                  Warning: You are about to permanently delete <span className="text-white font-black">{confirmModal.userName}'s</span> identity from the central matrix. This action is irreversible.
+                </p>
+                
+                <div className="flex gap-4">
+                   <button onClick={() => setConfirmModal(null)} className="flex-1 py-4 bg-white/5 border border-white/10 rounded-2xl text-[10px] font-black uppercase tracking-widest text-white/60 hover:text-white hover:bg-white/10 transition-all">Abort Request</button>
+                   <button onClick={executePurge} disabled={submitting} className="flex-1 py-4 bg-destructive text-white rounded-2xl text-[10px] font-black uppercase tracking-widest shadow-xl hover:brightness-110 transition-all flex items-center justify-center gap-2">
+                      {submitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "Authorize Purge"}
+                   </button>
+                </div>
              </motion.div>
           </div>
         )}

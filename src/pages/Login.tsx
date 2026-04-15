@@ -4,6 +4,7 @@ import { Mail, Lock, Eye, EyeOff, RefreshCcw, User, Phone, Briefcase, Graduation
 import { motion, AnimatePresence, useMotionValue, useTransform, useSpring } from "framer-motion";
 import { useAuth, UserRole } from "@/contexts/AuthContext";
 import { toast } from "sonner";
+import { supabase } from "@/lib/supabase";
 import logo from "@/assets/logo.png";
 
 type AuthMode = "login" | "register";
@@ -13,12 +14,14 @@ const Login = () => {
   const [step, setStep] = useState(1);
   const [isProcessing, setIsProcessing] = useState(false);
   const navigate = useNavigate();
-  const { signInWithPassword, signUp, fetchProfile, user, profile } = useAuth();
+  const { signInWithPassword, signUp, fetchProfile, user, profile, logout } = useAuth();
 
   // Shared States
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [isOtpMode, setIsOtpMode] = useState(false);
+  const [otp, setOtp] = useState("");
 
   // Register Specific States
   const [fullName, setFullName] = useState("");
@@ -29,12 +32,12 @@ const Login = () => {
 
   // Redirect if already authenticated
   useEffect(() => {
-    if (user && profile) {
-      console.log("[LOGIN] Session detected, redirecting...");
+    if (user && profile && !isOtpMode) {
+      console.log("[LOGIN] Secure session detected, promotion authorized...");
       const targetRoute = profile.is_admin ? "/admin" : "/dashboard";
       navigate(targetRoute, { replace: true });
     }
-  }, [user, profile, navigate]);
+  }, [user, profile, navigate, isOtpMode]);
 
   // Parallax effect
   const x = useMotionValue(0);
@@ -64,9 +67,45 @@ const Login = () => {
 
       const currentProfile = await fetchProfile(user.id);
       
-      toast.success("Authentication successful.", { id: toastId });
-      const targetRoute = currentProfile?.is_admin ? "/admin" : "/dashboard";
-      navigate(targetRoute, { replace: true });
+      if (!currentProfile) {
+        toast.error("Account Not Found", { id: toastId, description: "Your identity has been purged from the matrix." });
+        await logout();
+        return;
+      }
+
+      if (currentProfile.status === 'pending') {
+        toast.error("Clearance Pending", { id: toastId, description: "Your identity is still being verified by Central Command." });
+        await logout();
+        return;
+      }
+
+      if (currentProfile.status === 'declined') {
+        toast.error("Access Denied", { id: toastId, description: "Your registration has been rejected by the Administration." });
+        await logout();
+        return;
+      }
+
+      if (currentProfile.status === 'blocked') {
+        toast.error("Identity Blacklisted", { id: toastId, description: "Your access has been terminated due to a security violation." });
+        await logout();
+        return;
+      }
+
+      // ─── STAGE 2: ACCESS VECTOR VALIDATION ───────────────────────────
+      // If Admin, skip MAC check but proceed to OTP
+      // If Level user, MAC check was already done inside fetchProfile (it throws if mismatch)
+      
+      const toastId2 = toast.loading("Generating Secure OTP Matrix...", { id: toastId });
+      
+      const { error: otpError } = await supabase.auth.signInWithOtp({ 
+        email,
+        options: { shouldCreateUser: false }
+      });
+
+      if (otpError) throw otpError;
+
+      toast.success("Identity Verified. Check your email for OTP.", { id: toastId2 });
+      setIsOtpMode(true);
     } catch (error: any) {
       if (error?.message?.includes('NODE_MISMATCH') || error?.message?.includes('HARDWARE_BLOCKED')) {
          toast.error("HARDWARE PROTOCOL VIOLATION", { 
@@ -79,9 +118,50 @@ const Login = () => {
            }
          });
          await logout(); 
+      } else if (error?.message?.includes('Invalid login credentials')) {
+         toast.error("Account Not Found", { 
+           id: toastId,
+           description: "The identity you provided is not recognized by the central matrix. Please register if you are a new unit."
+         });
       } else {
          toast.error(error?.message || "Invalid Matrix Credentials.", { id: toastId });
       }
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const handleOtpSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (otp.length < 6) return toast.error("Enter 6-digit security code.");
+    
+    setIsProcessing(true);
+    const toastId = toast.loading("Verifying Identity Matrix...");
+
+    try {
+      console.log("[OTP] Initiating Handshake for Vector:", email);
+      const { data, error } = await supabase.auth.verifyOtp({
+        email,
+        token: otp,
+        type: 'email'
+      });
+
+      if (error) {
+        console.error("[OTP] Handshake Failed:", error.message);
+        throw error;
+      }
+      
+      if (!data.user) throw new Error("Matrix handshake failure.");
+
+      console.log("[OTP] Matrix Handshake Success. Promoting identity...");
+      const currentProfile = await fetchProfile(data.user.id);
+      toast.success("Access Granted. Welcome back, Agent.", { id: toastId });
+      
+      const targetRoute = currentProfile?.is_admin ? "/admin" : "/dashboard";
+      navigate(targetRoute, { replace: true });
+    } catch (error: any) {
+      console.error("[OTP] Final Fault:", error);
+      toast.error(error?.message || "Invalid OTP Code.", { id: toastId });
     } finally {
       setIsProcessing(false);
     }
@@ -176,28 +256,57 @@ const Login = () => {
           <AnimatePresence mode="wait">
             {mode === "login" ? (
               <motion.div key="login" variants={containerVariants} initial="hidden" animate="visible" exit="exit" className="space-y-6" >
-                <form onSubmit={handleLoginSubmit} className="space-y-5">
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Email Matrix</label>
-                    <div className="relative group">
-                      <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
-                      <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="mail@mainframe.intel" className="w-full bg-black/60 rounded-2xl pl-12 pr-4 py-4 text-xs text-white placeholder:text-muted-foreground/30 outline-none border border-white/5 focus:border-primary/40 transition-all font-mono" required />
+                {!isOtpMode ? (
+                  <form onSubmit={handleLoginSubmit} className="space-y-5">
+                    <div className="space-y-2">
+                      <label className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Email Matrix</label>
+                      <div className="relative group">
+                        <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
+                        <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="mail@mainframe.intel" className="w-full bg-black/60 rounded-2xl pl-12 pr-4 py-4 text-xs text-white placeholder:text-muted-foreground/30 outline-none border border-white/5 focus:border-primary/40 transition-all font-mono" required />
+                      </div>
                     </div>
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Access Passcode</label>
-                    <div className="relative group">
-                      <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
-                      <input type={showPassword ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" className="w-full bg-black/60 rounded-2xl pl-12 pr-12 py-4 text-xs text-white placeholder:text-muted-foreground/30 outline-none border border-white/5 focus:border-primary/40 transition-all font-mono" required />
-                      <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-4 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-white" >
-                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
+                    <div className="space-y-2">
+                      <label className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Access Passcode</label>
+                      <div className="relative group">
+                        <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
+                        <input type={showPassword ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" className="w-full bg-black/60 rounded-2xl pl-12 pr-12 py-4 text-xs text-white placeholder:text-muted-foreground/30 outline-none border border-white/5 focus:border-primary/40 transition-all font-mono" required />
+                        <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-4 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-white" >
+                          {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                  <motion.button whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }} type="submit" disabled={isProcessing} className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] hover:brightness-110 flex items-center justify-center gap-3 shadow-[0_0_30px_rgba(182,230,206,0.2)] disabled:opacity-50" >
-                    {isProcessing ? <RefreshCcw className="w-4 h-4 animate-spin" /> : "Sign In"}
-                  </motion.button>
-                </form>
+                    <motion.button whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }} type="submit" disabled={isProcessing} className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] hover:brightness-110 flex items-center justify-center gap-3 shadow-[0_0_30px_rgba(182,230,206,0.2)] disabled:opacity-50" >
+                      {isProcessing ? <RefreshCcw className="w-4 h-4 animate-spin" /> : "Sign In"}
+                    </motion.button>
+                  </form>
+                ) : (
+                  <form onSubmit={handleOtpSubmit} className="space-y-6">
+                    <div className="text-center space-y-2">
+                       <Shield className="w-10 h-10 text-primary mx-auto opacity-40 mb-2" />
+                       <h3 className="text-[14px] font-black text-white uppercase tracking-widest">Multi-Factor Authenticator</h3>
+                       <p className="text-[9px] text-muted-foreground uppercase tracking-widest font-bold">A 6-digit access code has been dispatched to your email vector.</p>
+                    </div>
+                    <div className="space-y-2">
+                      <label className="text-[10px] font-black tracking-widest text-center block text-muted-foreground uppercase">Enter Intelligence OTP</label>
+                      <input 
+                        type="text" 
+                        value={otp} 
+                        onChange={(e) => setOtp(e.target.value)} 
+                        placeholder="XXXXXX" 
+                        maxLength={6}
+                        className="w-full bg-black/60 rounded-3xl py-6 text-2xl text-center text-primary font-black border border-white/10 focus:border-primary/60 outline-none transition-all tracking-[0.4em] shadow-inner" 
+                        required 
+                        autoFocus
+                      />
+                    </div>
+                    <div className="space-y-3">
+                      <motion.button whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }} type="submit" disabled={isProcessing} className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] hover:brightness-110 flex items-center justify-center gap-3 shadow-[0_0_30px_rgba(182,230,206,0.2)]" >
+                        {isProcessing ? <RefreshCcw className="w-4 h-4 animate-spin" /> : "Verify Handshake"}
+                      </motion.button>
+                      <button type="button" onClick={() => { setIsOtpMode(false); setOtp(""); }} className="w-full py-2 text-[8px] font-black text-white/20 uppercase tracking-[0.3em] hover:text-white transition-colors">Abort & Return</button>
+                    </div>
+                  </form>
+                )}
                 <div className="pt-4 text-center">
                   <button onClick={() => setMode("register")} className="text-[10px] font-black text-white/40 uppercase tracking-widest hover:text-primary transition-colors border-b border-white/5 pb-1">Create New Account</button>
                 </div>
