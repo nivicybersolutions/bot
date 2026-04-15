@@ -1,13 +1,7 @@
 {
   "rewrites": [
     { "source": "/api-proxy", "destination": "/api/proxy" },
-    { "source": "/api/admin/pending-users", "destination": "/api/admin/pending-users" },
-    { "source": "/api/admin/approve-user", "destination": "/api/admin/approve-user" },
-    { "source": "/api/admin/reject-user", "destination": "/api/admin/reject-user" },
-    { "source": "/api/admin/create-user", "destination": "/api/admin/create-user" },
-    { "source": "/api/admin/delete-user", "destination": "/api/admin/delete-user" },
-    { "source": "/api/admin/system-logs", "destination": "/api/admin/system-logs" },
-    { "source": "/api/admin/reports-stats", "destination": "/api/admin/reports-stats" },
-    { "source": "/(.*)", "destination": "/index.html" }
+    { "source": "/api/(.*)", "destination": "/api/$1" },
+    { "source": "/((?!api/).*)", "destination": "/index.html" }
   ]
 }
