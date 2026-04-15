@@ -11,13 +11,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(405).json({ error: 'Method not allowed' })
   }
 
-  const supabaseUrl = process.env.SUPABASE_URL
+  // Fallback chain: SUPABASE_URL → VITE_SUPABASE_URL
+  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL
   const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
 
   if (!supabaseUrl || !supabaseServiceKey) {
+    console.error('[SYSTEM_LOGS] Missing env vars. SUPABASE_URL:', !!process.env.SUPABASE_URL, 'VITE_SUPABASE_URL:', !!process.env.VITE_SUPABASE_URL, 'SERVICE_KEY:', !!supabaseServiceKey)
     return res.status(500).json({ 
-      error: 'Missing Supabase environment variables on Vercel.',
-      details: 'Please ensure SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are set in the Vercel dashboard.'
+      error: 'Server configuration error.',
+      details: 'SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set in Vercel Environment Variables.'
     })
   }
 
@@ -29,7 +31,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       .order('created_at', { ascending: false })
       .limit(50)
 
-    if (logsError) throw logsError
+    if (logsError) {
+      console.error('[SYSTEM_LOGS] Query error:', logsError.message)
+      throw logsError
+    }
+
+    if (!logs || logs.length === 0) {
+      return res.status(200).json({ data: [] })
+    }
 
     // Extract unique user_ids
     const userIds = [...new Set(logs.map((l: any) => l.user_id).filter(Boolean))]
@@ -55,7 +64,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     return res.status(200).json({ data })
   } catch (err: any) {
-    console.error('System Logs Error:', err)
+    console.error('[SYSTEM_LOGS] Fatal:', err.message)
     return res.status(500).json({ error: err.message })
   }
 }

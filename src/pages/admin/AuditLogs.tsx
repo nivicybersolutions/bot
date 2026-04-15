@@ -8,13 +8,28 @@ const iconMap = { search: Search, login: LogIn, alert: AlertTriangle, api: Key }
 const AuditLogs = () => {
   const [liveLogs, setLiveLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const fetchLogs = async () => {
       try {
         const res = await fetch('/api/admin/system-logs');
+        
+        if (!res.ok) {
+          const errBody = await res.text();
+          console.error('[AuditLogs] API Error:', res.status, errBody);
+          setError(`API returned ${res.status}: ${errBody}`);
+          return;
+        }
+
         const json = await res.json();
         
+        if (json.error) {
+          console.error('[AuditLogs] Server Error:', json.error, json.details);
+          setError(json.details || json.error);
+          return;
+        }
+
         if (json.data) {
           const transformed = json.data.map((log: any) => ({
             action: "Search Query",
@@ -28,8 +43,9 @@ const AuditLogs = () => {
           }));
           setLiveLogs(transformed);
         }
-      } catch (err) {
-        console.error(err);
+      } catch (err: any) {
+        console.error('[AuditLogs] Fetch Error:', err);
+        setError(err.message || 'Failed to connect to audit endpoint');
       } finally {
         setLoading(false);
       }
@@ -73,6 +89,12 @@ const AuditLogs = () => {
              <div className="py-20 text-center">
                 <Loader2 className="w-10 h-10 animate-spin text-primary mx-auto mb-4" />
                 <p className="text-[10px] font-black uppercase tracking-[0.3em] text-muted-foreground">Synchronizing Audit Matrix...</p>
+             </div>
+          ) : error ? (
+             <div className="py-20 text-center">
+                <AlertTriangle className="w-10 h-10 text-destructive mx-auto mb-4" />
+                <p className="text-[10px] font-black uppercase tracking-[0.2em] text-destructive mb-2">Audit Stream Fault</p>
+                <p className="text-[9px] font-mono text-muted-foreground max-w-md mx-auto break-all px-4">{error}</p>
              </div>
           ) : liveLogs.length === 0 ? (
              <div className="py-20 text-center opacity-40">
