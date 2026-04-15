@@ -1,10 +1,7 @@
 import { VercelRequest, VercelResponse } from '@vercel/node'
 import { createClient } from '@supabase/supabase-js'
 
-const supabase = createClient(
-  process.env.SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-)
+// supabase client will be initialized inside handler to catch missing env vars
 
 // Check if API response means "no data"
 const isNoData = (data: any, keywords: string[]) => {
@@ -65,7 +62,18 @@ export default async function handler(
     return res.status(400).json({ error: 'Missing nodeId or input' })
   }
 
+  const supabaseUrl = process.env.SUPABASE_URL
+  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
+
+  if (!supabaseUrl || !supabaseServiceKey) {
+    return res.status(500).json({ 
+      error: 'Missing Supabase environment variables on Vercel.',
+      details: 'Please ensure SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are set in the Vercel dashboard.'
+    })
+  }
+
   try {
+    const supabase = createClient(supabaseUrl, supabaseServiceKey)
     const { data: node, error } = await supabase
       .from('api_nodes')
       .select(`
