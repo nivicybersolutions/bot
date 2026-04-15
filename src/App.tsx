@@ -4,7 +4,7 @@ import { BrowserRouter, Route, Routes, Navigate } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { AuthProvider } from "@/contexts/AuthContext";
+import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { AnimatePresence, motion } from "framer-motion";
 import { ExternalLink } from "lucide-react";
@@ -52,6 +52,13 @@ const ThemeInitializer = () => {
 };
 
 import { ThemeProvider } from "@/contexts/ThemeContext";
+
+const ProtectedGuard = ({ children }: { children: React.ReactNode }) => {
+  const { user, profile, isLoading } = useAuth();
+  if (isLoading) return null;
+  if (!user || !profile) return <Navigate to="/login" replace />;
+  return <>{children}</>;
+};
 
 const App = () => {
   const [isAppVisible, setIsAppVisible] = useState(false);
@@ -124,7 +131,7 @@ const App = () => {
                   <Route path="/register" element={<Register />} />
                   <Route path="/forgot-password" element={<ForgotPassword />} />
                   
-                  <Route element={<DashboardLayout />}>
+                  <Route element={<ProtectedGuard><DashboardLayout /></ProtectedGuard>}>
                     <Route path="/dashboard" element={<Dashboard />} />
                     <Route path="/phone-intel" element={<PhoneIntel />} />
                     <Route path="/email-intel" element={<EmailIntel />} />

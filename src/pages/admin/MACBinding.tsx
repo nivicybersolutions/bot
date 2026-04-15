@@ -50,12 +50,19 @@ const MACBinding = () => {
 
   const handleAction = async (id: string, newStatus: string, clearMac: boolean = false) => {
     try {
-      const updates: any = { status: newStatus };
       if (clearMac) {
-          updates.mac_address = 'UNBOUND';
-          updates.status = 'pending';
+          // DELETE the record entirely so the next login triggers a 'First Login Binding'
+          const { error: deleteError } = await supabase
+            .from('devices')
+            .delete()
+            .eq('id', id);
+          if (deleteError) throw deleteError;
+          toast.success("HARDWARE VECTOR PURGED: Next login will establish fresh binding.");
+          fetchDevices();
+          return;
       }
 
+      const updates: any = { status: newStatus };
       const { error } = await supabase
         .from('devices')
         .update(updates)
@@ -94,7 +101,9 @@ const MACBinding = () => {
               <thead>
                 <tr className="border-b border-white/5 bg-secondary/20">
                   {["Agent Identity", "MAC Address Vector", "Security Status", "Registered On", "Command Actions"].map((h) => (
-                    <th key={h} className="text-[10px] text-muted-foreground font-black uppercase tracking-[0.2em] px-8 py-5">{h}</th>
+                    <th key={h} className="text-[10px] text-muted-foreground font-black uppercase tracking-[0.2em] px-8 py-5">
+                      {h === "MAC Address Vector" ? "Hardware Interface ID" : h}
+                    </th>
                   ))}
                 </tr>
               </thead>
@@ -133,14 +142,17 @@ const MACBinding = () => {
                          </div>
                          <div>
                             <p className="text-xs text-foreground font-black uppercase tracking-tight">{d.profile?.full_name || 'Matrix Identity Lost'}</p>
-                            <p className="text-[9px] text-muted-foreground font-black uppercase tracking-widest opacity-50">{d.profile?.department || 'UNIT UNKNOWN'}</p>
+                            <p className="px-2 py-0.5 rounded-md bg-white/5 border border-white/5 text-[8px] text-muted-foreground font-black uppercase tracking-widest mt-1 w-fit">{d.profile?.role || 'UNIT UNKNOWN'}</p>
                          </div>
                       </div>
                     </td>
                     <td className="px-8 py-5">
-                      <code className="text-[11px] font-mono px-4 py-2 rounded-xl bg-black border border-white/5 text-primary tracking-widest shadow-inner">
-                        {d.mac_address || '— (UNBOUND)'}
-                      </code>
+                      <div className="flex flex-col gap-1">
+                        <code className="text-[11px] font-mono px-4 py-2 rounded-xl bg-black border border-white/5 text-primary tracking-widest shadow-inner w-fit">
+                          {d.mac_address || '— (UNBOUND)'}
+                        </code>
+                        <span className="text-[8px] text-muted-foreground font-black uppercase tracking-tighter ml-1 opacity-40">Persistence Vector Locked</span>
+                      </div>
                     </td>
                     <td className="px-8 py-5">
                       <span className={`text-[10px] px-4 py-1.5 rounded-full font-black uppercase tracking-[0.15em] border flex items-center gap-2 w-fit ${

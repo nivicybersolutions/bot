@@ -2,6 +2,7 @@ import { createContext, useContext, useState, useEffect, ReactNode } from "react
 import { supabase } from "@/lib/supabase";
 import { User } from "@supabase/supabase-js";
 import { toast } from "sonner";
+import { getHardwareId } from "@/lib/device";
 
 export type UserRole = "student" | "law_enforcement" | "digital_forensic";
 export type UserLevel = 1 | 2 | 3;
@@ -53,8 +54,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setUser(session.user);
           await fetchProfile(session.user.id);
         }
-      } catch (err) {
-        console.warn("Auth Initial Handshake Slow or Offline");
+      } catch (err: any) {
+        if (err.message?.includes('NODE_MISMATCH') || err.message?.includes('HARDWARE_BLOCKED')) {
+          console.error("Auth Handshake Terminated: Hardware Protocol Violation");
+          await supabase.auth.signOut();
+          setUser(null);
+          setProfile(null);
+        } else {
+          console.warn("Auth Initial Handshake Slow or Offline");
+        }
       } finally {
         if (isMounted) setIsLoading(false);
       }
@@ -98,11 +106,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout")), 4000))
       ]) as any;
 
+      let finalProfile: DatabaseProfile | null = null;
+
       if (adminData) {
-        const adminProfile: DatabaseProfile = {
+        finalProfile = {
           id: adminData.id,
           full_name: adminData.full_name || "Master Admin",
-          phone: adminData.phone || "", // RANI PHONE BUG FIXED
+          phone: adminData.phone || "",
           role: "digital_forensic" as UserRole,
           level: 3 as UserLevel,
           status: "active" as UserStatus,
@@ -110,26 +120,69 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           credits: 1000000,
           created_at: adminData.created_at
         };
-        setProfile(adminProfile);
-        return adminProfile;
+      } else {
+        // 2. Fallback to standard profiles table
+        const { data } = await Promise.race([
+          supabase.from("profiles").select("*").eq("id", userId).maybeSingle(),
+          new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout")), 4000))
+        ]) as any;
+
+        if (data) {
+          finalProfile = { ...data, is_admin: data.is_admin || false };
+        }
       }
 
-      // 2. Fallback to standard profiles table
-      const { data } = await Promise.race([
-        supabase.from("profiles").select("*").eq("id", userId).maybeSingle(),
-        new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout")), 4000))
-      ]) as any;
+      if (finalProfile) {
+        // ─── HARDWARE PROTOCOL: ADMIN BYPASS ───────────────────────────
+        // If the user has Admin rights, they skip hardware binding checks.
+        // This resolves conflicts for users with Admin status + Level clearance.
+        if (finalProfile.is_admin) {
+          setProfile(finalProfile);
+          return finalProfile;
+        }
 
-      if (data) {
-        const dbProfile = data as DatabaseProfile;
-        setProfile({ ...dbProfile, is_admin: dbProfile.is_admin || false });
-        return dbProfile;
+        // ─── HARDWARE PROTOCOL: USER BINDING ───────────────────────────
+        const currentHardwareId = await getHardwareId();
+        const { data: deviceRecord, error: deviceError } = await supabase
+          .from('devices')
+          .select('*')
+          .eq('user_id', userId)
+          .maybeSingle();
+
+        if (deviceError) {
+          console.error("[AUTH] Device Handshake Fault:", deviceError);
+        }
+
+        if (!deviceRecord) {
+          // BIND ON FIRST LOGIN: Entry doesn't exist yet
+          console.log("[AUTH] New hardware node detected. Establishing binding...");
+          const { error: insertError } = await supabase.from('devices').insert({
+            user_id: userId,
+            mac_address: currentHardwareId, 
+            device_name: `Intelligence Node [${currentHardwareId.split('-')[1]}]`,
+            status: 'active'
+          });
+          if (insertError) {
+             console.error("[AUTH] FAILED TO BIND DEVICE:", insertError);
+             throw new Error("BIND_FAILED: Cannot bind hardware to identity. " + insertError.message);
+          }
+        } else if (deviceRecord.status === 'blocked') {
+          throw new Error("HARDWARE_BLOCKED: This node has been blacklisted by Central Command.");
+        } else if (deviceRecord.mac_address !== currentHardwareId) {
+          // MISMATCH: User logging in from unauthorized hardware
+          throw new Error(`NODE_MISMATCH: Unauthorized Hardware Access Detected. [Hash: ${currentHardwareId} vs Bound: ${deviceRecord.mac_address}]`);
+        }
+
+        setProfile(finalProfile);
+        return finalProfile;
       }
       
       setProfile(null);
       return null;
     } catch (err: any) {
-      // SILENT: Suppress all database/schema warnings to ensure a clean UI during migration.
+      if (err.message && (err.message.includes('NODE_MISMATCH') || err.message.includes('HARDWARE_BLOCKED'))) {
+        throw err; // Re-throw to catch in Login.tsx
+      }
       return null;
     }
   };
@@ -211,9 +264,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const logout = async () => {
-    await supabase.auth.signOut();
-    setUser(null);
-    setProfile(null);
+    try {
+      await supabase.auth.signOut();
+    } catch (e) {
+      console.error("Force disconnect initiated.");
+    } finally {
+      setUser(null);
+      setProfile(null);
+    }
   };
 
   if (isLoading) {

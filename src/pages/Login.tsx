@@ -62,17 +62,26 @@ const Login = () => {
       if (authError) throw authError;
       if (!user) throw new Error("Authentication failed.");
 
-      const dbProfile = await fetchProfile(user.id);
+      const currentProfile = await fetchProfile(user.id);
       
-      if (dbProfile?.status === 'blocked') throw new Error("BLOCKED: Identity flagged by Command Center.");
-      if (dbProfile?.status === 'declined') throw new Error("DECLINED: Registration request rejected.");
-      if (dbProfile?.status === 'pending') throw new Error("ACCESS DENIED: Identity awaits Admin Approval. Please wait for clearance.");
-
       toast.success("Authentication successful.", { id: toastId });
-      const targetRoute = dbProfile?.is_admin ? "/admin" : "/dashboard";
+      const targetRoute = currentProfile?.is_admin ? "/admin" : "/dashboard";
       navigate(targetRoute, { replace: true });
     } catch (error: any) {
-      toast.error(error?.message || "Invalid Matrix Credentials.", { id: toastId });
+      if (error?.message?.includes('NODE_MISMATCH') || error?.message?.includes('HARDWARE_BLOCKED')) {
+         toast.error("HARDWARE PROTOCOL VIOLATION", { 
+           id: toastId, 
+           description: "Unauthorized Node. Please contact Admin for Hardware Unbinding: admin@chitragupta.in",
+           duration: 10000,
+           action: {
+             label: "Contact Matrix",
+             onClick: () => window.location.href = "mailto:admin@chitragupta.in?subject=Hardware Unbinding Request"
+           }
+         });
+         await logout(); 
+      } else {
+         toast.error(error?.message || "Invalid Matrix Credentials.", { id: toastId });
+      }
     } finally {
       setIsProcessing(false);
     }
@@ -84,8 +93,26 @@ const Login = () => {
 
     try {
       if (role === 'student' && !ncsId) throw new Error("NCS ID is mandatory for member clearance.");
+      if (!idProof) throw new Error("Identification document is required for verification.");
+
+      // 1. UPLOAD INTELLIGENCE DOSSIER (ID PROOF)
+      const fileExt = idProof.name.split('.').pop();
+      const fileName = `${Math.random().toString(36).substring(2)}-${Date.now()}.${fileExt}`;
+      const filePath = `id-proofs/${fileName}`;
+
+      const { error: uploadError, data } = await supabase.storage
+        .from('id-proof-dossiers')
+        .upload(filePath, idProof);
+
+      if (uploadError) throw new Error(`Dossier Upload Failed: ${uploadError.message}`);
+
+      // 2. GET PUBLIC URL
+      const { data: { publicUrl } } = supabase.storage
+        .from('id-proof-dossiers')
+        .getPublicUrl(filePath);
       
-      const { error, user } = await signUp(email, password, fullName, phone, role, ncsId);
+      // 3. COMPLETE REGISTRATION WITH DOSSIER URL
+      const { error, user } = await signUp(email, password, fullName, phone, role, ncsId, publicUrl);
       if (error) throw error;
 
       toast.success("Registration synchronized. Awaiting Admin Approval.", { id: toastId });

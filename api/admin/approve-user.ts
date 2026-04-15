@@ -61,7 +61,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       role: pendingData.role || 'student',
       level: 1,
       status: 'active',
-      credits: 1000000
+      credits: 1000000,
+      ncs_id: pendingData.ncs_id || null,
+      id_proof_url: pendingData.id_proof_url || null
     }, { onConflict: 'id' })
 
     if (profErr) throw profErr

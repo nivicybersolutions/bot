@@ -57,8 +57,8 @@ export function LeftPanel() {
     return () => clearTimeout(timer);
   }, []);
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    await logout();
     navigate("/login");
   };
 

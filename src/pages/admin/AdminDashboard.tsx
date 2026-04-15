@@ -456,10 +456,33 @@ const AdminDashboard = () => {
                          <label className="text-[9px] font-black text-muted-foreground uppercase tracking-widest flex items-center gap-2">
                             <Database className="w-3 h-3" /> Identity Proof Handshake
                          </label>
-                         <div className="aspect-video bg-black/40 border-2 border-dashed border-white/10 rounded-3xl flex flex-col items-center justify-center gap-3 group hover:border-primary/20 transition-all cursor-pointer">
-                            <Upload className="w-8 h-8 text-white/10 group-hover:text-primary transition-colors" />
-                            <p className="text-[10px] font-black text-white/20 uppercase tracking-widest group-hover:text-white/40">Secure Repository: Pending Scan</p>
-                         </div>
+                         {selectedUser.id_proof_url ? (
+                            <div className="relative group aspect-video rounded-3xl overflow-hidden border border-white/10 bg-black/40">
+                               <img 
+                                 src={selectedUser.id_proof_url} 
+                                 alt="Identity Proof" 
+                                 className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                                 onError={(e) => {
+                                    (e.target as any).src = 'https://placehold.co/600x400/000000/FFFFFF?text=Document+Access+Restricted';
+                                 }}
+                               />
+                               <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center backdrop-blur-sm">
+                                  <a 
+                                    href={selectedUser.id_proof_url} 
+                                    target="_blank" 
+                                    rel="noreferrer" 
+                                    className="px-6 py-2 bg-primary text-black text-[10px] font-black uppercase tracking-widest rounded-full shadow-xl hover:scale-105 transition-transform"
+                                  >
+                                    Enlarge Intelligence Dossier
+                                  </a>
+                               </div>
+                            </div>
+                         ) : (
+                            <div className="aspect-video bg-black/40 border-2 border-dashed border-white/10 rounded-3xl flex flex-col items-center justify-center gap-3 group hover:border-primary/20 transition-all">
+                               <Upload className="w-8 h-8 text-white/10 group-hover:text-primary transition-colors" />
+                               <p className="text-[10px] font-black text-white/20 uppercase tracking-widest group-hover:text-white/40">Secure Repository: No Proof Uploaded</p>
+                            </div>
+                         )}
                       </div>
                     </div>
 
