@@ -77,3 +77,30 @@ SECTION 4: FUNCTIONAL REGISTRY
 - **Function**: `logout`
   - **System Action**: Purges the active session and clears all sensitive profile data from the local node.
   - **Purpose**: Secure disposal of the current intelligence session.
+
+SECTION 5: DESIGN SYSTEM & AESTHETICS
+
+- **Design Philosophy**: "Cinematic Tactical Excellence" — A high-fidelity, cyberpunk-inspired interface designed to mimic professional intelligence mainframes while maintaining extreme performance and modern usability.
+
+- **Color Architecture (Midnight Matrix)**:
+  - **Base**: Ultra-dark monochromatic palette (`#000000` to `#0A0A0A`) for maximum visual depth and focus.
+  - **Primary**: `Moonlight Mint` (#B0E4CC) used as a high-contrast glow color for interactive elements and identity highlights.
+  - **Accent**: Subtle `Slate Teal` and `Neural Emerald` variants for secondary feedback and status indicators.
+
+- **Glassmorphism 2.0**:
+  - **Panels**: Defined by `backdrop-filter: blur(60px)` and extreme saturation (200%), creating a weighted, premium glass texture.
+  - **Borders**: Micro-thin `1px` borders with low opacity (`rgba(255, 255, 255, 0.06)`) to define geometry without visual noise.
+
+- **Tactical Visual Effects**:
+  - **Scanlines**: Dynamic CSS-driven scanlines (`dossier-scan`) that simulate real-time dossiers and identity terminal processing.
+  - **Neural Background**: A multi-layered background system utilizing Three.js and CSS radial animations (`floatGlow`) to give the interface a "living" presence.
+  - **Tech Borders**: Corner-accented borders (`tech-border`) that reinforce the military-grade intelligence aesthetic.
+
+- **Typography**:
+  - **Primary**: `Outfit` — A modern geometric sans-serif that provides high readability with a sophisticated, technical feel.
+  - **Secondary**: `Inter` — For data-heavy tables and functional labels.
+  - **Monospace**: `JetBrains Mono` — Used for terminal outputs, hardware IDs, and authorization keys.
+
+- **Motion System**:
+  - **Transitions**: Heavy use of Framer Motion for orchestral page entrances and modal transitions.
+  - **Micro-interactions**: Parallax mouse-tracking effects (`perspective-1000`) that respond to user movement, making the interface feel physically present.
