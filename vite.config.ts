@@ -518,6 +518,83 @@ export default defineConfig({
           }
         });
         
+        // ─── AUTH PROTOCOL: PRE-LOGIN HARDWARE CHECK ──────────────────────
+        server.middlewares.use('/api/auth/pre-login-check', async (req: any, res: any) => {
+          if (req.method !== 'POST') { res.statusCode = 405; res.end(JSON.stringify({ error: 'Method not allowed' })); return; }
+          let body = '';
+          req.on('data', chunk => body += chunk.toString());
+          req.on('end', async () => {
+            try {
+              const { email, deviceId } = JSON.parse(body);
+              const supabaseAdmin = createClient(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '', process.env.SUPABASE_SERVICE_ROLE_KEY || '');
+              
+              const { data: profile, error: pError } = await supabaseAdmin.from('profiles').select('id, is_admin').eq('email', email).single();
+              if (pError || !profile) throw new Error("IDENT_NOT_FOUND");
+
+              if (profile.is_admin) {
+                 res.statusCode = 200;
+                 res.end(JSON.stringify({ success: true, message: 'Admin Handshake Authorized' }));
+                 return;
+              }
+
+              const { data: deviceRecord } = await supabaseAdmin.from('devices').select('*').eq('user_id', profile.id).maybeSingle();
+              
+              if (!deviceRecord) {
+                 await supabaseAdmin.from('devices').insert({
+                    user_id: profile.id,
+                    mac_address: deviceId,
+                    device_name: 'Auth Node',
+                    status: 'active'
+                 });
+                 res.statusCode = 200;
+                 res.end(JSON.stringify({ success: true, message: 'Node Binding Established' }));
+              } else if (deviceRecord.status === 'blocked') {
+                 throw new Error("HARDWARE_BLOCKED");
+              } else if (deviceRecord.mac_address !== deviceId) {
+                 throw new Error("NODE_MISMATCH");
+              } else {
+                 res.statusCode = 200;
+                 res.end(JSON.stringify({ success: true, message: 'Hardware Verified' }));
+              }
+            } catch (err: any) {
+              res.statusCode = 400;
+              res.end(JSON.stringify({ error: err.message }));
+            }
+          });
+        });
+
+        // ─── AUTH PROTOCOL: OTP DISPATCH (ADMIN POWER BYPASS) ──────────────
+        server.middlewares.use('/api/auth/otp/send', async (req: any, res: any) => {
+          if (req.method !== 'POST') { res.statusCode = 405; res.end(JSON.stringify({ error: 'Method not allowed' })); return; }
+          let body = '';
+          req.on('data', chunk => body += chunk.toString());
+          req.on('end', async () => {
+             try {
+                const { email } = JSON.parse(body);
+                // Initialize dedicated Admin client with Service Role Key
+                const supabaseAdmin = createClient(
+                  process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '', 
+                  process.env.SUPABASE_SERVICE_ROLE_KEY || ''
+                );
+                
+                const { error } = await supabaseAdmin.auth.signInWithOtp({ 
+                   email,
+                   options: { 
+                      shouldCreateUser: false,
+                      data: {} 
+                   }
+                });
+                if (error) throw error;
+                res.statusCode = 200;
+                res.end(JSON.stringify({ success: true }));
+             } catch (err: any) {
+                console.error("[PROXY_OTP_POWER_FAULT]", err.message);
+                res.statusCode = 500;
+                res.end(JSON.stringify({ error: err.message }));
+             }
+          });
+        });
+
         // ─── ADMIN PROTOCOL: SYSTEM REPORTS STATS ──────────────────────────
         server.middlewares.use('/api/admin/reports-stats', async (req: any, res: any) => {
           if (req.method !== 'GET') {
@@ -639,6 +716,82 @@ export default defineConfig({
           }
         });
 
+        // ─── ADMIN PROTOCOL: UNBINDING REQUESTS ────────────────────────────
+        server.middlewares.use('/api/admin/unbinding/request', async (req: any, res: any) => {
+          if (req.method !== 'POST') {
+             res.statusCode = 405; res.end(JSON.stringify({ error: 'Method not allowed' })); return;
+          }
+          let body = '';
+          req.on('data', chunk => body += chunk.toString());
+          req.on('end', async () => {
+             try {
+                const { email } = JSON.parse(body);
+                // 1. Get user id
+                const { data: profile } = await supabase.from('profiles').select('id').eq('email', email).single();
+                if (!profile) throw new Error("IDENT_NOT_FOUND");
+
+                // 2. Create request
+                const { error } = await supabase.from('unbinding_requests').insert({
+                   user_id: profile.id,
+                   status: 'pending'
+                });
+                if (error) throw error;
+
+                res.statusCode = 200;
+                res.end(JSON.stringify({ success: true }));
+             } catch (err: any) {
+                res.statusCode = 400;
+                res.end(JSON.stringify({ error: err.message }));
+             }
+          });
+        });
+
+        server.middlewares.use('/api/admin/unbinding/approved', async (req: any, res: any) => {
+          let body = '';
+          req.on('data', chunk => body += chunk.toString());
+          req.on('end', async () => {
+             try {
+                const { requestId, userId } = JSON.parse(body);
+                // 1. Update profile (clear hardware_uid)
+                const { error: pError } = await supabase.from('profiles').update({ hardware_uid: null }).eq('id', userId);
+                if (pError) throw pError;
+
+                // 2. Update request
+                const { error: rError } = await supabase.from('unbinding_requests').update({ 
+                   status: 'approved',
+                   resolved_at: new Date().toISOString()
+                }).eq('id', requestId);
+                if (rError) throw rError;
+
+                res.statusCode = 200;
+                res.end(JSON.stringify({ success: true }));
+             } catch (err: any) {
+                res.statusCode = 400;
+                res.end(JSON.stringify({ error: err.message }));
+             }
+          });
+        });
+
+        server.middlewares.use('/api/admin/unbinding/rejected', async (req: any, res: any) => {
+          let body = '';
+          req.on('data', chunk => body += chunk.toString());
+          req.on('end', async () => {
+             try {
+                const { requestId } = JSON.parse(body);
+                const { error } = await supabase.from('unbinding_requests').update({ 
+                   status: 'rejected',
+                   resolved_at: new Date().toISOString()
+                }).eq('id', requestId);
+                if (error) throw error;
+                res.statusCode = 200;
+                res.end(JSON.stringify({ success: true }));
+             } catch (err: any) {
+                res.statusCode = 400;
+                res.end(JSON.stringify({ error: err.message }));
+             }
+          });
+        });
+
         // ─── ADMIN PROTOCOL: DELETE USER ──────────────────────────────
         server.middlewares.use('/api/admin/delete-user', async (req: any, res: any) => {
           if (req.method !== 'POST') {
@@ -698,7 +851,7 @@ export default defineConfig({
     },
     headers: {
       'Content-Security-Policy':
-        "default-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.supabase.co; font-src 'self' data: https://fonts.gstatic.com"
+        "default-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: https://*.supabase.co; font-src 'self' data: https://fonts.gstatic.com"
     }
   },
   resolve: {

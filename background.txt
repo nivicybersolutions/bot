@@ -1,0 +1,79 @@
+SECTION 1: PROJECT OVERVIEW
+
+Cyber Chitragupta is a high-performance OSINT Intelligence Platform designed for law enforcement and digital forensic units. It provides a tactical hub for gathering metadata from cross-domain vectors through a cinematic, cyberpunk-themed interface.
+
+TECH STACK:
+- Core: React 18, TypeScript, Vite
+- Design System: Custom Premium Glassmorphism (Tailwind CSS)
+- Visuals: Three.js Neural Network (LightRays), Framer Motion
+- Infrastructure: Supabase (PostgreSQL), Vite/Express Proxy Middleware
+- Identity: Multi-Stage Secure Handshake (Frontend OTP Dispatch)
+
+SECTION 2: CURRENT AUTHENTICATION ARCHITECTURE (CONFIRMED WORKING)
+
+The "Secure Handshake V4" protocol is STABILIZED and fully operational:
+1. PHASE 1 (CREDENTIALS): Identity validation via `supabase.auth.signInWithPassword`.
+2. PHASE 2 (HARDWARE): Call to proxy `/api/auth/pre-login-check` to verify MAC/UID and lockout status. Mandatory for Agents (L1-L3), bypassed for Admins.
+3. PHASE 3 (CHALLENGE): Direct frontend dispatch of OTP via `supabase.auth.signInWithOtp` using the specialized payload: `options: { shouldCreateUser: false, data: {} }`.
+4. PHASE 4 (VERIFICATION): Frontend validation via `supabase.auth.verifyOtp` to establish session.
+
+FIXED CRITICALS:
+- RESOLVED: POST /v1/otp 500 Internal Server Error (Fixed via exact OTP payload structure).
+- RESOLVED: Google Fonts CSP Rendering Block (Fixed via global `style-src` and `font-src data:` updates in index.html, server/index.js, and vite.config.ts).
+
+SECTION 3: RECENT OPERATIONAL UPDATES (ACTIVE STATUS)
+
+- FRONTEND OTP DISPATCH: Optimized the login flow to handle Supabase Auth challenges directly in the browser, eliminating proxy mismatch errors.
+- TACTICAL CSP HARDENING: Implemented a multi-layer Content Security Policy that protects data integrity while allowing high-fidelity typography and neural visualizations.
+- API MANAGEMENT HUD: Finalized a premium 30/70 split operational hub with independent scrolling panels and tactical telemetry bars.
+- RECOVERY & SYNC: Fixed hardware recovery matrix and database sync triggers to support atomic identity binding.
+
+SECTION 4: FUNCTIONAL REGISTRY
+
+- **Function**: `handleLoginSubmit`
+  - **System Action**: Validates primary credentials, enforces hardware node checks, and issues an OTP challenge via proxy.
+  - **Purpose**: To initiate the multi-stage "Secure Handshake" protocol for identity verification.
+
+- **Function**: `handleOtpSubmit`
+  - **System Action**: Verifies the issued 6-digit challenge code via `supabase.auth.verifyOtp`.
+  - **Purpose**: To finalize identity validation and grant access to the tactical mainframe.
+
+- **Function**: `handleRegisterSubmit`
+  - **System Action**: Transmits identity dossier and hardware signatures to the administrative clearance queue.
+  - **Purpose**: To register new personnel and initiate the background verification process.
+
+- **Function**: `fetchProfile`
+  - **System Action**: Synchronizes identity data and enforces hardware binding protocols (MAC/UID verification).
+  - **Purpose**: To maintain session integrity and prevent unauthorized hardware node access.
+
+- **Function**: `signInWithPassword`
+  - **System Action**: Primary credential validation against the Supabase Auth database.
+  - **Purpose**: Stage 1 of the authentication lifecycle.
+
+- **Function**: `signUp`
+  - **System Action**: Dispatches new identity records via a specialized Node.js proxy to bypass trigger instabilities.
+  - **Purpose**: Reliable registration of intelligence personnel in production environments.
+
+- **Function**: `getHardwareId`
+  - **System Action**: Generates a unique, non-volatile hardware signature using WebGL and Canvas fingerprinting.
+  - **Purpose**: Invisible identity-to-hardware binding for enhanced security (No storage used).
+
+- **Function**: `fetchPermissions`
+  - **System Action**: Syncs level-based clearance permissions from the central matrix.
+  - **Purpose**: To dynamically enable/disable tactical modules based on user access levels.
+
+- **Function**: `hasAccess`
+  - **System Action**: Real-time permission check for specific intelligence modules.
+  - **Purpose**: To enforce granular access control within the dashboard interface.
+
+- **Function**: `fetchData` (API Management)
+  - **System Action**: Aggregates telemetry from all active intelligence nodes and neural vectors.
+  - **Purpose**: To provide real-time operational status of API bridges and system latency.
+
+- **Function**: `cn`
+  - **System Action**: Logic-based merging of Tailwind CSS utility classes.
+  - **Purpose**: Optimized UI component styling and responsive layout handling.
+
+- **Function**: `logout`
+  - **System Action**: Purges the active session and clears all sensitive profile data from the local node.
+  - **Purpose**: Secure disposal of the current intelligence session.

@@ -5,6 +5,8 @@ import { motion, AnimatePresence, useMotionValue, useTransform, useSpring } from
 import { useAuth, UserRole } from "@/contexts/AuthContext";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
+import GlobalBackground from "@/components/GlobalBackground";
+import { getHardwareId } from "@/lib/device";
 import logo from "@/assets/logo.png";
 
 type AuthMode = "login" | "register";
@@ -13,6 +15,7 @@ const Login = () => {
   const [mode, setMode] = useState<AuthMode>("login");
   const [step, setStep] = useState(1);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isHandshaking, setIsHandshaking] = useState(false); // New state to prevent flicker
   const navigate = useNavigate();
   const { signInWithPassword, signUp, fetchProfile, user, profile, logout } = useAuth();
 
@@ -30,14 +33,14 @@ const Login = () => {
   const [ncsId, setNcsId] = useState("");
   const [idProof, setIdProof] = useState<File | null>(null);
 
-  // Redirect if already authenticated
+  // Redirect if already authenticated - WITH HANDSHAKE PROTECTION
   useEffect(() => {
-    if (user && profile && !isOtpMode) {
+    if (user && profile && !isOtpMode && !isHandshaking) {
       console.log("[LOGIN] Secure session detected, promotion authorized...");
       const targetRoute = profile.is_admin ? "/admin" : "/dashboard";
       navigate(targetRoute, { replace: true });
     }
-  }, [user, profile, navigate, isOtpMode]);
+  }, [user, profile, navigate, isOtpMode, isHandshaking]);
 
   // Parallax effect
   const x = useMotionValue(0);
@@ -58,74 +61,103 @@ const Login = () => {
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsProcessing(true);
-    const toastId = toast.loading("Authenticating credentials...");
+    setIsHandshaking(true); // Lock the redirect
+    const toastId = toast.loading("Validating primary credentials...");
 
     try {
-      const { error: authError, user } = await signInWithPassword(email, password);
+      // ─── STAGE 1: CREDENTIAL CHALLENGE ───────────────────────────
+      const { error: authError, data: authData } = await supabase.auth.signInWithPassword({ email, password });
       if (authError) throw authError;
-      if (!user) throw new Error("Authentication failed.");
+      if (!authData?.user) throw new Error("Authentication failed.");
 
-      const currentProfile = await fetchProfile(user.id);
+      const currentProfile = await fetchProfile(authData.user.id);
       
       if (!currentProfile) {
-        toast.error("Account Not Found", { id: toastId, description: "Your identity has been purged from the matrix." });
+        toast.error("Account Not Found", { id: toastId });
         await logout();
+        setIsHandshaking(false);
         return;
       }
 
-      if (currentProfile.status === 'pending') {
-        toast.error("Clearance Pending", { id: toastId, description: "Your identity is still being verified by Central Command." });
-        await logout();
-        return;
+      // Check Status
+      if (currentProfile.status !== 'active') {
+         const statuses: Record<string, string> = {
+           'pending': 'Clearance Pending: Verification required.',
+           'declined': 'Access Denied: Registration rejected.',
+           'blocked': 'Identity Blacklisted: Violation detected.'
+         };
+         toast.error(statuses[currentProfile.status] || "Account Restricted.", { id: toastId });
+         await logout();
+         setIsHandshaking(false);
+         return;
       }
 
-      if (currentProfile.status === 'declined') {
-        toast.error("Access Denied", { id: toastId, description: "Your registration has been rejected by the Administration." });
-        await logout();
-        return;
+      // ─── STAGE 2: HARDWARE BINDING (L1, L2, L3 ONLY) ─────────────
+      if (!currentProfile.is_admin) {
+        toast.loading("Verifying hardware node signatures...", { id: toastId });
+        const deviceId = await getHardwareId();
+        
+        const res = await fetch('/api/auth/pre-login-check', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, deviceId })
+        });
+
+        const checkData = await res.json();
+        if (!res.ok || checkData.error) {
+          if (checkData.error?.includes('NODE_MISMATCH')) {
+             throw new Error('NODE_MISMATCH');
+          }
+          throw new Error(checkData.message || "Hardware handshake failure.");
+        }
       }
 
-      if (currentProfile.status === 'blocked') {
-        toast.error("Identity Blacklisted", { id: toastId, description: "Your access has been terminated due to a security violation." });
-        await logout();
-        return;
-      }
-
-      // ─── STAGE 2: ACCESS VECTOR VALIDATION ───────────────────────────
-      // If Admin, skip MAC check but proceed to OTP
-      // If Level user, MAC check was already done inside fetchProfile (it throws if mismatch)
+      // ─── STAGE 3: OTP DISPATCH (MANDATORY FOR ALL) ───────────────
+      // Log out of the temporary session to force OTP-only establishment
+      await supabase.auth.signOut({ scope: 'local' });
       
-      const toastId2 = toast.loading("Generating Secure OTP Matrix...", { id: toastId });
+      const toastId2 = toast.loading("Challenge issued. Check email terminal.", { id: toastId });
       
-      const { error: otpError } = await supabase.auth.signInWithOtp({ 
-        email,
-        options: { shouldCreateUser: false }
+      const otpRes = await fetch('/api/auth/otp/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email })
       });
 
-      if (otpError) throw otpError;
+      const otpData = await otpRes.json();
+      if (!otpRes.ok || otpData.error) throw new Error(otpData.error || "OTP Dispatch Failed");
 
-      toast.success("Identity Verified. Check your email for OTP.", { id: toastId2 });
       setIsOtpMode(true);
+      toast.success("Identity Challenged. Awaiting 6-digit code.", { id: toastId2 });
     } catch (error: any) {
-      if (error?.message?.includes('NODE_MISMATCH') || error?.message?.includes('HARDWARE_BLOCKED')) {
-         toast.error("HARDWARE PROTOCOL VIOLATION", { 
+      if (error?.message === 'NODE_MISMATCH') {
+         toast.error("HARDWARE VIOLATION", { 
            id: toastId, 
-           description: "Unauthorized Node. Please contact Admin for Hardware Unbinding: admin@chitragupta.in",
-           duration: 10000,
+           description: "Unauthorized Node. Submit unbinding request.",
            action: {
-             label: "Contact Matrix",
-             onClick: () => window.location.href = "mailto:admin@chitragupta.in?subject=Hardware Unbinding Request"
+             label: "Request Unbinding",
+             onClick: async () => {
+                const subToast = toast.loading("TRANSMITTING REQUEST...");
+                try {
+                   const res = await fetch('/api/admin/unbinding/request', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ email })
+                   });
+                   const d = await res.json();
+                   if (d.error) throw new Error(d.error);
+                   toast.success("REQUEST SENT", { id: subToast });
+                } catch (e: any) {
+                   toast.error(`FAILED: ${e.message}`, { id: subToast });
+                }
+             }
            }
          });
-         await logout(); 
-      } else if (error?.message?.includes('Invalid login credentials')) {
-         toast.error("Account Not Found", { 
-           id: toastId,
-           description: "The identity you provided is not recognized by the central matrix. Please register if you are a new unit."
-         });
       } else {
-         toast.error(error?.message || "Invalid Matrix Credentials.", { id: toastId });
+         toast.error(error?.message || "Protocol Error", { id: toastId });
       }
+      setIsHandshaking(false);
+      await logout();
     } finally {
       setIsProcessing(false);
     }
@@ -136,32 +168,30 @@ const Login = () => {
     if (otp.length < 6) return toast.error("Enter 6-digit security code.");
     
     setIsProcessing(true);
-    const toastId = toast.loading("Verifying Identity Matrix...");
+    const toastId = toast.loading("Finalizing handshake...");
 
     try {
-      console.log("[OTP] Initiating Handshake for Vector:", email);
       const { data, error } = await supabase.auth.verifyOtp({
         email,
         token: otp,
-        type: 'email'
+        type: 'magiclink'
       });
 
-      if (error) {
-        console.error("[OTP] Handshake Failed:", error.message);
-        throw error;
-      }
-      
-      if (!data.user) throw new Error("Matrix handshake failure.");
+      if (error) throw error;
+      if (!data.user) throw new Error("Verification failed: Identity mismatch.");
 
-      console.log("[OTP] Matrix Handshake Success. Promoting identity...");
-      const currentProfile = await fetchProfile(data.user.id);
-      toast.success("Access Granted. Welcome back, Agent.", { id: toastId });
+      toast.success("Mainframe Connected.", { id: toastId });
+      setIsHandshaking(false); // Release the redirect lock
       
-      const targetRoute = currentProfile?.is_admin ? "/admin" : "/dashboard";
-      navigate(targetRoute, { replace: true });
+      const { data: { user: verifiedUser } } = await supabase.auth.getUser();
+      if (verifiedUser) {
+        const uProfile = await fetchProfile(verifiedUser.id);
+        navigate(uProfile?.is_admin ? "/admin" : "/dashboard", { replace: true });
+      } else {
+        window.location.reload();
+      }
     } catch (error: any) {
-      console.error("[OTP] Final Fault:", error);
-      toast.error(error?.message || "Invalid OTP Code.", { id: toastId });
+      toast.error(error?.message || "Invalid OTP", { id: toastId });
     } finally {
       setIsProcessing(false);
     }
@@ -169,76 +199,49 @@ const Login = () => {
 
   const handleRegisterSubmit = async () => {
     setIsProcessing(true);
-    const toastId = toast.loading("Establishing new identity...");
-
+    const toastId = toast.loading("Transmitting registration...");
     try {
-      if (role === 'student' && !ncsId) throw new Error("NCS ID is mandatory for member clearance.");
-      if (!idProof) throw new Error("Identification document is required for verification.");
+      if (role === 'student' && !ncsId) throw new Error("NCS ID Required");
+      if (!idProof) throw new Error("ID Proof Required");
 
-      // 1. UPLOAD INTELLIGENCE DOSSIER (ID PROOF)
       const fileExt = idProof.name.split('.').pop();
       const fileName = `${Math.random().toString(36).substring(2)}-${Date.now()}.${fileExt}`;
       const filePath = `id-proofs/${fileName}`;
 
-      const { error: uploadError, data } = await supabase.storage
-        .from('id-proof-dossiers')
-        .upload(filePath, idProof);
+      const { error: uploadError } = await supabase.storage.from('id-proof-dossiers').upload(filePath, idProof);
+      if (uploadError) throw uploadError;
 
-      if (uploadError) throw new Error(`Dossier Upload Failed: ${uploadError.message}`);
-
-      // 2. GET PUBLIC URL
-      const { data: { publicUrl } } = supabase.storage
-        .from('id-proof-dossiers')
-        .getPublicUrl(filePath);
+      const { data: { publicUrl } } = supabase.storage.from('id-proof-dossiers').getPublicUrl(filePath);
       
-      // 3. COMPLETE REGISTRATION WITH DOSSIER URL
-      const { error, user } = await signUp(email, password, fullName, phone, role, ncsId, publicUrl);
+      const { error } = await signUp(email, password, fullName, phone, role, ncsId, publicUrl);
       if (error) throw error;
 
-      toast.success("Registration synchronized. Awaiting Admin Approval.", { id: toastId });
-      setStep(5); // Success step
+      toast.success("Identity Logged. Awaiting clearance.", { id: toastId });
+      setStep(5);
     } catch (error: any) {
-      toast.error(error?.message || "Registration failed.", { id: toastId });
+      toast.error(error?.message || "Failed", { id: toastId });
     } finally {
       setIsProcessing(false);
     }
   };
 
   const nextStep = () => {
-    if (step === 1 && (!fullName || !email || !phone)) return toast.error("Complete mandatory identity fields.");
-    
-    // Auto-skip Step 2 (NCS Validation) for non-member roles
-    if (step === 1 && role !== 'student') {
-      setStep(3);
-      return;
-    }
-
-    if (step === 2 && role === 'student' && !ncsId) return toast.error("NCS ID mandatory for member authorization.");
-    if (step === 3 && password.length < 6) return toast.error("Passcode must be at least 6 characters.");
+    if (step === 1 && (!fullName || !email || !phone)) return toast.error("Complete mandatory fields.");
+    if (step === 1 && role !== 'student') { setStep(3); return; }
+    if (step === 2 && role === 'student' && !ncsId) return toast.error("NCS ID Required.");
+    if (step === 3 && password.length < 6) return toast.error("6+ characters required.");
     setStep(prev => prev + 1);
   };
 
   const prevStep = () => {
-    // Correctly handle auto-skip on backward navigation
-    if (step === 3 && role !== 'student') {
-      setStep(1);
-      return;
-    }
+    if (step === 3 && role !== 'student') { setStep(1); return; }
     setStep(prev => prev - 1);
-  };
-
-  const containerVariants = {
-    hidden: { opacity: 0, x: 20 },
-    visible: { opacity: 1, x: 0 },
-    exit: { opacity: 0, x: -20 }
   };
 
   return (
     <div className="min-h-screen flex items-center justify-center p-4 relative overflow-hidden perspective-1000 bg-[#050505]" onMouseMove={handleMouseMove} >
-      {/* Background FX */}
-      <div className="absolute inset-0 z-0 overflow-hidden pointer-events-none">
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full h-full bg-[radial-gradient(circle_at_center,rgba(182,230,206,0.03)_0%,transparent_70%)]" />
-        <div className="absolute inset-0 bg-[url('https://grainy-gradients.vercel.app/noise.svg')] opacity-20 brightness-100 contrast-150" />
+      <div className="absolute inset-0 z-0">
+         <GlobalBackground />
       </div>
 
       <motion.div style={{ rotateX, rotateY, transformStyle: "preserve-3d" }} initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8 }} className="w-full max-w-[450px] relative z-10" >
@@ -255,21 +258,21 @@ const Login = () => {
         <motion.div className="glass-panel rounded-[3rem] p-8 shadow-[0_40px_100px_rgba(0,0,0,0.9)] border border-white/5 relative bg-[#0a0a0a]/60 backdrop-blur-2xl" style={{ transform: "translateZ(30px)" }} >
           <AnimatePresence mode="wait">
             {mode === "login" ? (
-              <motion.div key="login" variants={containerVariants} initial="hidden" animate="visible" exit="exit" className="space-y-6" >
+              <motion.div key="login" initial="hidden" animate="visible" exit="exit" className="space-y-6" >
                 {!isOtpMode ? (
                   <form onSubmit={handleLoginSubmit} className="space-y-5">
                     <div className="space-y-2">
                       <label className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Email Matrix</label>
                       <div className="relative group">
                         <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
-                        <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="mail@mainframe.intel" className="w-full bg-black/60 rounded-2xl pl-12 pr-4 py-4 text-xs text-white placeholder:text-muted-foreground/30 outline-none border border-white/5 focus:border-primary/40 transition-all font-mono" required />
+                        <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="mail@mainframe.intel" className="w-full bg-black/60 rounded-2xl pl-12 pr-4 py-4 text-xs text-white placeholder:text-muted-foreground/30 outline-none border border-white/5 focus:border-primary/40 transition-all font-mono" required autoComplete="email" />
                       </div>
                     </div>
                     <div className="space-y-2">
                       <label className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Access Passcode</label>
                       <div className="relative group">
                         <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
-                        <input type={showPassword ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" className="w-full bg-black/60 rounded-2xl pl-12 pr-12 py-4 text-xs text-white placeholder:text-muted-foreground/30 outline-none border border-white/5 focus:border-primary/40 transition-all font-mono" required />
+                        <input type={showPassword ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" className="w-full bg-black/60 rounded-2xl pl-12 pr-12 py-4 text-xs text-white placeholder:text-muted-foreground/30 outline-none border border-white/5 focus:border-primary/40 transition-all font-mono" required autoComplete="current-password" />
                         <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-4 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-white" >
                           {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                         </button>
@@ -281,215 +284,144 @@ const Login = () => {
                   </form>
                 ) : (
                   <form onSubmit={handleOtpSubmit} className="space-y-6">
-                    <div className="text-center space-y-2">
-                       <Shield className="w-10 h-10 text-primary mx-auto opacity-40 mb-2" />
-                       <h3 className="text-[14px] font-black text-white uppercase tracking-widest">Multi-Factor Authenticator</h3>
-                       <p className="text-[9px] text-muted-foreground uppercase tracking-widest font-bold">A 6-digit access code has been dispatched to your email vector.</p>
-                    </div>
                     <div className="space-y-2">
-                      <label className="text-[10px] font-black tracking-widest text-center block text-muted-foreground uppercase">Enter Intelligence OTP</label>
-                      <input 
-                        type="text" 
-                        value={otp} 
-                        onChange={(e) => setOtp(e.target.value)} 
-                        placeholder="XXXXXX" 
-                        maxLength={6}
-                        className="w-full bg-black/60 rounded-3xl py-6 text-2xl text-center text-primary font-black border border-white/10 focus:border-primary/60 outline-none transition-all tracking-[0.4em] shadow-inner" 
-                        required 
-                        autoFocus
-                      />
+                      <label className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Verification Vector</label>
+                      <div className="relative group">
+                        <Shield className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-primary animate-pulse" />
+                        <input type="text" maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="0 0 0 0 0 0" className="w-full bg-black/60 rounded-2xl pl-12 pr-4 py-4 text-center text-xl font-black text-primary tracking-[0.5em] placeholder:text-muted-foreground/20 outline-none border border-primary/20 focus:border-primary/50 transition-all font-mono" required autoFocus />
+                      </div>
                     </div>
-                    <div className="space-y-3">
-                      <motion.button whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }} type="submit" disabled={isProcessing} className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] hover:brightness-110 flex items-center justify-center gap-3 shadow-[0_0_30px_rgba(182,230,206,0.2)]" >
-                        {isProcessing ? <RefreshCcw className="w-4 h-4 animate-spin" /> : "Verify Handshake"}
-                      </motion.button>
-                      <button type="button" onClick={() => { setIsOtpMode(false); setOtp(""); }} className="w-full py-2 text-[8px] font-black text-white/20 uppercase tracking-[0.3em] hover:text-white transition-colors">Abort & Return</button>
-                    </div>
+                    <motion.button whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }} type="submit" disabled={isProcessing} className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] hover:brightness-110 flex items-center justify-center gap-3 shadow-[0_0_30px_rgba(182,230,206,0.2)]" >
+                      {isProcessing ? <RefreshCcw className="w-4 h-4 animate-spin" /> : "Verify Identity"}
+                    </motion.button>
+                    <button type="button" onClick={() => { setIsOtpMode(false); setIsHandshaking(false); }} className="w-full text-[9px] font-black text-white/40 hover:text-white transition-colors uppercase tracking-[0.2em]" >
+                      Abort Handshake
+                    </button>
                   </form>
                 )}
-                <div className="pt-4 text-center">
-                  <button onClick={() => setMode("register")} className="text-[10px] font-black text-white/40 uppercase tracking-widest hover:text-primary transition-colors border-b border-white/5 pb-1">Create New Account</button>
+
+                <div className="flex items-center justify-between pt-4">
+                  <button onClick={() => setMode("register")} className="text-[9px] font-black text-white/40 hover:text-white transition-colors uppercase tracking-[0.2em]" >
+                    Create New Account
+                  </button>
+                  <div className="w-1 h-1 rounded-full bg-white/10" />
+                  <button className="text-[9px] font-black text-white/40 hover:text-white transition-colors uppercase tracking-[0.2em]" >
+                    Forgot Passcode
+                  </button>
                 </div>
               </motion.div>
             ) : (
-              <motion.div key="register" variants={containerVariants} initial="hidden" animate="visible" exit="exit" className="space-y-6" >
-                {step < 5 && (
-                  <div className="flex gap-1.5 mb-8">
-                    {[1, 2, 3, 4].map((s) => (
-                      <div key={s} className={`h-1 flex-1 rounded-full transition-all duration-500 ${step >= s ? "bg-primary shadow-[0_0_10px_rgba(182,230,206,0.5)]" : "bg-white/5"}`} />
-                    ))}
+              <motion.div key="register" initial="hidden" animate="visible" exit="exit" className="space-y-6" >
+                <div className="flex items-center gap-2 mb-6">
+                  {[1, 2, 3, 4].map((s) => (
+                    <div key={s} className={`h-1 flex-1 rounded-full transition-all duration-500 ${step >= s ? "bg-primary" : "bg-white/10"}`} />
+                  ))}
+                </div>
+
+                {step === 1 && (
+                  <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} className="space-y-4" >
+                    <div className="space-y-2">
+                       <label className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Full Identity Name</label>
+                       <div className="relative group">
+                         <User className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
+                         <input type="text" value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Subject Name" className="w-full bg-black/60 rounded-2xl pl-12 pr-4 py-4 text-xs text-white placeholder:text-muted-foreground/30 outline-none border border-white/5 focus:border-primary/40 transition-all font-mono" required />
+                       </div>
+                    </div>
+                    <div className="space-y-2">
+                       <label className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Email Matrix</label>
+                       <div className="relative group">
+                         <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
+                         <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="mail@node.intel" className="w-full bg-black/60 rounded-2xl pl-12 pr-4 py-4 text-xs text-white placeholder:text-muted-foreground/30 outline-none border border-white/5 focus:border-primary/40 transition-all font-mono" required />
+                       </div>
+                    </div>
+                    <div className="space-y-2">
+                       <label className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Phone Vector</label>
+                       <div className="relative group">
+                         <Phone className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
+                         <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+91 XXXXX XXXXX" className="w-full bg-black/60 rounded-2xl pl-12 pr-4 py-4 text-xs text-white placeholder:text-muted-foreground/30 outline-none border border-white/5 focus:border-primary/40 transition-all font-mono" required />
+                       </div>
+                    </div>
+                  </motion.div>
+                )}
+
+                {step === 2 && (
+                   <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} className="space-y-4" >
+                     <label className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Clearance Level</label>
+                     <div className="grid grid-cols-2 gap-3">
+                        {[
+                          { id: 'student', label: 'Member', icon: GraduationCap },
+                          { id: 'law_enforcement', label: 'Specialist', icon: Shield },
+                          { id: 'digital_forensic', label: 'Forensic', icon: Briefcase }
+                        ].map((r) => (
+                          <button key={r.id} onClick={() => setRole(r.id as UserRole)} className={`p-4 rounded-2xl border transition-all flex flex-col items-center gap-2 group ${role === r.id ? "bg-primary/10 border-primary text-primary" : "bg-black/40 border-white/5 text-muted-foreground hover:border-white/10"}`} >
+                            <r.icon className={`w-5 h-5 ${role === r.id ? "text-primary" : "text-muted-foreground group-hover:text-white"}`} />
+                            <span className="text-[8px] font-black uppercase tracking-widest">{r.label}</span>
+                          </button>
+                        ))}
+                     </div>
+                     {role === 'student' && (
+                        <div className="space-y-2 mt-4">
+                           <label className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">NCS ID Number</label>
+                           <input type="text" value={ncsId} onChange={(e) => setNcsId(e.target.value)} placeholder="NCS-IDENT-0000" className="w-full bg-black/60 rounded-2xl px-4 py-4 text-xs text-white outline-none border border-white/5 focus:border-primary/40 transition-all font-mono" required />
+                        </div>
+                     )}
+                   </motion.div>
+                )}
+
+                {step === 3 && (
+                  <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} className="space-y-4" >
+                    <label className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Identification Dossier</label>
+                    <div className={`w-full bg-black/60 rounded-2xl border-2 border-dashed transition-all flex flex-col items-center justify-center p-8 gap-3 ${idProof ? "border-primary/40 bg-primary/5" : "border-white/5 hover:border-white/10"}`}>
+                       <Upload className={`w-8 h-8 ${idProof ? "text-primary" : "text-muted-foreground"}`} />
+                       <p className="text-[9px] font-black text-muted-foreground uppercase tracking-widest text-center">
+                         {idProof ? idProof.name : "Upload Government ID"}
+                       </p>
+                       <input type="file" onChange={(e) => setIdProof(e.target.files?.[0] || null)} className="absolute inset-0 opacity-0 cursor-pointer" />
+                    </div>
+                    <label className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Security Passcode</label>
+                    <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" className="w-full bg-black/60 rounded-2xl px-4 py-4 text-xs text-white outline-none border border-white/5 focus:border-primary/40 transition-all font-mono" required />
+                  </motion.div>
+                )}
+
+                {step === 4 && (
+                   <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} className="flex flex-col items-center justify-center py-8 text-center" >
+                     <CheckCircle2 className="w-14 h-14 text-primary mb-6" />
+                     <h3 className="text-xl font-black text-white uppercase tracking-tight mb-2">Finalize?</h3>
+                     <p className="text-[10px] text-muted-foreground uppercase tracking-widest leading-relaxed">Identity ready for transmission.</p>
+                   </motion.div>
+                )}
+
+                {step === 5 && (
+                  <div className="flex flex-col items-center justify-center py-12 text-center" >
+                    <RefreshCcw className="w-12 h-12 text-primary animate-spin mb-6" />
+                    <h3 className="text-xl font-black text-white uppercase tracking-tight mb-2">Awaiting Authorization</h3>
+                    <p className="text-[11px] text-muted-foreground font-black uppercase tracking-widest leading-relaxed">Identity Transmitted. Clearance pending node administrator review.</p>
+                    <button onClick={() => setMode("login")} className="mt-8 px-6 py-3 bg-white/5 rounded-xl text-[10px] font-black uppercase tracking-widest text-white transition-all">Back to Mainframe</button>
                   </div>
                 )}
 
-                <AnimatePresence mode="wait">
-                  {step === 1 && (
-                    <motion.div key="step1" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-4">
-                      <div className="space-y-4">
-                        <div className="space-y-2">
-                          <label className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Full Identity Name</label>
-                          <div className="relative group">
-                            <User className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary" />
-                            <input value={fullName} onChange={e => setFullName(e.target.value)} placeholder="Subject Name" className="w-full bg-black/60 rounded-2xl pl-12 pr-4 py-4 text-xs text-white border border-white/5 focus:border-primary/40 transition-all" />
-                          </div>
-                        </div>
-                        <div className="space-y-2">
-                          <label className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Email Matrix</label>
-                          <div className="relative group">
-                            <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary" />
-                            <input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="mail@node.intel" className="w-full bg-black/60 rounded-2xl pl-12 pr-4 py-4 text-xs text-white border border-white/5 focus:border-primary/40 transition-all font-mono" />
-                          </div>
-                        </div>
-                        <div className="space-y-2">
-                          <label className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Phone Vector</label>
-                          <div className="relative group">
-                            <Phone className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary" />
-                            <input type="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="+91 XXXXX XXXXX" className="w-full bg-black/60 rounded-2xl pl-12 pr-4 py-4 text-xs text-white border border-white/5 focus:border-primary/40 transition-all font-mono" />
-                          </div>
-                        </div>
-                        <div className="space-y-2">
-                          <label className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Operational Role</label>
-                          <div className="grid grid-cols-3 gap-2">
-                            {[
-                              { id: 'student', label: 'NCS MEMBER', icon: GraduationCap },
-                              { id: 'law_enforcement', label: 'LAW ENFORCEMENT', icon: Shield },
-                              { id: 'digital_forensic', label: 'DIGITAL FORENSICS', icon: Briefcase }
-                            ].map(r => (
-                              <button key={r.id} onClick={() => setRole(r.id as UserRole)} className={`flex flex-col items-center gap-2 p-3 rounded-2xl border transition-all ${role === r.id ? "bg-primary/20 border-primary shadow-[0_0_15px_rgba(182,230,206,0.1)]" : "bg-black/40 border-white/5 text-muted-foreground hover:bg-black/60"}`}>
-                                <r.icon className={`w-4 h-4 ${role === r.id ? "text-primary" : "text-muted-foreground"}`} />
-                                <span className="text-[8px] font-black uppercase tracking-widest">{r.label}</span>
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      </div>
-                      <button onClick={nextStep} className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] flex items-center justify-center gap-2 hover:brightness-110 transition-all">
-                        Continue <ArrowRight className="w-3.5 h-3.5" />
-                      </button>
-                    </motion.div>
-                  )}
-
-                  {step === 2 && (
-                    <motion.div key="step2" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-6">
-                      {role === 'student' ? (
-                        <div className="space-y-4">
-                          <div className="text-center space-y-2 mb-4">
-                            <GraduationCap className="w-12 h-12 text-primary mx-auto opacity-40" />
-                            <h3 className="text-[12px] font-black text-white uppercase tracking-widest">NCS Institutional Validation</h3>
-                            <p className="text-[9px] text-muted-foreground uppercase leading-relaxed font-bold tracking-tighter">Enter your unique NCS Identification ID to proceed with member clearance.</p>
-                          </div>
-                          <div className="space-y-2">
-                            <label className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">NCS Identification ID</label>
-                            <div className="relative group">
-                              <Shield className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary" />
-                              <input value={ncsId} onChange={e => setNcsId(e.target.value)} placeholder="NCS-OSINT-XXXXX" className="w-full bg-black/60 rounded-2xl pl-12 pr-4 py-5 text-sm text-white border border-white/10 focus:border-primary/40 transition-all font-mono text-center tracking-widest shadow-inner shadow-primary/5" />
-                            </div>
-                            <p className="text-[8px] text-primary/40 font-black uppercase tracking-widest text-center mt-2 animate-pulse">Required for NCS Clearance</p>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="py-10 text-center bg-black/20 rounded-3xl border border-white/5 border-dashed">
-                          <CheckCircle2 className="w-8 h-8 text-primary/40 mx-auto mb-3" />
-                          <p className="text-[9px] text-muted-foreground font-black uppercase tracking-widest italic">Standard clearance detected.<br/>No institutional ID required.</p>
-                        </div>
-                      )}
-                      <div className="flex gap-3 pt-4">
-                        <button onClick={prevStep} className="flex-1 bg-black/40 text-muted-foreground py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest border border-white/5 hover:text-white transition-all flex items-center justify-center gap-2"><ArrowLeft className="w-3.5 h-3.5" /> Back</button>
-                        <button onClick={nextStep} className="flex-[2] bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] flex items-center justify-center gap-2 hover:brightness-110">Continue <ArrowRight className="w-3.5 h-3.5" /></button>
-                      </div>
-                    </motion.div>
-                  )}
-
-                  {step === 3 && (
-                    <motion.div key="step3" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-6">
-                      <div className="space-y-4">
-                        <div className="space-y-2">
-                          <label className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Establish Access Passcode</label>
-                          <div className="relative group">
-                            <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
-                            <input type={showPassword ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Choose Password" className="w-full bg-black/60 rounded-2xl pl-12 pr-12 py-4 text-xs text-white border border-white/5 focus:border-primary/40 transition-all font-mono" />
-                            <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-4 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-white" >
-                              {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                            </button>
-                          </div>
-                        </div>
-                        <div className="bg-primary/5 border border-primary/10 rounded-2xl p-4 flex gap-3 items-start">
-                          <Shield className="w-4 h-4 text-primary mt-0.5" />
-                          <p className="text-[9px] text-primary/70 font-bold leading-relaxed uppercase tracking-widest">
-                            Your passcode is the master key for all intelligence nodes. Use at least 6 characters with distinct patterns.
-                          </p>
-                        </div>
-                      </div>
-                      <div className="flex gap-3">
-                        <button onClick={prevStep} className="flex-1 bg-black/40 text-muted-foreground py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest border border-white/5 hover:text-white transition-all flex items-center justify-center gap-2"><ArrowLeft className="w-3.5 h-3.5" /> Back</button>
-                        <button onClick={nextStep} className="flex-[2] bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] flex items-center justify-center gap-2 hover:brightness-110">Continue <ArrowRight className="w-3.5 h-3.5" /></button>
-                      </div>
-                    </motion.div>
-                  )}
-
-                  {step === 4 && (
-                    <motion.div key="step4" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-6 text-center">
-                      <div className="space-y-4">
-                        <div className="w-20 h-20 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center mx-auto mb-2">
-                           <Upload className="w-8 h-8 text-primary animate-bounce" />
-                        </div>
-                        <h3 className="text-[12px] font-black text-white uppercase tracking-widest">Dossier Verification</h3>
-                        <p className="text-[9px] text-muted-foreground uppercase leading-relaxed font-bold tracking-tighter max-w-[280px] mx-auto">Upload an identification document (Aadhaar, Voter ID, or Institutional Card) for admin authentication.</p>
-                      </div>
-
-                      <div className="relative group cursor-pointer" onClick={() => document.getElementById('id-upload')?.click()}>
-                         <div className="w-full bg-black/40 border-2 border-dashed border-white/10 rounded-[2rem] py-10 transition-all hover:border-primary/40 group-hover:bg-primary/5">
-                            <p className="text-[9px] font-black text-muted-foreground uppercase tracking-widest group-hover:text-primary">
-                              {idProof ? idProof.name : "Select Identification File"}
-                            </p>
-                         </div>
-                         <input id="id-upload" type="file" className="hidden" onChange={e => setIdProof(e.target.files?.[0] || null)} />
-                      </div>
-
-                      <div className="flex gap-3">
-                        <button onClick={prevStep} className="flex-1 bg-black/40 text-muted-foreground py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest border border-white/5 hover:text-white transition-all flex items-center justify-center gap-2"><ArrowLeft className="w-3.5 h-3.5" /> Back</button>
-                        <button onClick={handleRegisterSubmit} disabled={isProcessing} className="flex-[2] bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] flex items-center justify-center gap-2 hover:brightness-110">
-                          {isProcessing ? <RefreshCcw className="w-4 h-4 animate-spin" /> : "Complete Registration"}
-                        </button>
-                      </div>
-                    </motion.div>
-                  )}
-
-                  {step === 5 && (
-                    <motion.div key="step5" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} className="py-8 text-center space-y-8">
-                       <div className="relative inline-block">
-                          <div className="w-24 h-24 rounded-full bg-primary/10 border-2 border-primary/40 flex items-center justify-center mx-auto shadow-[0_0_50px_rgba(182,230,206,0.1)]">
-                             <CheckCircle2 className="w-12 h-12 text-primary" />
-                          </div>
-                          <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ delay: 0.5, type: 'spring' }} className="absolute -top-2 -right-2 bg-success text-[10px] font-black text-black px-2 py-1 rounded-full uppercase">Verified</motion.div>
-                       </div>
-                       <div className="space-y-4">
-                          <h2 className="text-xl font-black text-white uppercase tracking-[0.2em] drop-shadow-[0_0_10px_rgba(255,255,255,0.2)]">Registration Complete</h2>
-                          <div className="max-w-[300px] mx-auto p-4 bg-primary/5 border border-primary/20 rounded-2xl">
-                             <p className="text-[10px] text-primary/80 font-black leading-relaxed uppercase tracking-widest">
-                               Account created successfully. Awaiting Admin Approval for system access.
-                             </p>
-                          </div>
-                       </div>
-                       <button onClick={() => { setMode("login"); setStep(1); }} className="w-full bg-white/5 border border-white/10 text-white/60 py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.2em] hover:bg-white/10 hover:text-white transition-all">
-                          Return to Login
-                       </button>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-
                 {step < 5 && (
-                  <div className="pt-4 text-center">
-                    <button onClick={() => { setMode("login"); setStep(1); }} className="text-[9px] font-black text-white/30 uppercase tracking-[0.2em] hover:text-white transition-all">Cancel Registration</button>
+                  <div className="flex gap-4 pt-4">
+                    <button onClick={prevStep} className="flex-1 bg-white/5 text-white py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] flex items-center justify-center gap-2" ><ArrowLeft size={16}/> BACK</button>
+                    <button onClick={step === 4 ? handleRegisterSubmit : nextStep} className="flex-[2] bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] flex items-center justify-center gap-2" >
+                      {isProcessing ? <RefreshCcw className="w-4 h-4 animate-spin" /> : step === 4 ? "Finalize" : "Progress"}
+                      {step < 4 && <ArrowRight size={16}/>}
+                    </button>
                   </div>
+                )}
+                
+                {step === 1 && (
+                   <button onClick={() => setMode("login")} className="w-full text-[9px] font-black text-white/40 hover:text-white transition-colors uppercase tracking-[0.2em] pt-4" >Cancel Registration</button>
                 )}
               </motion.div>
             )}
           </AnimatePresence>
         </motion.div>
-
-        <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1 }} className="text-center text-[9px] text-muted-foreground font-black uppercase tracking-[0.4em] mt-8 opacity-40" >
-          Protected by Layer 3 Encryption Matrix
-        </motion.p>
+        
+        <div className="mt-8 text-center opacity-30">
+          <p className="text-[8px] font-black text-white uppercase tracking-[0.5em]">Central Intelligence Command &copy; 2026</p>
+          <p className="text-[7px] text-white/50 mt-1 font-bold">Node Hardware ID: node_xxxx_xxxx_alpha</p>
+        </div>
       </motion.div>
     </div>
   );

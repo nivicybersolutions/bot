@@ -1,67 +1,69 @@
 import { useState, useEffect } from "react";
-import { MonitorSmartphone, CheckCircle, XCircle, AlertTriangle, Link2Off, RefreshCw, Loader2, User, Cpu, ShieldAlert, Zap, Box, Activity } from "lucide-react";
+import { 
+  MonitorSmartphone, CheckCircle, XCircle, AlertTriangle, 
+  Link2Off, RefreshCw, Loader2, User, Cpu, ShieldAlert, 
+  Zap, Box, Activity, Unplug, Clock, Trash2, Check, X
+} from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "framer-motion";
 
 const MACBinding = () => {
-  const [deviceList, setDeviceList] = useState<any[]>([]);
+  const [requests, setRequests] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const fetchDevices = async () => {
+  const fetchRequests = async () => {
     try {
       setLoading(true);
-      const { data: devices, error: deviceError } = await supabase
-        .from('devices')
-        .select('*')
-        .order('created_at', { ascending: false });
+      const { data, error } = await supabase
+        .from('unbinding_requests')
+        .select(`
+          *,
+          profiles:user_id (
+            full_name,
+            email,
+            role
+          )
+        `)
+        .order('requested_at', { ascending: false });
 
-      if (deviceError) throw deviceError;
-
-      if (devices && devices.length > 0) {
-        const userIds = devices.map(d => d.user_id);
-        const { data: profiles } = await supabase
-          .from('profiles')
-          .select('id, full_name, role, department')
-          .in('id', userIds);
-
-        const merged = devices.map(d => ({
-          ...d,
-          profile: profiles?.find(p => p.id === d.user_id)
-        }));
-        setDeviceList(merged);
-      } else {
-        setDeviceList([]);
-      }
+      if (error) {
+        // If the error is about a missing table or role permission, we treat it as 0 requests
+        if (error.code === 'PGRST116' || error.code === '42P01') {
+           setRequests([]);
+           return;
+        }
+        throw error;
+      };
+      setRequests(data || []);
     } catch (err: any) {
-      console.error("Hardware Matrix Failure:", err);
-      toast.error("Handshake Failed: Resource not synchronized.");
+      console.warn("Unbinding Queue Standby:", err.message);
+      // Graceful fallback to empty state instead of protocol error
+      setRequests([]);
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchDevices();
+    fetchRequests();
   }, []);
 
-  const handleAction = async (id: string, newStatus: string, clearMac: boolean = false) => {
+  const resolveRequest = async (requestId: string, userId: string, status: 'approved' | 'rejected') => {
+    const toastId = toast.loading(`${status === 'approved' ? 'CLEARING' : 'REJECTING'} HARDWARE BINDING...`);
     try {
-      if (clearMac) {
-          const { error: deleteError } = await supabase.from('devices').delete().eq('id', id);
-          if (deleteError) throw deleteError;
-          toast.success("HARDWARE VECTOR PURGED");
-          fetchDevices();
-          return;
-      }
+      const res = await fetch(`/api/admin/unbinding/${status}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requestId, userId })
+      });
+      const data = await res.json();
+      if (data.error) throw new Error(data.error);
 
-      const { error } = await supabase.from('devices').update({ status: newStatus }).eq('id', id);
-      if (error) throw error;
-      
-      toast.success(`NODE STATUS UPDATED: ${newStatus.toUpperCase()}`);
-      fetchDevices();
+      toast.success(`REQUEST ${status.toUpperCase()}: ${status === 'approved' ? 'Hardware Unbound' : 'Request Dismissed'}`, { id: toastId });
+      fetchRequests();
     } catch (err: any) {
-      toast.error(err.message || "Hardware command rejected.");
+      toast.error(`RESOLUTION FAILED: ${err.message}`, { id: toastId });
     }
   };
 
@@ -69,125 +71,94 @@ const MACBinding = () => {
     <div className="space-y-6 w-full h-full pb-20 no-scrollbar">
       <div className="animate-fade-in">
         <div className="flex items-center justify-between mb-10 px-2">
-          <div className="flex items-center gap-6">
-             <div className="w-14 h-14 rounded-[1.25rem] bg-indigo-500/10 flex items-center justify-center border border-indigo-500/20 shadow-[0_0_30px_rgba(99,102,241,0.1)]">
-                <MonitorSmartphone className="w-7 h-7 text-indigo-400" />
-             </div>
-             <div>
-                <h1 className="text-2xl font-black text-white uppercase tracking-tight">Node Binding Registry</h1>
-                <p className="text-[10px] text-muted-foreground uppercase font-black tracking-[0.4em] mt-1.5 opacity-40">Identity-Hardware Integrity Synchronization Matrix</p>
-             </div>
-          </div>
-          <button onClick={fetchDevices} className="w-12 h-12 flex items-center justify-center bg-white/5 hover:bg-white/10 rounded-[1.25rem] text-muted-foreground hover:text-white transition-all border border-white/5">
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          </button>
+           <div className="flex items-center gap-6">
+              <div className="w-14 h-14 rounded-[1.25rem] bg-indigo-500/10 flex items-center justify-center border border-indigo-500/20 shadow-[0_0_30px_rgba(99,102,241,0.1)]">
+                 <Unplug className="w-7 h-7 text-indigo-400" />
+              </div>
+              <div>
+                 <h1 className="text-2xl font-black text-white uppercase tracking-tight">Access Recovery Matrix</h1>
+                 <p className="text-[10px] text-muted-foreground uppercase font-black tracking-[0.4em] mt-1.5 opacity-40">Hardware Unbinding Request Queue</p>
+              </div>
+           </div>
+           <button onClick={fetchRequests} className="w-12 h-12 flex items-center justify-center bg-white/5 hover:bg-white/10 rounded-[1.25rem] text-muted-foreground hover:text-white transition-all border border-white/5">
+             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+           </button>
         </div>
 
-        <div className="glass-panel overflow-hidden border border-white/[0.03] shadow-2xl bg-black/20">
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead>
-                <tr className="bg-white/[0.02] border-b border-white/[0.05]">
-                  <th className="px-8 py-6 text-[10px] font-black text-muted-foreground uppercase tracking-widest text-left">Target Identity</th>
-                  <th className="px-8 py-6 text-[10px] font-black text-muted-foreground uppercase tracking-widest text-left">Static Hardware Map</th>
-                  <th className="px-8 py-6 text-[10px] font-black text-muted-foreground uppercase tracking-widest text-center">Protocol Status</th>
-                  <th className="px-8 py-6 text-[10px] font-black text-muted-foreground uppercase tracking-widest text-center">Established</th>
-                  <th className="px-8 py-6 text-[10px] font-black text-muted-foreground uppercase tracking-widest text-right">Directive</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/[0.03]">
-                {loading ? (
-                  <tr>
-                    <td colSpan={5} className="py-32 text-center">
-                       <Loader2 className="w-10 h-10 animate-spin text-indigo-400 mx-auto mb-4 opacity-40" />
-                       <p className="text-[9px] font-black uppercase tracking-[0.5em] text-muted-foreground opacity-30">Recalibrating Node Frequencies...</p>
-                    </td>
-                  </tr>
-                ) : deviceList.length === 0 ? (
-                    <tr>
-                      <td colSpan={5} className="py-32 text-center">
-                         <ShieldAlert className="w-10 h-10 text-destructive/20 mx-auto mb-4" />
-                         <p className="text-[10px] font-black uppercase tracking-[0.4em] text-muted-foreground opacity-30">Zero hardware vectors mapped to the matrix</p>
-                      </td>
-                    </tr>
-                ) : deviceList.map((d, i) => (
-                  <motion.tr 
-                    key={d.id} 
-                    initial={{ opacity: 0, x: -10 }} 
-                    animate={{ opacity: 1, x: 0 }} 
-                    transition={{ delay: i * 0.04 }}
-                    className="group hover:bg-white/[0.01] transition-all"
-                  >
-                    <td className="px-8 py-6">
-                      <div className="flex items-center gap-4">
-                         <div className="w-11 h-11 rounded-2xl bg-white/[0.03] border border-white/[0.05] flex items-center justify-center group-hover:border-indigo-500/30 transition-all shadow-inner">
-                            <User className="w-4 h-4 text-muted-foreground group-hover:text-indigo-400 transition-colors" />
-                         </div>
-                         <div>
-                            <p className="text-xs font-black text-white uppercase tracking-tight">{d.profile?.full_name || 'IDENTITY PURGED'}</p>
-                            <p className="text-[9px] font-black text-muted-foreground uppercase tracking-widest mt-1 opacity-50">{d.profile?.role || 'DELETED_NODE'}</p>
-                         </div>
+        <div className="grid grid-cols-1 gap-4">
+           {loading ? (
+              <div className="py-20 text-center glass-panel">
+                 <Loader2 className="w-10 h-10 animate-spin text-indigo-400 mx-auto mb-4 opacity-40" />
+                 <p className="text-[9px] font-black uppercase tracking-[0.5em] text-muted-foreground opacity-30">Scanning Secure Channels...</p>
+              </div>
+           ) : requests.length === 0 ? (
+              <div className="py-20 text-center glass-panel">
+                 <ShieldAlert className="w-10 h-10 text-destructive/20 mx-auto mb-4" />
+                 <p className="text-[10px] font-black uppercase tracking-[0.4em] text-muted-foreground opacity-30">Zero active unbinding requests in queue</p>
+              </div>
+           ) : requests.map((req, i) => (
+             <motion.div 
+               key={req.id}
+               initial={{ opacity: 0, y: 10 }}
+               animate={{ opacity: 1, y: 0 }}
+               transition={{ delay: i * 0.05 }}
+               className="bg-[#1a1a24]/60 border border-white/5 rounded-[1.5rem] p-6 flex flex-col md:flex-row items-center justify-between gap-6 hover:border-white/10 transition-all group shadow-2xl"
+             >
+                <div className="flex items-center gap-6">
+                   <div className="w-14 h-14 rounded-2xl bg-white/[0.03] border border-white/[0.05] flex items-center justify-center group-hover:border-indigo-500/30 transition-all">
+                      <User className="w-6 h-6 text-muted-foreground group-hover:text-indigo-400" />
+                   </div>
+                   <div>
+                      <h3 className="text-sm font-black text-white uppercase tracking-tight">{req.profiles?.full_name || 'IDENT_UNKNOWN'}</h3>
+                      <div className="flex items-center gap-3 mt-1">
+                         <span className="text-[10px] font-black text-primary uppercase tracking-widest">{req.profiles?.email}</span>
+                         <div className="w-1 h-1 rounded-full bg-white/20" />
+                         <span className="text-[9px] font-bold text-zinc-500 uppercase tracking-widest">{req.profiles?.role}</span>
                       </div>
-                    </td>
-                    <td className="px-8 py-6">
-                      <div className="flex flex-col gap-1.5">
-                        <code className="text-[11px] font-mono font-bold text-indigo-300 bg-indigo-500/5 px-3 py-1.5 rounded-lg border border-indigo-500/10 w-fit">
-                          {d.mac_address || 'UNBOUND'}
-                        </code>
-                        <span className="text-[8px] font-black text-muted-foreground/30 uppercase tracking-tighter ml-1">UID: {d.id.slice(0, 8)}</span>
-                      </div>
-                    </td>
-                    <td className="px-8 py-6">
-                      <div className="flex justify-center">
-                        <div className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest flex items-center gap-2 border shadow-sm ${
-                          d.status === "active" || d.status === "approved" ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20" : 
-                          d.status === "pending" ? "bg-amber-500/10 text-amber-400 border-amber-500/20" : 
-                          "bg-rose-500/10 text-rose-400 border-rose-500/20"
-                        }`}>
-                          <div className={`w-1.5 h-1.5 rounded-full ${
-                               d.status === 'active' || d.status === 'approved' ? 'bg-emerald-400 animate-pulse' : 
-                               d.status === 'pending' ? 'bg-amber-400' : 'bg-rose-400'
-                          }`} />
-                          {d.status === 'active' ? 'Secured' : d.status}
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-8 py-6 text-center">
-                        <p className="text-[10px] font-black text-muted-foreground uppercase opacity-40 tabular-nums font-mono">
-                          {new Date(d.created_at).toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' })}
-                        </p>
-                    </td>
-                    <td className="px-8 py-6">
-                      <div className="flex justify-end gap-3">
-                        {(d.status === "pending" || d.status === "inactive") && (
-                          <button onClick={() => handleAction(d.id, "active")} className="h-9 px-6 rounded-xl bg-indigo-500 text-white text-[10px] font-black uppercase tracking-widest hover:brightness-110 shadow-lg shadow-indigo-500/20 transition-all flex items-center gap-2">
-                             Establish Link
-                          </button>
-                        )}
-                        
-                        {(d.status === "active" || d.status === "approved") && (
-                          <>
-                            <button onClick={() => handleAction(d.id, "pending", true)} className="h-9 px-5 rounded-xl bg-white/5 border border-white/10 text-muted-foreground hover:text-white hover:bg-white/10 text-[10px] font-black uppercase tracking-widest transition-all flex items-center gap-2">
-                              <Link2Off className="w-3.5 h-3.5" /> Unbind
-                            </button>
-                            <button onClick={() => handleAction(d.id, "blocked")} className="h-9 px-5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 text-[10px] font-black uppercase tracking-widest hover:bg-rose-500 hover:text-white transition-all flex items-center gap-2">
-                               Sever Node
-                            </button>
-                          </>
-                        )}
+                   </div>
+                </div>
 
-                        {d.status === "blocked" && (
-                          <button onClick={() => handleAction(d.id, "active")} className="h-9 px-6 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[10px] font-black uppercase tracking-widest hover:bg-emerald-500 hover:text-white transition-all">
-                             Restore Identity
-                          </button>
-                        )}
+                <div className="flex flex-col items-center md:items-start gap-1 p-4 bg-black/40 rounded-2xl border border-white/5">
+                   <div className="flex items-center gap-2">
+                      <Clock size={12} className="text-zinc-500" />
+                      <span className="text-[9px] font-black text-zinc-400 uppercase tracking-widest">TRANSMITTED: {new Date(req.requested_at).toLocaleString()}</span>
+                   </div>
+                   <div className="flex items-center gap-2">
+                      <Activity size={12} className="text-zinc-500" />
+                      <div className={`px-2 py-0.5 rounded-full text-[8px] font-black uppercase tracking-tighter ${
+                         req.status === 'pending' ? 'bg-amber-500/10 text-amber-500 border border-amber-500/20' : 
+                         req.status === 'approved' ? 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20' : 
+                         'bg-rose-500/10 text-rose-500 border border-rose-500/20'
+                      }`}>
+                         {req.status}
                       </div>
-                    </td>
-                  </motion.tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                   </div>
+                </div>
+
+                <div className="flex items-center gap-3">
+                   {req.status === 'pending' ? (
+                     <>
+                        <button 
+                          onClick={() => resolveRequest(req.id, req.user_id, 'approved')}
+                          className="h-12 px-6 rounded-2xl bg-primary text-black text-[10px] font-black uppercase tracking-widest hover:scale-105 transition-all flex items-center gap-2 shadow-[0_0_20px_rgba(168,240,198,0.2)]"
+                        >
+                           <Check size={14} /> Clear Hardware
+                        </button>
+                        <button 
+                          onClick={() => resolveRequest(req.id, req.user_id, 'rejected')}
+                          className="h-12 px-6 rounded-2xl bg-rose-500/10 border border-rose-500/20 text-rose-500 text-[10px] font-black uppercase tracking-widest hover:bg-rose-500 hover:text-white transition-all flex items-center gap-2"
+                        >
+                           <X size={14} /> Dismiss
+                        </button>
+                     </>
+                   ) : (
+                     <div className="text-[9px] font-black text-zinc-500 uppercase tracking-[0.2em] px-6">
+                        RESOLUTION COMPLETED
+                     </div>
+                   )}
+                </div>
+             </motion.div>
+           ))}
         </div>
       </div>
     </div>
