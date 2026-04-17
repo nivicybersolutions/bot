@@ -26,6 +26,7 @@ export interface DatabaseProfile {
 interface AuthContextType {
   user: User | null;
   profile: DatabaseProfile | null;
+  permissions: Record<string, boolean> | null;
   isLoading: boolean;
   signInWithPassword: (email: string, password: string) => Promise<{ error: Error | null; user: User | null }>;
   signUp: (email: string, password: string, fullName: string, phone: string, role: UserRole, ncsId?: string, idProofUrl?: string) => Promise<{ error: Error | null; user: User | null }>;
@@ -41,6 +42,7 @@ const AuthContext = createContext<AuthContextType>({} as AuthContextType);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<DatabaseProfile | null>(null);
+  const [permissions, setPermissions] = useState<Record<string, boolean> | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
@@ -60,6 +62,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           await supabase.auth.signOut();
           setUser(null);
           setProfile(null);
+          setPermissions(null);
         } else {
           console.warn("Auth Initial Handshake Slow or Offline");
         }
@@ -84,6 +87,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         } else {
           setUser(null);
           setProfile(null);
+          setPermissions(null);
         }
       } catch (err) {
         console.error("Auth State Change Error:", err);
@@ -100,13 +104,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const fetchProfile = async (userId: string) => {
     try {
-      // 1. Check if the user is a Master Admin first
-      const { data: adminData } = await Promise.race([
-        supabase.from("admins").select("*").eq("id", userId).maybeSingle(),
-        new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout")), 4000))
-      ]) as any;
+      // Execute a single simultaneous fetch for profile data and permissions without explicit FK setup
+      const [{ data: adminData }, { data: profileData }, { data: accessData }] = await Promise.race([
+        Promise.all([
+          supabase.from("admins").select("*").eq("id", userId).maybeSingle(),
+          supabase.from("profiles").select("*").eq("id", userId).maybeSingle(),
+          supabase.from("access_control").select("*")
+        ]),
+        new Promise<any[]>((_, reject) => setTimeout(() => reject(new Error("Timeout")), 4000))
+      ]);
 
       let finalProfile: DatabaseProfile | null = null;
+      let finalPermissions: Record<string, boolean> = {};
 
       if (adminData) {
         finalProfile = {
@@ -120,22 +129,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           credits: 1000000,
           created_at: adminData.created_at
         };
-      } else {
-        // 2. Fallback to standard profiles table
-        const { data } = await Promise.race([
-          supabase.from("profiles").select("*").eq("id", userId).maybeSingle(),
-          new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout")), 4000))
-        ]) as any;
-
-        if (data) {
-          // Fallback to auth phone if profile phone is missing
-          const { data: { user } } = await supabase.auth.getUser();
-          finalProfile = { 
-            ...data, 
-            phone: data.phone || user?.phone || "",
-            is_admin: data.is_admin || false 
-          };
-        }
+        const p = accessData?.find((r: any) => r.level === 'L3');
+        finalPermissions = p?.permissions || {};
+      } else if (profileData) {
+        const { data: { user } } = await supabase.auth.getUser();
+        finalProfile = { 
+          ...profileData, 
+          phone: profileData.phone || user?.phone || "",
+          is_admin: profileData.is_admin || false 
+        };
+        const p = accessData?.find((r: any) => r.level === ('L' + finalProfile!.level));
+        finalPermissions = p?.permissions || {};
       }
 
       if (finalProfile) {
@@ -144,6 +148,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // This resolves conflicts for users with Admin status + Level clearance.
         if (finalProfile.is_admin) {
           setProfile(finalProfile);
+          setPermissions(finalPermissions);
           return finalProfile;
         }
 
@@ -180,10 +185,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
 
         setProfile(finalProfile);
+        setPermissions(finalPermissions);
         return finalProfile;
       }
       
       setProfile(null);
+      setPermissions(null);
       return null;
     } catch (err: any) {
       if (err.message && (err.message.includes('NODE_MISMATCH') || err.message.includes('HARDWARE_BLOCKED'))) {
@@ -273,11 +280,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await supabase.auth.signOut();
     } catch (e) {
-      console.error("Force disconnect initiated.");
-    } finally {
-      setUser(null);
-      setProfile(null);
+      console.error("SignOut Failed, continuing sequence.");
     }
+    
+    if (typeof window !== 'undefined' && window.electronAPI) {
+      await window.electronAPI.clearProxySession().catch(() => {});
+    }
+
+    setUser(null);
+    setProfile(null);
+    setPermissions(null);
   };
 
   if (isLoading) {
@@ -295,7 +307,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, profile, isLoading, signInWithPassword, signUp, sendOtp, verifyOtp, logout, fetchProfile, updateProfile }}>
+    <AuthContext.Provider value={{ user, profile, permissions, isLoading, signInWithPassword, signUp, sendOtp, verifyOtp, logout, fetchProfile, updateProfile }}>
       {children}
     </AuthContext.Provider>
   );

@@ -66,7 +66,15 @@ const UserManagement = () => {
   };
 
   useEffect(() => {
+    let isMounted = true;
+    const interval = setInterval(() => {
+      if (isMounted) fetchData();
+    }, 15000);
     fetchData();
+    return () => {
+      isMounted = false;
+      clearInterval(interval);
+    };
   }, [activeTab, activeLevel]);
 
   // SAFETY NET: If loading is stuck for more than 8 seconds, force-kill it

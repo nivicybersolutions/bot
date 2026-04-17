@@ -93,7 +93,15 @@ const AddModules = () => {
   const [editSubData, setEditSubData] = useState<{ name: string; cost: number }>({ name: "", cost: 0 });
 
   useEffect(() => {
+    let isMounted = true;
+    const interval = setInterval(() => {
+      if (isMounted) fetchData();
+    }, 15000);
     fetchData();
+    return () => {
+      isMounted = false;
+      clearInterval(interval);
+    };
   }, []);
 
   const fetchData = async () => {

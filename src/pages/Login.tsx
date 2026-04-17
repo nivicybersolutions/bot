@@ -65,70 +65,43 @@ const Login = () => {
     const toastId = toast.loading("Validating primary credentials...");
 
     try {
-      // ─── STAGE 1: CREDENTIAL CHALLENGE ───────────────────────────
-      const { error: authError, data: authData } = await supabase.auth.signInWithPassword({ email, password });
-      if (authError) throw authError;
-      if (!authData?.user) throw new Error("Authentication failed.");
+      const macAddress = await getHardwareId();
 
-      const currentProfile = await fetchProfile(authData.user.id);
-      
-      if (!currentProfile) {
-        toast.error("Account Not Found", { id: toastId });
-        await logout();
-        setIsHandshaking(false);
-        return;
-      }
-
-      // Check Status
-      if (currentProfile.status !== 'active') {
-         const statuses: Record<string, string> = {
-           'pending': 'Clearance Pending: Verification required.',
-           'declined': 'Access Denied: Registration rejected.',
-           'blocked': 'Identity Blacklisted: Violation detected.'
-         };
-         toast.error(statuses[currentProfile.status] || "Account Restricted.", { id: toastId });
-         await logout();
-         setIsHandshaking(false);
-         return;
-      }
-
-      // ─── STAGE 2: HARDWARE BINDING (L1, L2, L3 ONLY) ─────────────
-      if (!currentProfile.is_admin) {
-        toast.loading("Verifying hardware node signatures...", { id: toastId });
-        const deviceId = await getHardwareId();
-        
-        const res = await fetch('/api/auth/pre-login-check', {
+      // PHASE 1 + PHASE 2 (parallel)
+      const [authRes, checkRes] = await Promise.all([
+        supabase.auth.signInWithPassword({ email, password }),
+        fetch('/api/auth/pre-login-check', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, deviceId })
-        });
+          body: JSON.stringify({ email, deviceId: macAddress, mac_address: macAddress, hardware_id: macAddress })
+        }).then(res => res.json().then(data => ({ ok: res.ok, status: res.status, data })))
+      ]);
 
-        const checkData = await res.json();
-        if (!res.ok || checkData.error) {
-          if (checkData.error?.includes('NODE_MISMATCH')) {
+      if (authRes.error) throw authRes.error;
+      if (!authRes.data?.user) throw new Error("Authentication failed.");
+
+      if (!checkRes.ok || checkRes.data.error) {
+         if (checkRes.data.error?.includes('NODE_MISMATCH') || checkRes.data.message?.includes('NODE_MISMATCH')) {
              throw new Error('NODE_MISMATCH');
-          }
-          throw new Error(checkData.message || "Hardware handshake failure.");
-        }
+         }
+         throw new Error(checkRes.data.message || checkRes.data.error || "Hardware handshake failure.");
       }
 
-      // ─── STAGE 3: OTP DISPATCH (MANDATORY FOR ALL) ───────────────
-      // Log out of the temporary session to force OTP-only establishment
-      await supabase.auth.signOut({ scope: 'local' });
+      // PHASE 3 (sequential)
+      toast.loading("Challenge issued. Check email terminal.", { id: toastId });
       
-      const toastId2 = toast.loading("Challenge issued. Check email terminal.", { id: toastId });
-      
-      const otpRes = await fetch('/api/auth/otp/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email })
+      const { error } = await supabase.auth.signInWithOtp({
+        email,
+        options: {
+          shouldCreateUser: false,
+          data: {},
+        },
       });
 
-      const otpData = await otpRes.json();
-      if (!otpRes.ok || otpData.error) throw new Error(otpData.error || "OTP Dispatch Failed");
+      if (error) throw error;
 
       setIsOtpMode(true);
-      toast.success("Identity Challenged. Awaiting 6-digit code.", { id: toastId2 });
+      toast.success("Identity Challenged. Awaiting 6-digit code.", { id: toastId });
     } catch (error: any) {
       if (error?.message === 'NODE_MISMATCH') {
          toast.error("HARDWARE VIOLATION", { 
@@ -174,7 +147,7 @@ const Login = () => {
       const { data, error } = await supabase.auth.verifyOtp({
         email,
         token: otp,
-        type: 'magiclink'
+        type: 'email',
       });
 
       if (error) throw error;
@@ -213,8 +186,23 @@ const Login = () => {
 
       const { data: { publicUrl } } = supabase.storage.from('id-proof-dossiers').getPublicUrl(filePath);
       
-      const { error } = await signUp(email, password, fullName, phone, role, ncsId, publicUrl);
-      if (error) throw error;
+      const res = await fetch('/api/admin/create-user', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email,
+          password,
+          full_name: fullName,
+          phone,
+          role,
+          level: 1,
+          ncs_id: ncsId,
+          id_proof_url: publicUrl
+        })
+      });
+
+      const data = await res.json();
+      if (!res.ok || data.error) throw new Error(data.error || "Registration Failed");
 
       toast.success("Identity Logged. Awaiting clearance.", { id: toastId });
       setStep(5);

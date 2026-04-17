@@ -52,7 +52,15 @@ const APIManagement = () => {
   };
 
   useEffect(() => {
+    let isMounted = true;
+    const interval = setInterval(() => {
+      if (isMounted) fetchData();
+    }, 15000);
     fetchData();
+    return () => {
+      isMounted = false;
+      clearInterval(interval);
+    };
   }, []);
 
   const allModules = useMemo(() => {

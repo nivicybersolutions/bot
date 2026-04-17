@@ -4,6 +4,7 @@ import { createClient } from '@supabase/supabase-js';
 import dotenv from 'dotenv';
 import { resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
+import nodemailer from 'nodemailer';
 
 // Load .env.local if not in production
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -34,6 +35,20 @@ const supabaseAdmin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
     autoRefreshToken: false,
     persistSession: false
   }
+});
+
+// SMTP Fallback Configuration (Safety Net)
+export const smtpTransport = nodemailer.createTransport({
+  host: 'smtp.hostinger.com',
+  port: 465,
+  secure: true, // Implicit SSL for Port 465
+  auth: {
+    user: process.env.SMTP_USER,
+    pass: process.env.SMTP_PASS,
+  },
+  tls: {
+    rejectUnauthorized: true,
+  },
 });
 
 /**
@@ -137,6 +152,45 @@ app.post('/api/admin/create-user', async (req, res) => {
 
   } catch (err) {
     console.error('[SERVER] Global Fault:', err.message);
+    return res.status(500).json({ error: 'Internal Matrix Error' });
+  }
+});
+
+// Endpoint to register a new user securely via admin API
+app.post('/api/auth/register', async (req, res) => {
+  try {
+    const payload = req.body;
+    const { email, password, full_name, role } = payload;
+
+    if (!email || !password || !full_name) {
+      return res.status(400).json({ error: 'Missing required credentials' });
+    }
+
+    console.log(`[SERVER] Registration: ${email} | Role: ${role || 'student'}`);
+
+    const userMetadata = { ...payload };
+    delete userMetadata.email;
+    delete userMetadata.password;
+
+    const { data: authData, error: authError } = await supabaseAdmin.auth.admin.createUser({
+      email,
+      password,
+      email_confirm: true,
+      user_metadata: userMetadata
+    });
+
+    if (authError) {
+      console.error('[SERVER] Auth Registration Fault:', authError.message);
+      return res.status(400).json({ error: authError.message });
+    }
+
+    return res.status(200).json({ 
+      success: true,
+      user_id: authData.user.id 
+    });
+
+  } catch (err) {
+    console.error('[SERVER] Registration Global Fault:', err.message);
     return res.status(500).json({ error: 'Internal Matrix Error' });
   }
 });

@@ -138,7 +138,15 @@ const AdminDashboard = () => {
   };
 
   useEffect(() => {
+    let isMounted = true;
+    const interval = setInterval(() => {
+      if (isMounted) fetchData();
+    }, 15000);
     fetchData();
+    return () => {
+      isMounted = false;
+      clearInterval(interval);
+    };
   }, []);
 
   const handleApprove = async (id: string, name: string) => {

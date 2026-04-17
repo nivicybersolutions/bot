@@ -372,6 +372,69 @@ export default defineConfig({
           }
         });
 
+        // ─── AUTH PROTOCOL: REGISTER ──────────────────────────────────────────
+        server.middlewares.use('/api/auth/register', async (req: any, res: any) => {
+          if (req.method !== 'POST') {
+            res.statusCode = 405;
+            res.end(JSON.stringify({ error: 'Method not allowed' }));
+            return;
+          }
+
+          try {
+            const chunks: Uint8Array[] = [];
+            req.on('data', chunk => { chunks.push(chunk); });
+            req.on('end', async () => {
+              try {
+                const body = Buffer.concat(chunks).toString();
+                const payload = JSON.parse(body);
+                const { email, password, full_name, role } = payload;
+
+                const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+                const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+                if (!supabaseUrl || !serviceRoleKey) {
+                  throw new Error("Missing Supabase configuration in .env.local");
+                }
+
+                const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey);
+                console.log(`[LOCAL_DEBUG] Registration via /api/auth/register: ${email}`);
+
+                const userMetadata = { ...payload };
+                delete userMetadata.email;
+                delete userMetadata.password;
+
+                const { data: authData, error: authError } = await supabaseAdmin.auth.admin.createUser({
+                  email,
+                  password,
+                  email_confirm: true,
+                  user_metadata: userMetadata
+                });
+
+                if (authError) {
+                  console.error("[LOCAL_DEBUG] Auth Registration Error:", authError.message);
+                  res.statusCode = 400;
+                  res.setHeader('Content-Type', 'application/json');
+                  res.end(JSON.stringify({ error: authError.message }));
+                  return;
+                }
+
+                res.statusCode = 200;
+                res.setHeader('Content-Type', 'application/json');
+                res.end(JSON.stringify({ success: true, user_id: authData?.user?.id }));
+              } catch (innerErr: any) {
+                console.error("[AUTH_API_FAULT]", innerErr.message);
+                res.statusCode = 500;
+                res.setHeader('Content-Type', 'application/json');
+                res.end(JSON.stringify({ error: innerErr.message }));
+              }
+            });
+          } catch (err: any) {
+            console.error("[AUTH_API_CRITICAL]", err.message);
+            res.statusCode = 500;
+            res.end(JSON.stringify({ error: err.message }));
+          }
+        });
+
         // ─── ADMIN PROTOCOL: PENDING REGISTRATIONS ─────────────────────────
         server.middlewares.use('/api/admin/pending-users', async (req: any, res: any) => {
           if (req.method !== 'GET') { res.statusCode = 405; res.end(JSON.stringify({ error: 'Method not allowed' })); return; }
@@ -528,14 +591,18 @@ export default defineConfig({
               const { email, deviceId } = JSON.parse(body);
               const supabaseAdmin = createClient(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '', process.env.SUPABASE_SERVICE_ROLE_KEY || '');
               
-              const { data: profile, error: pError } = await supabaseAdmin.from('profiles').select('id, is_admin').eq('email', email).single();
-              if (pError || !profile) throw new Error("IDENT_NOT_FOUND");
-
-              if (profile.is_admin) {
+              // Check if they are a Master Admin first
+              const { data: adminRecord } = await supabaseAdmin.from('admins').select('id').eq('email', email).maybeSingle();
+              
+              if (adminRecord) {
                  res.statusCode = 200;
                  res.end(JSON.stringify({ success: true, message: 'Admin Handshake Authorized' }));
                  return;
               }
+
+              // Otherwise check generic profiles matching
+              const { data: profile, error: pError } = await supabaseAdmin.from('profiles').select('id').eq('email', email).single();
+              if (pError || !profile) throw new Error("IDENT_NOT_FOUND");
 
               const { data: deviceRecord } = await supabaseAdmin.from('devices').select('*').eq('user_id', profile.id).maybeSingle();
               
