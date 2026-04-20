@@ -104,32 +104,45 @@ app.post('/api/admin/create-user', async (req, res) => {
       userId = await getOrCreateUser(email, password || 'TemporaryPass123!', full_name, role);
     } catch (err) {
       console.error('[SERVER] Auth Logic Fault:', err.message);
-      return res.status(500).json({ error: err.message });
+      return res.status(500).json({ error: `Auth Failure: ${err.message}` });
     }
 
-    // 2. Sync Profiles Table (Upsert)
-    // - Subjects start as 'pending' for review
-    // - Admins are 'active' immediately
-    const initialStatus = role === 'digital_forensic' ? 'active' : 'pending';
+    // 🛡️ TIER & STATUS SYNC: Partitioning Subject vs. Master Admin logic
+    const levelMap = { 'L1': 1, 'L2': 2, 'L3': 3 };
+    let enforcedLevel = level || 1;
+    let initialStatus = 'pending'; // Default for regular subjects
 
+    // If it's a System Admin (via Role or L-Dept)
+    if (role === 'digital_forensic' || (department && department.match(/^L[1-3]$/))) {
+       initialStatus = 'active'; // 🚀 NO APPROVAL REQUIRED FOR ADMINS
+       if (department && levelMap[department]) {
+          enforcedLevel = levelMap[department];
+          console.log(`[SERVER] Admin Promotion Detected: Level ${enforcedLevel} (Tier ${department})`);
+       }
+    } else if (level && level > 1) {
+       // Regular subjects with high levels still start as pending
+       enforcedLevel = level;
+    }
+
+    // 2. Sync Profiles Table (Strict)
     const { error: profileError } = await supabaseAdmin.from('profiles').upsert({
       id: userId,
       full_name,
       email,
       phone,
-      role: role || 'STUDENT',
-      level: level || 1,
+      role: role || 'student',
+      level: enforcedLevel,
       status: initialStatus,
       credits: 1000000
     }, { onConflict: 'id' });
 
     if (profileError) {
       console.error('[SERVER] Profile Sync Fault:', profileError.message);
+      return res.status(500).json({ error: `Profile Propagation Failed: ${profileError.message}` });
     }
 
-    // 3. Sync Admins Table (Upsert)
-    // Note: We check if the user SHOULD be an admin
-    if (role === 'digital_forensic' || (department && department.startsWith('L'))) {
+    // 3. Sync Admins Table (Strict for L-Tiers / Digital Forensic)
+    if (role === 'digital_forensic' || (department && department.match(/^L[1-3]$/))) {
        const { error: adminError } = await supabaseAdmin.from('admins').upsert({
          id: userId,
          full_name,
@@ -140,13 +153,13 @@ app.post('/api/admin/create-user', async (req, res) => {
 
        if (adminError) {
          console.warn('[SERVER] Admins Table Sync Fault:', adminError.message);
-         // If columns are still missing after user's SQL run, this will log but process continues
+         return res.status(500).json({ error: `Admin Authority Sync Failed: ${adminError.message}` });
        }
     }
 
+    console.log(`[SERVER] Protocol Synchronized: ${email}`);
     return res.status(200).json({ 
       success: true,
-      message: 'Protocol Synchronized', 
       user: { id: userId, email } 
     });
 
@@ -195,37 +208,115 @@ app.post('/api/auth/register', async (req, res) => {
   }
 });
 
+// Endpoint to fetch pending registrations
+app.get('/api/admin/pending-users', async (req, res) => {
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('pending_registrations')
+      .select('*')
+      .order('created_at', { ascending: false });
+    
+    if (error) throw error;
+    return res.status(200).json({ data });
+  } catch (err) {
+    console.error('[SERVER] Pending Fetch Fault:', err.message);
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// Endpoint to APPROVE a user and synchronize their identity
+app.post('/api/admin/approve-user', async (req, res) => {
+  try {
+    const { pendingId } = req.body;
+    if (!pendingId) return res.status(400).json({ error: 'Pending ID required' });
+
+    console.log(`[SERVER] Approval Instruction: ${pendingId}`);
+
+    // 1. Fetch pending data
+    const { data: pending, error: pErr } = await supabaseAdmin
+      .from('pending_registrations')
+      .select('*')
+      .eq('id', pendingId)
+      .single();
+
+    if (pErr || !pending) return res.status(404).json({ error: 'Pending identity not found' });
+
+    // 2. Map Role/Level (Harden against "Level 1" defaults)
+    const levelMap = { 'L1': 1, 'L2': 2, 'L3': 3 };
+    let targetLevel = 1;
+    if (pending.role === 'digital_forensic' || (pending.department && pending.department.match(/^L[1-3]$/))) {
+       targetLevel = levelMap[pending.department] || 3;
+    }
+
+    // 3. Create Auth Account
+    const { data: authData, error: authErr } = await supabaseAdmin.auth.admin.createUser({
+      email: pending.email,
+      password: pending.password || 'TemporaryPass123!',
+      email_confirm: true,
+      user_metadata: { full_name: pending.full_name, role: pending.role }
+    });
+
+    if (authErr && !authErr.message.includes('already')) throw authErr;
+    const userId = authData?.user?.id || pendingId;
+
+    // 4. Synchronize Profiles (Direct Activation)
+    const { error: profErr } = await supabaseAdmin.from('profiles').upsert({
+      id: userId,
+      full_name: pending.full_name,
+      email: pending.email,
+      phone: pending.phone || '',
+      role: pending.role || 'student',
+      level: targetLevel,
+      status: 'active',
+      credits: 1000000
+    }, { onConflict: 'id' });
+
+    if (profErr) throw profErr;
+
+    // 5. If Admin role, synchronize Admins table
+    if (pending.role === 'digital_forensic' || (pending.department && pending.department.match(/^L[1-3]$/))) {
+      await supabaseAdmin.from('admins').upsert({
+        id: userId,
+        full_name: pending.full_name,
+        email: pending.email,
+        phone: pending.phone || '',
+        department: pending.department || 'L3'
+      }, { onConflict: 'id' });
+    }
+
+    // 6. Cleanup Pending Entry
+    await supabaseAdmin.from('pending_registrations').delete().eq('id', pendingId);
+
+    return res.status(200).json({ success: true, userId });
+  } catch (err) {
+    console.error('[SERVER] Approval Fault:', err.message);
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// Endpoint to REJECT and purge a pending registration
+app.post('/api/admin/reject-user', async (req, res) => {
+  try {
+    const { pendingId } = req.body;
+    await supabaseAdmin.from('pending_registrations').delete().eq('id', pendingId);
+    return res.status(200).json({ success: true });
+  } catch (err) {
+    console.error('[SERVER] Rejection Fault:', err.message);
+    return res.status(500).json({ error: err.message });
+  }
+});
+
 // Endpoint to permanently PURGE a user (Auth + Profile)
 app.post('/api/admin/delete-user', async (req, res) => {
   try {
     const { userId } = req.body;
+    if (!userId) return res.status(400).json({ error: 'Identity ID required' });
 
-    if (!userId) {
-      return res.status(400).json({ error: 'Identity ID required' });
-    }
-
-    console.log(`[SERVER] Purge Instruction: ${userId}`);
-
-    // 1. Delete from Auth (Admin API)
     const { error: authError } = await supabaseAdmin.auth.admin.deleteUser(userId);
-    if (authError) {
-      console.error('[SERVER] Auth Purge Fault:', authError.message);
-      // We continue to profile deletion anyway to ensure cleanup
-    }
-
-    // 2. Delete from Profiles (Cascades/Cleanup)
-    const { error: profileError } = await supabaseAdmin
-      .from('profiles')
-      .delete()
-      .eq('id', userId);
-
-    if (profileError) {
-      console.error('[SERVER] Profile Purge Fault:', profileError.message);
-      return res.status(500).json({ error: profileError.message });
-    }
+    await supabaseAdmin.from('profiles').delete().eq('id', userId);
+    await supabaseAdmin.from('admins').delete().eq('id', userId);
 
     return res.status(200).json({ success: true, message: 'Identity Purged' });
-
   } catch (err) {
     console.error('[SERVER] Purge Global Fault:', err.message);
     return res.status(500).json({ error: 'Internal Matrix Error' });

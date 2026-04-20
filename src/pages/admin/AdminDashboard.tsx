@@ -81,7 +81,14 @@ const AdminDashboard = () => {
       
       const { count: userCount, error: userError } = await supabase.from('profiles').select('*', { count: 'exact', head: true });
       const { data: creditData } = await supabase.from('profiles').select('credits');
-      const { count: nodeCount } = await supabase.from('api_nodes').select('*', { count: 'exact', head: true });
+      // Fallback for potentially missing api_nodes table
+      let nodeCount = 0;
+      try {
+        const { count } = await supabase.from('api_nodes').select('*', { count: 'exact', head: true });
+        nodeCount = count || 0;
+      } catch (e) {
+        console.warn("[DASHBOARD] api_nodes table not found.");
+      }
 
       // Fetch Pending via Proxy for RLS Bypass
       const pendingRes = await fetch('/api/admin/pending-users');

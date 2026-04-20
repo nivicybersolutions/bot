@@ -23,7 +23,7 @@ const UserManagement = () => {
   const [confirmModal, setConfirmModal] = useState<{isOpen: boolean; userId: string; userName: string; action: 'purge' | 'reject' | 'promote'} | null>(null);
   
   // FORM STATES (NAME, MAIL, PHONE, PASSWORD + DEPT)
-  const [newUser, setNewUser] = useState({ full_name: "", email: "", phone: "", password: "", role: "STUDENT", level: 1, department: "L1" });
+  const [newUser, setNewUser] = useState({ full_name: "", email: "", phone: "", password: "", role: "student", level: 3, department: "Intelligence Wing" });
   const [newAdmin, setNewAdmin] = useState({ full_name: "", email: "", phone: "", password: "", department: "L3" });
 
   const fetchData = async () => {
@@ -215,7 +215,7 @@ const UserManagement = () => {
       if (!response.ok) throw new Error(data.error || "Failed to create user.");
 
       toast.success(`✅ Subject Registered: ${newUser.full_name} added successfully.`);
-      setNewUser({ full_name: "", email: "", phone: "", password: "", role: "STUDENT", level: 1, department: "Cyber Cell" });
+      setNewUser({ full_name: "", email: "", phone: "", password: "", role: "student", level: 3, department: "Intelligence Wing" });
       setIsModalOpen(false);
       fetchData();
     } catch (err: any) {
@@ -249,7 +249,7 @@ const UserManagement = () => {
           phone: newAdmin.phone,
           role: 'digital_forensic',
           level: selectedLevel,
-          department: newAdmin.department
+          department: newAdmin.department || 'L3'
         })
       });
 
@@ -435,7 +435,7 @@ const UserManagement = () => {
                     <div className="flex items-center justify-between mb-8">
                         <div className="flex items-center gap-4">
                             <div className="w-12 h-12 rounded-2xl bg-primary/10 flex items-center justify-center border border-primary/20"><UserPlus className="w-6 h-6 text-primary" /></div>
-                            <div><h2 className="text-xl font-bold text-foreground overflow-none">Register Full Entry</h2><p className="text-[9px] text-muted-foreground uppercase font-black tracking-widest mt-0.5">High-Clearance Subject Profile</p></div>
+                            <div><h2 className="text-xl font-bold text-foreground overflow-none">Subject Registry</h2><p className="text-[9px] text-muted-foreground uppercase font-black tracking-widest mt-0.5">Field Intelligence Profile (Requires Approval)</p></div>
                         </div>
                         <button onClick={() => setIsModalOpen(false)} className="p-2 rounded-2xl hover:bg-secondary text-muted-foreground transition-all"><X className="w-5 h-5" /></button>
                     </div>
@@ -470,7 +470,7 @@ const UserManagement = () => {
                     <div className="flex items-center justify-between mb-8">
                         <div className="flex items-center gap-4">
                             <div className="w-12 h-12 rounded-2xl bg-destructive/10 flex items-center justify-center border border-destructive/20"><ShieldCheck className="w-6 h-6 text-destructive" /></div>
-                            <div><h2 className="text-xl font-bold text-foreground">Grant Authority</h2><p className="text-[10px] text-destructive uppercase font-black tracking-widest mt-0.5 whitespace-nowrap overflow-hidden">Initializing Master Admin Access</p></div>
+                            <div><h2 className="text-xl font-bold text-foreground">Master Authority</h2><p className="text-[10px] text-destructive uppercase font-black tracking-widest mt-0.5 whitespace-nowrap overflow-hidden">Direct Activation • No Approval Required</p></div>
                         </div>
                         <button onClick={() => setIsModalOpen(false)} className="p-2 rounded-2xl hover:bg-secondary text-muted-foreground transition-all"><X className="w-5 h-5" /></button>
                     </div>
