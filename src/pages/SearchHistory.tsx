@@ -5,6 +5,8 @@ import { supabase } from "@/lib/supabase";
 import { formatDistanceToNow } from "date-fns";
 import { toast } from "sonner";
 
+import { useAuth } from "@/contexts/AuthContext";
+
 interface HistoryRecord {
   id: string;
   query: string;
@@ -30,15 +32,26 @@ const maskTarget = (query: string) => {
 }
 
 const SearchHistory = () => {
+  const { user, profile } = useAuth();
   const [history, setHistory] = useState<HistoryRecord[]>([]);
   const [loading, setLoading] = useState(true);
 
   const fetchHistory = async () => {
+    if (!user) return;
     setLoading(true);
     try {
-      const { data, error } = await supabase
+      let query = supabase
         .from('search_history')
-        .select('*')
+        .select('*');
+
+      // ─── IDENTITY PRIVACY FILTER ───────────────────────────────
+      // If Not Admin: Only see personal history.
+      // If Admin: See everything in the central matrix.
+      if (!profile?.is_admin) {
+        query = query.eq('user_id', user.id);
+      }
+
+      const { data, error } = await query
         .order('created_at', { ascending: false })
         .limit(100);
 

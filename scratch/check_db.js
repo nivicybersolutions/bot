@@ -11,6 +11,16 @@ const SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
 const supabase = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);
 
+async function getCols(table) {
+  const { data, error } = await supabase.rpc('get_table_columns', { p_table_name: table });
+  if (!error && data) return data;
+  
+  // Fallback to direct query if RPC doesn't exist
+  const { data: cols, error: cErr } = await supabase.from(table).select('*').limit(1);
+  if (cols && cols.length > 0) return Object.keys(cols[0]);
+  return ['Table Empty - Metadata Unavailable'];
+}
+
 async function check() {
   console.log('--- DB DIAGNOSTICS ---');
   
@@ -50,6 +60,14 @@ async function check() {
   } else {
     console.log('User 06srirani@gmail.com NOT found in Auth.');
   }
+
+  // 4. Check Pending Registrations Table
+  console.log('\n[4] Checking pending_registrations table...');
+  const cols = await getCols('pending_registrations');
+  console.log('Pending columns:', cols);
+  
+  const { data: penData } = await supabase.from('pending_registrations').select('*').limit(1);
+  console.log('Sample data:', penData ? penData[0] : 'None');
 }
 
 check();

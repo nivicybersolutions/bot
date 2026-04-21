@@ -25,16 +25,27 @@ const maskTarget = (query: string) => {
   return query.substring(0, 2) + '****'
 }
 
+import { useAuth } from "@/contexts/AuthContext";
+
 export function RecentSearches() {
+  const { user, profile } = useAuth();
   const [searches, setSearches] = useState<SearchRecord[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const fetchSearches = async () => {
+      if (!user) return;
       try {
-        const { data, error } = await supabase
+        let query = supabase
           .from('search_history')
-          .select('*')
+          .select('*');
+
+        // ─── IDENTITY PRIVACY FILTER ───────────────────────────────
+        if (!profile?.is_admin) {
+          query = query.eq('user_id', user.id);
+        }
+
+        const { data, error } = await query
           .order('created_at', { ascending: false })
           .limit(5);
 

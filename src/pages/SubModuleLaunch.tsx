@@ -328,13 +328,14 @@ const SubModuleLaunch = () => {
     if (!result?.data) return null;
     const data = result.data;
     
-    const identityKeys = ['name', 'father_name', 'id_number', 'pan', 'aadhar', 'dob', 'gender', 'first_name', 'last_name', 'dob'];
-    const contactKeys = ['mobile', 'alt_mobile', 'email', 'phone', 'telephone', 'gsm', 'contact'];
-    const locationKeys = ['address', 'circle', 'state', 'city', 'pincode', 'location', 'district', 'area', 'town'];
-
-    const identity = Object.entries(data).filter(([k]) => identityKeys.some(ik => k.toLowerCase().includes(ik)));
-    const contact = Object.entries(data).filter(([k]) => contactKeys.some(ck => k.toLowerCase().includes(ck)));
-    const location = Object.entries(data).filter(([k]) => locationKeys.some(lk => k.toLowerCase().includes(lk)));
+    const identityKeys = ['name', 'father_name', 'id_number', 'pan', 'aadhar', 'dob', 'gender', 'first_name', 'last_name', 'age', 'id', 'id_type', 'uid', 'identification', 'profile_name'];
+    const contactKeys = ['mobile', 'alt_mobile', 'email', 'phone', 'telephone', 'gsm', 'contact', 'whatsapp', 'phone_number', 'contact_number', 'secondary_contact'];
+    const locationKeys = ['address', 'circle', 'state', 'city', 'pincode', 'location', 'district', 'area', 'town', 'coordinates', 'lat', 'lng', 'geo', 'village', 'address_line'];
+    
+    // Improved Classification Heuristic
+    const identity = Object.entries(data).filter(([k]) => identityKeys.some(ik => k.toLowerCase() === ik || k.toLowerCase().includes(ik)));
+    const contact = Object.entries(data).filter(([k]) => contactKeys.some(ck => k.toLowerCase() === ck || k.toLowerCase().includes(ck)));
+    const location = Object.entries(data).filter(([k]) => locationKeys.some(lk => lk.toLowerCase() === lk || k.toLowerCase().includes(lk)));
     const others = Object.entries(data).filter(([k]) => 
       !identityKeys.some(ik => k.toLowerCase().includes(ik)) && 
       !contactKeys.some(ck => k.toLowerCase().includes(ck)) && 
@@ -368,10 +369,10 @@ const SubModuleLaunch = () => {
       }
       
       return (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 w-full mt-2">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4 w-full mt-2">
           {Object.entries(data).map(([k, v]) => (
              <div key={k} className="flex flex-col gap-0.5 p-2 rounded-lg hover:bg-white/[0.03] transition-colors border border-transparent hover:border-white/5 group/field">
-               <span className="text-[8px] text-muted-foreground uppercase font-black tracking-[0.2em] group-hover/field:text-primary/70 transition-colors">{k.replace(/_/g, ' ')}</span>
+               <span className="text-[9px] text-primary/60 uppercase font-black tracking-[0.2em] group-hover/field:text-primary transition-colors">{k.replace(/_/g, ' ')}</span>
                <div className="w-full">
                  <RecursiveRenderer data={v} />
                </div>
@@ -468,7 +469,7 @@ const SubModuleLaunch = () => {
             <div className="text-[8px] font-mono text-primary/40 animate-pulse">SEGMENT_{title.split(' ')[0].toUpperCase()}</div>
           </div>
 
-          <div className="grid grid-cols-1 gap-5 relative z-10">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-6 relative z-10">
             {items.map(([key, val]) => (
               <div key={key} className="flex flex-col gap-1 group/item">
                 <div className="flex items-center gap-2">
@@ -486,14 +487,14 @@ const SubModuleLaunch = () => {
     };
 
     return (
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6 relative p-1 md:p-2">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-8 relative p-1 md:p-2">
         {/* The Scanning line effect container */}
-        <div className="absolute inset-0 scanline-active opacity-20 pointer-events-none" />
+        <div className="absolute inset-0 scanline-active opacity-10 pointer-events-none" />
         
         <DossierGroup title="Identity Profile" icon={Fingerprint} items={identity} delay="0ms" />
         <DossierGroup title="Contact Vectors" icon={Phone} items={contact} delay="100ms" />
         <DossierGroup title="Geospatial Data" icon={MapPin} items={location} delay="200ms" />
-        <DossierGroup title="Neural Metadata" icon={Database} items={others} delay="300ms" />
+        <DossierGroup title="Extended Intelligence" icon={Database} items={others} delay="300ms" />
       </div>
     );
   };

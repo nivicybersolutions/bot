@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Route, Routes, Navigate } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
@@ -7,35 +7,43 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { AnimatePresence, motion } from "framer-motion";
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, Loader2 } from "lucide-react";
 
-import Login from "./pages/Login";
-import Register from "./pages/Register";
-import ForgotPassword from "./pages/ForgotPassword";
-import Dashboard from "./pages/Dashboard";
-import PhoneIntel from "./pages/PhoneIntel";
-import EmailIntel from "./pages/EmailIntel";
-import VehicleIntel from "./pages/VehicleIntel";
-import CorporateIntel from "./pages/CorporateIntel";
-import IntelModules from "./pages/IntelModules";
-import Standalone from "./pages/Standalone";
-import SubModuleLaunch from "./pages/SubModuleLaunch";
-import SearchHistory from "./pages/SearchHistory";
-import Profile from "./pages/Profile";
-import WalletPage from "./pages/Wallet";
-import AdminDashboard from "./pages/admin/AdminDashboard";
-import UserManagement from "./pages/admin/UserManagement";
-import MACBinding from "./pages/admin/MACBinding";
-import AccessControl from "./pages/admin/AccessControl";
-import LevelAccessControl from "./pages/admin/LevelAccessControl";
-import CreditManagement from "./pages/admin/CreditManagement";
-import APIManagement from "./pages/admin/APIManagement";
-import AuditLogs from "./pages/admin/AuditLogs";
-import Reports from "./pages/admin/Reports";
-import Themes from "./pages/admin/Themes";
-import AddModules from "./pages/admin/AddModules";
+// Page Loader Fallback
+const PageLoader = () => (
+  <div className="flex h-[80vh] w-full items-center justify-center">
+    <Loader2 className="h-8 w-8 animate-spin text-primary/50" />
+  </div>
+);
+
+// Lazy Page Imports
+const Login = lazy(() => import("./pages/Login"));
+const Register = lazy(() => import("./pages/Register"));
+const ForgotPassword = lazy(() => import("./pages/ForgotPassword"));
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const PhoneIntel = lazy(() => import("./pages/PhoneIntel"));
+const EmailIntel = lazy(() => import("./pages/EmailIntel"));
+const VehicleIntel = lazy(() => import("./pages/VehicleIntel"));
+const CorporateIntel = lazy(() => import("./pages/CorporateIntel"));
+const IntelModules = lazy(() => import("./pages/IntelModules"));
+const Standalone = lazy(() => import("./pages/Standalone"));
+const SubModuleLaunch = lazy(() => import("./pages/SubModuleLaunch"));
+const SearchHistory = lazy(() => import("./pages/SearchHistory"));
+const Profile = lazy(() => import("./pages/Profile"));
+const WalletPage = lazy(() => import("./pages/Wallet"));
+const AdminDashboard = lazy(() => import("./pages/admin/AdminDashboard"));
+const UserManagement = lazy(() => import("./pages/admin/UserManagement"));
+const MACBinding = lazy(() => import("./pages/admin/MACBinding"));
+const AccessControl = lazy(() => import("./pages/admin/AccessControl"));
+const LevelAccessControl = lazy(() => import("./pages/admin/LevelAccessControl"));
+const CreditManagement = lazy(() => import("./pages/admin/CreditManagement"));
+const APIManagement = lazy(() => import("./pages/admin/APIManagement"));
+const AuditLogs = lazy(() => import("./pages/admin/AuditLogs"));
+const Reports = lazy(() => import("./pages/admin/Reports"));
+const Themes = lazy(() => import("./pages/admin/Themes"));
+const AddModules = lazy(() => import("./pages/admin/AddModules"));
+
 import { AdminGuard } from "./components/AdminGuard";
-
 import GlobalBackground from "@/components/GlobalBackground";
 import GlobalLoader from "@/components/GlobalLoader";
 
@@ -125,41 +133,43 @@ const App = () => {
               <Toaster />
               <Sonner />
               <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-                <Routes>
-                  <Route path="/" element={<Navigate to="/login" replace />} />
-                  <Route path="/login" element={<Login />} />
-                  <Route path="/register" element={<Register />} />
-                  <Route path="/forgot-password" element={<ForgotPassword />} />
-                  
-                  <Route element={<ProtectedGuard><DashboardLayout /></ProtectedGuard>}>
-                    <Route path="/dashboard" element={<Dashboard />} />
-                    <Route path="/phone-intel" element={<PhoneIntel />} />
-                    <Route path="/email-intel" element={<EmailIntel />} />
-                    <Route path="/vehicle-intel" element={<VehicleIntel />} />
-                    <Route path="/corporate-intel" element={<CorporateIntel />} />
-                    <Route path="/intel-modules" element={<IntelModules />} />
-                    <Route path="/standalone" element={<Standalone />} />
-                    <Route path="/:category/:moduleId" element={<SubModuleLaunch />} />
-                    <Route path="/search-history" element={<SearchHistory />} />
-                    <Route path="/profile" element={<Profile />} />
-                    <Route path="/wallet" element={<WalletPage />} />
+                <Suspense fallback={<PageLoader />}>
+                  <Routes>
+                    <Route path="/" element={<Navigate to="/login" replace />} />
+                    <Route path="/login" element={<Login />} />
+                    <Route path="/register" element={<Register />} />
+                    <Route path="/forgot-password" element={<ForgotPassword />} />
                     
-                    {/* Admin Routes */}
-                    <Route path="/admin" element={<AdminGuard><AdminDashboard /></AdminGuard>} />
-                    <Route path="/admin/users" element={<AdminGuard><UserManagement /></AdminGuard>} />
-                    <Route path="/admin/mac-binding" element={<AdminGuard><MACBinding /></AdminGuard>} />
-                    <Route path="/admin/access-control" element={<AdminGuard><AccessControl /></AdminGuard>} />
-                    <Route path="/admin/access-control/:level" element={<AdminGuard><LevelAccessControl /></AdminGuard>} />
-                    <Route path="/admin/credits" element={<AdminGuard><CreditManagement /></AdminGuard>} />
-                    <Route path="/admin/api" element={<AdminGuard><APIManagement /></AdminGuard>} />
-                    <Route path="/admin/audit" element={<AdminGuard><AuditLogs /></AdminGuard>} />
-                    <Route path="/admin/reports" element={<AdminGuard><Reports /></AdminGuard>} />
-                    <Route path="/admin/themes" element={<AdminGuard><Themes /></AdminGuard>} />
-                    <Route path="/admin/add-modules" element={<AdminGuard><AddModules /></AdminGuard>} />
-                  </Route>
-                  
-                  <Route path="*" element={<Navigate to="/dashboard" replace />} />
-                </Routes>
+                    <Route element={<ProtectedGuard><DashboardLayout /></ProtectedGuard>}>
+                      <Route path="/dashboard" element={<Dashboard />} />
+                      <Route path="/phone-intel" element={<PhoneIntel />} />
+                      <Route path="/email-intel" element={<EmailIntel />} />
+                      <Route path="/vehicle-intel" element={<VehicleIntel />} />
+                      <Route path="/corporate-intel" element={<CorporateIntel />} />
+                      <Route path="/intel-modules" element={<IntelModules />} />
+                      <Route path="/standalone" element={<Standalone />} />
+                      <Route path="/:category/:moduleId" element={<SubModuleLaunch />} />
+                      <Route path="/search-history" element={<SearchHistory />} />
+                      <Route path="/profile" element={<Profile />} />
+                      <Route path="/wallet" element={<WalletPage />} />
+                      
+                      {/* Admin Routes */}
+                      <Route path="/admin" element={<AdminGuard><AdminDashboard /></AdminGuard>} />
+                      <Route path="/admin/users" element={<AdminGuard><UserManagement /></AdminGuard>} />
+                      <Route path="/admin/mac-binding" element={<AdminGuard><MACBinding /></AdminGuard>} />
+                      <Route path="/admin/access-control" element={<AdminGuard><AccessControl /></AdminGuard>} />
+                      <Route path="/admin/access-control/:level" element={<AdminGuard><LevelAccessControl /></AdminGuard>} />
+                      <Route path="/admin/credits" element={<AdminGuard><CreditManagement /></AdminGuard>} />
+                      <Route path="/admin/api" element={<AdminGuard><APIManagement /></AdminGuard>} />
+                      <Route path="/admin/audit" element={<AdminGuard><AuditLogs /></AdminGuard>} />
+                      <Route path="/admin/reports" element={<AdminGuard><Reports /></AdminGuard>} />
+                      <Route path="/admin/themes" element={<AdminGuard><Themes /></AdminGuard>} />
+                      <Route path="/admin/add-modules" element={<AdminGuard><AddModules /></AdminGuard>} />
+                    </Route>
+                    
+                    <Route path="*" element={<Navigate to="/dashboard" replace />} />
+                  </Routes>
+                </Suspense>
               </BrowserRouter>
             </div>
           </ThemeProvider>

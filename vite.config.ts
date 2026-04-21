@@ -3,6 +3,9 @@ import react from "@vitejs/plugin-react-swc";
 import path from "path";
 import { createClient } from "@supabase/supabase-js";
 import dotenv from "dotenv";
+import fs from "fs";
+import { google } from "googleapis";
+import { Readable } from "stream";
 
 // Load environment variables for the middleware
 dotenv.config({ path: path.resolve(__dirname, ".env.local") });
@@ -13,6 +16,8 @@ const supabase = createClient(
   process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '',
   process.env.SUPABASE_SERVICE_ROLE_KEY || ''
 );
+
+console.log(">>> [SYSTEM] INTELLIGENCE PROTOCOL V5.0 ACTIVE - PORT 8080 <<<");
 
 // https://vitejs.dev/config/
 export default defineConfig({
@@ -315,6 +320,396 @@ export default defineConfig({
 
 
 
+
+        // ─── ADMIN PROTOCOL: CREATE USER ──────────────────────────────────
+        server.middlewares.use('/api/admin/create-user', async (req: any, res: any) => {
+          if (req.method !== 'POST') {
+             res.statusCode = 405; res.end(JSON.stringify({ error: 'Method not allowed' })); return;
+          }
+          let body = '';
+          req.on('data', chunk => body += chunk.toString());
+          req.on('end', async () => {
+             try {
+                const { email, password, full_name, phone, role, ncs_id, id_proof_url, id_proof_drive_id, level } = JSON.parse(body);
+                if (!email || !password) {
+                   res.statusCode = 400; res.end(JSON.stringify({ error: 'Missing email or password' })); return;
+                }
+
+                if (role === 'digital_forensic') {
+                   // ─── DIRECT ACTIVATION FOR ADMINS ───
+                   console.log(`[DIRECT_ACTIVATE] Identity: ${email} | Level: ${level || 3}`);
+                   
+                   // 1. Auth Handshake
+                   const { data: authData, error: authErr } = await supabase.auth.admin.createUser({
+                      email,
+                      password,
+                      email_confirm: true,
+                      user_metadata: { full_name, role }
+                   });
+                   if (authErr && !authErr.message.includes('already')) throw authErr;
+                   const userId = authData?.user?.id;
+
+                   if (!userId) {
+                      // Maybe user already exists in Auth but not in Profiles/Admins
+                      const { data: existingUsers } = await supabase.auth.admin.listUsers();
+                      const existing = existingUsers.users.find(u => u.email === email);
+                      if (!existing) throw new Error("Could not create or find Auth user.");
+                   }
+                   const targetId = userId || (await supabase.auth.admin.listUsers()).data.users.find(u => u.email === email)?.id;
+
+                   // 2. Profile Handshake
+                   const { error: profErr } = await supabase.from('profiles').upsert({
+                      id: targetId,
+                      full_name,
+                      email,
+                      phone: phone || '',
+                      role: role || 'digital_forensic',
+                      level: level || 3,
+                      status: 'active',
+                      credits: 1000000,
+                      ncs_id: ncs_id || null,
+                      id_proof_url: id_proof_url || null,
+                      id_proof_drive_id: id_proof_drive_id || null
+                   }, { onConflict: 'id' });
+                   if (profErr) throw profErr;
+
+                   // 3. Authority table link
+                   const { error: adminErr } = await supabase.from('admins').upsert({
+                      id: targetId,
+                      full_name,
+                      email,
+                      phone: phone || null
+                   }, { onConflict: 'id' });
+                   if (adminErr) throw adminErr;
+
+                   res.statusCode = 200;
+                   res.setHeader('Content-Type', 'application/json');
+                   res.end(JSON.stringify({ success: true, user: { id: targetId, email } }));
+                   return;
+                }
+
+                // ─── PENDING REGISTRATION FOR SUBJECTS ───
+                const { data: pData, error: pError } = await supabase
+                  .from('pending_registrations')
+                  .insert({
+                    email, 
+                    password, 
+                    full_name, 
+                    phone,
+                    role: role || 'student',
+                     level: level || 1,
+                     ncs_id: ncs_id || null,
+                     id_proof_url: id_proof_url || null,
+                     id_proof_drive_id: id_proof_drive_id || null
+                  })
+                  .select()
+                  .single();
+
+                if (pError) {
+                   // Graceful fallback if 'level' column is missing in DB
+                   if (pError.message?.includes('column "level"')) {
+                      const { data: fallbackData, error: fallbackErr } = await supabase
+                        .from('pending_registrations')
+                        .insert({
+                          email, password, full_name, phone,
+                          role: role || 'student',
+                           ncs_id: ncs_id || null,
+                           id_proof_url: id_proof_url || null,
+                           id_proof_drive_id: id_proof_drive_id || null
+                        })
+                        .select()
+                        .single();
+                      if (fallbackErr) throw fallbackErr;
+                      res.statusCode = 200;
+                      res.end(JSON.stringify({ success: true, user: { id: fallbackData?.id, email } }));
+                      return;
+                   }
+                   throw pError;
+                }
+
+                res.statusCode = 200;
+                res.setHeader('Content-Type', 'application/json');
+                res.end(JSON.stringify({ success: true, user: { id: pData?.id, email } }));
+             } catch (err: any) {
+                console.error("[CREATE_USER_FAULT]", err.message);
+                res.statusCode = 500;
+                res.end(JSON.stringify({ error: err.message }));
+             }
+          });
+        });
+
+        // ─── ADMIN PROTOCOL: PENDING USERS ─────────────────────────────────
+        server.middlewares.use('/api/admin/pending-users', async (req: any, res: any) => {
+          if (req.method !== 'GET') {
+             res.statusCode = 405; res.end(JSON.stringify({ error: 'Method not allowed' })); return;
+          }
+          try {
+            const { data, error } = await supabase
+              .from('pending_registrations')
+              .select('*')
+              .order('created_at', { ascending: false });
+
+            if (error) throw error;
+
+            res.statusCode = 200;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ data }));
+          } catch (err: any) {
+            console.error("[PENDING_USERS_FAULT]", err.message);
+            res.statusCode = 500;
+            res.end(JSON.stringify({ error: err.message }));
+          }
+        });
+
+        // ─── ADMIN PROTOCOL: APPROVE USER ──────────────────────────────────
+        server.middlewares.use('/api/admin/approve-user', async (req: any, res: any) => {
+          if (req.method !== 'POST') {
+             res.statusCode = 405; res.end(JSON.stringify({ error: 'Method not allowed' })); return;
+          }
+          let body = '';
+          req.on('data', chunk => body += chunk.toString());
+          req.on('end', async () => {
+             try {
+                const { pendingId } = JSON.parse(body);
+                if (!pendingId) {
+                   res.statusCode = 400; res.end(JSON.stringify({ error: 'Missing pendingId' })); return;
+                }
+
+                // 1. Fetch pending
+                const { data: pendingData, error: pendErr } = await supabase
+                  .from('pending_registrations')
+                  .select('*')
+                  .eq('id', pendingId)
+                  .single();
+
+                if (pendErr || !pendingData) throw new Error('Pending identity not found.');
+
+                // 2. Create Auth User
+                const { data: authData, error: authErr } = await supabase.auth.admin.createUser({
+                  email: pendingData.email,
+                  password: pendingData.password,
+                  email_confirm: true,
+                  user_metadata: { full_name: pendingData.full_name, role: pendingData.role }
+                });
+
+                if (authErr && !authErr.message.includes('already')) throw authErr;
+
+                const userId = authData?.user?.id || pendingId;
+
+                // 3. Upsert Profile
+                const { error: profErr } = await supabase.from('profiles').upsert({
+                  id: userId,
+                  full_name: pendingData.full_name,
+                  email: pendingData.email,
+                  phone: pendingData.phone || '',
+                  role: pendingData.role || 'student',
+                  level: pendingData.level || 1, // Respect pre-selected level
+                  status: 'active',
+                  credits: 1000000,
+                  ncs_id: pendingData.ncs_id || null,
+                  id_proof_url: pendingData.id_proof_url || null,
+                  id_proof_drive_id: pendingData.id_proof_drive_id || null
+                }, { onConflict: 'id' });
+
+                if (profErr) throw profErr;
+
+                // 4. Cleanup
+                await supabase.from('pending_registrations').delete().eq('id', pendingId);
+
+                res.statusCode = 200;
+                res.setHeader('Content-Type', 'application/json');
+                res.end(JSON.stringify({ success: true, userId }));
+             } catch (err: any) {
+                console.error("[APPROVE_USER_FAULT]", err.message);
+                res.statusCode = 500;
+                res.end(JSON.stringify({ error: err.message }));
+             }
+          });
+        });
+
+        // ─── ADMIN PROTOCOL: REJECT USER ───────────────────────────────────
+        server.middlewares.use('/api/admin/reject-user', async (req: any, res: any) => {
+          if (req.method !== 'POST') {
+             res.statusCode = 405; res.end(JSON.stringify({ error: 'Method not allowed' })); return;
+          }
+          let body = '';
+          req.on('data', chunk => body += chunk.toString());
+          req.on('end', async () => {
+             try {
+                const { pendingId } = JSON.parse(body);
+                if (!pendingId) {
+                   res.statusCode = 400; res.end(JSON.stringify({ error: 'Missing pendingId' })); return;
+                }
+
+                const { error } = await supabase.from('pending_registrations').delete().eq('id', pendingId);
+                if (error) throw error;
+
+                res.statusCode = 200;
+                res.setHeader('Content-Type', 'application/json');
+                res.end(JSON.stringify({ success: true }));
+             } catch (err: any) {
+                console.error("[REJECT_USER_FAULT]", err.message);
+                res.statusCode = 500;
+                res.end(JSON.stringify({ error: err.message }));
+             }
+          });
+        });
+
+        // ─── ADMIN PROTOCOL: LIST SUBJECTS (RLS BYPASS) ─────────────────────
+        server.middlewares.use('/api/admin/list-subjects', async (req: any, res: any) => {
+          if (req.method !== 'GET') {
+             res.statusCode = 405; res.end(JSON.stringify({ error: 'Method not allowed' })); return;
+          }
+          try {
+            const url = new URL(req.url, `http://${req.headers.host}`);
+            const level = url.searchParams.get('level');
+            
+            let query = supabase.from('profiles').select('*').order('created_at', { ascending: false });
+            if (level && level !== 'all') {
+               query = query.eq('level', parseInt(level));
+            }
+
+            const { data, error } = await query;
+            if (error) throw error;
+
+            res.statusCode = 200;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify(data || []));
+          } catch (err: any) {
+            console.error("[LIST_SUBJECTS_FAULT]", err.message);
+            res.statusCode = 500;
+            res.end(JSON.stringify({ error: err.message }));
+          }
+        });
+
+        // ─── ADMIN PROTOCOL: LIST ADMINS (SYSTEM NODES) ─────────────────────
+        server.middlewares.use('/api/admin/list-admins', async (req: any, res: any) => {
+          if (req.method !== 'GET') {
+             res.statusCode = 405; res.end(JSON.stringify({ error: 'Method not allowed' })); return;
+          }
+          try {
+            const { data, error } = await supabase.from('admins').select('*').order('created_at', { ascending: false });
+            if (error) throw error;
+
+            res.statusCode = 200;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify(data || []));
+          } catch (err: any) {
+            console.error("[LIST_ADMINS_FAULT]", err.message);
+            res.statusCode = 500;
+            res.end(JSON.stringify({ error: err.message }));
+          }
+        });
+
+        // ─── ADMIN PROTOCOL: UPLOAD VERIFICATION (GOOGLE DRIVE) ──────
+        server.middlewares.use('/api/admin/upload-verification', async (req: any, res: any) => {
+          if (req.method !== 'POST') {
+             res.statusCode = 405; res.end(JSON.stringify({ error: 'Method not allowed' })); return;
+          }
+          let body = '';
+          req.on('data', (chunk: any) => body += chunk.toString());
+          req.on('end', async () => {
+             try {
+                const { file, fileName, email, docType } = JSON.parse(body);
+                if (!file || !email) {
+                   res.statusCode = 400; res.end(JSON.stringify({ error: 'Missing file or email' })); return;
+                }
+
+                // 1. Setup Google Auth (OAuth2 Priority, Service Account Fallback)
+                let auth;
+                const clientId = process.env.GOOGLE_CLIENT_ID;
+                const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+                const refreshToken = process.env.GOOGLE_REFRESH_TOKEN;
+
+                if (clientId && clientSecret && refreshToken) {
+                   console.log("[DRIVE_AUTH] Initializing OAuth 2.0 (User Quota Mode)");
+                   const oauth2Client = new google.auth.OAuth2(clientId, clientSecret);
+                   oauth2Client.setCredentials({ refresh_token: refreshToken });
+                   auth = oauth2Client;
+                } else {
+                   console.log("[DRIVE_AUTH] Initializing Service Account (Workspace Mode)");
+                   let creds = null;
+                   const credPath = path.resolve(process.cwd(), 'google-credentials.json');
+                   if (fs.existsSync(credPath)) {
+                      creds = JSON.parse(fs.readFileSync(credPath, 'utf8'));
+                   } else if (process.env.GOOGLE_SERVICE_ACCOUNT_KEY) {
+                      try {
+                        const raw = process.env.GOOGLE_SERVICE_ACCOUNT_KEY.trim().replace(/^['"]|['"]$/g, '');
+                        creds = JSON.parse(raw);
+                      } catch (e) {
+                        creds = JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT_KEY);
+                      }
+                   }
+
+                   if (!creds || !creds.client_email || !creds.private_key) {
+                      throw new Error("CRITICAL DRIVE AUTH FAULT: Credentials incomplete. Please set GOOGLE_REFRESH_TOKEN for personal accounts.");
+                   }
+
+                   auth = new google.auth.JWT({
+                      email: creds.client_email,
+                      key: creds.private_key.replace(/\\n/g, '\n'),
+                      scopes: ['https://www.googleapis.com/auth/drive.file']
+                   });
+                   await auth.authorize();
+                }
+                const drive = google.drive({ version: 'v3', auth });
+
+                // 2. Decode base64 file
+                const base64Data = file.split(';base64,').pop();
+                const buffer = Buffer.from(base64Data, 'base64');
+                const bufferStream = new Readable();
+                bufferStream.push(buffer);
+                bufferStream.push(null);
+
+                // 3. Build filename & upload
+                const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+                const username = email.split('@')[0];
+                const driveFileName = `${username}-${docType || 'ID'}-${timestamp}`;
+
+                const driveRes = await drive.files.create({
+                  requestBody: {
+                    name: driveFileName,
+                    parents: [process.env.GOOGLE_DRIVE_FOLDER_ID || ''],
+                  },
+                  media: {
+                    mimeType: 'application/octet-stream',
+                    body: bufferStream,
+                  },
+                  fields: 'id, webViewLink',
+                  supportsAllDrives: true,
+                });
+
+                const fileId = driveRes.data.id;
+                const webViewLink = driveRes.data.webViewLink;
+
+                // 4. Set permissions
+                await drive.permissions.create({
+                  fileId: fileId || '',
+                  requestBody: { role: 'reader', type: 'anyone' },
+                  supportsAllDrives: true,
+                });
+
+                // 5. Update pending_registrations
+                const { error: dbError } = await supabase
+                  .from('pending_registrations')
+                  .update({ 
+                    id_proof_url: webViewLink,
+                    id_proof_drive_id: fileId 
+                  })
+                  .eq('email', email);
+
+                if (dbError) console.warn("[DB_WARN] Could not update pending_registrations:", dbError.message);
+
+                res.statusCode = 200;
+                res.setHeader('Content-Type', 'application/json');
+                res.end(JSON.stringify({ success: true, fileId, link: webViewLink }));
+             } catch (err: any) {
+                console.error("[UPLOAD_FAULT]", err.message);
+                res.statusCode = 500;
+                res.end(JSON.stringify({ error: err.message }));
+             }
+          });
+        });
 
         // ─── ADMIN PROTOCOL: SYSTEM AUDIT LOGS ─────────────────────────────
         server.middlewares.use('/api/admin/system-logs', async (req: any, res: any) => {
@@ -703,6 +1098,19 @@ export default defineConfig({
       }
     }
   ],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          vendor: ['react', 'react-dom', 'react-router-dom', 'framer-motion'],
+          lucide: ['lucide-react'],
+          supabase: ['@supabase/supabase-js'],
+          charts: ['recharts'],
+          google: ['googleapis']
+        }
+      }
+    }
+  },
   server: {
     host: true,
     port: 8080,
@@ -711,7 +1119,7 @@ export default defineConfig({
     },
     headers: {
       'Content-Security-Policy':
-        "default-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: https://*.supabase.co; font-src 'self' data: https://fonts.gstatic.com"
+        "default-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: https://*.supabase.co https://placehold.co; font-src 'self' data: https://fonts.gstatic.com; frame-src 'self' https://docs.google.com"
     }
   },
   resolve: {

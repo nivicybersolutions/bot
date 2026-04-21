@@ -89,9 +89,16 @@ export function RightPanel() {
   useEffect(() => {
     const fetchRecent = async () => {
       try {
-        const { data } = await supabase
+        let query = supabase
           .from('search_history')
-          .select('module, query, created_at, status')
+          .select('module, query, created_at, status');
+
+        // ─── IDENTITY PRIVACY FILTER ───────────────────────────────
+        if (!profile?.is_admin) {
+          query = query.eq('user_id', profile?.id);
+        }
+
+        const { data } = await query
           .order('created_at', { ascending: false })
           .limit(6);
         

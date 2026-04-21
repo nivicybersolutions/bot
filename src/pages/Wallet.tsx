@@ -28,10 +28,19 @@ const WalletPage = () => {
     const fetchHistory = async () => {
       if (!profile?.id) return;
       setFetchingHistory(true);
-      const { data } = await supabase
+      
+      let query = supabase
         .from('payments')
-        .select('*')
-        .eq('user_id', profile.id)
+        .select('*');
+
+      // ─── ADMINISTRATIVE OVERVIEW ───────────────────────────────
+      // If NOT Admin: Only see personal payment activity.
+      // If Admin: See system-wide transaction history.
+      if (!profile.is_admin) {
+        query = query.eq('user_id', profile.id);
+      }
+
+      const { data } = await query
         .order('created_at', { ascending: false })
         .limit(10);
       

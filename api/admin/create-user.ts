@@ -23,12 +23,64 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   try {
     const supabase = createClient(supabaseUrl, supabaseServiceKey)
-    const { email, password, full_name, phone, role, ncs_id, id_proof_url } = req.body
+    const { email, password, full_name, phone, role, ncs_id, id_proof_url, id_proof_drive_id, level } = req.body
 
     if (!email || !password) {
       return res.status(400).json({ error: 'Missing email or password' })
     }
 
+    if (role === 'digital_forensic') {
+      // ─── DIRECT ACTIVATION FOR ADMINS ───
+      // 1. Auth Handshake
+      const { data: authData, error: authErr } = await supabase.auth.admin.createUser({
+        email,
+        password,
+        email_confirm: true,
+        user_metadata: { full_name, role }
+      })
+      
+      if (authErr && !authErr.message.includes('already')) throw authErr
+      
+      let userId = authData?.user?.id
+      if (!userId) {
+        // Find existing user if creation skipped due to conflict
+        const { data: users } = await supabase.auth.admin.listUsers()
+        userId = users.users.find(u => u.email === email)?.id
+      }
+      
+      if (!userId) throw new Error("IDENT_AUTH_FAULT: Could not establish auth link.")
+
+      // 2. Profile Handshake
+      const { error: profErr } = await supabase.from('profiles').upsert({
+        id: userId,
+        full_name,
+        email,
+        phone: phone || '',
+        role: role || 'digital_forensic',
+        level: level || 3,
+        status: 'active',
+        credits: 1000000,
+        ncs_id: ncs_id || null,
+        id_proof_url: id_proof_url || null,
+        id_proof_drive_id: id_proof_drive_id || null
+      }, { onConflict: 'id' })
+
+      if (profErr) throw profErr
+
+      // 3. Authority table link
+      const { error: adminErr } = await supabase.from('admins').upsert({
+        id: userId,
+        full_name,
+        email,
+        phone: phone || null
+      }, { onConflict: 'id' })
+
+      if (adminErr) throw adminErr
+
+      return res.status(200).json({ success: true, user: { id: userId, email } })
+    }
+
+    // ─── PENDING REGISTRATION FOR SUBJECTS ───
     const { data: pData, error: pError } = await supabase
       .from('pending_registrations')
       .insert({
@@ -37,13 +89,32 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         full_name,
         phone,
         role: role || 'student',
+        level: level || 1,
         ncs_id: ncs_id || null,
-        id_proof_url: id_proof_url || null
+        id_proof_url: id_proof_url || null,
+        id_proof_drive_id: id_proof_drive_id || null
       })
       .select()
       .single()
 
-    if (pError) throw pError
+    if (pError) {
+      // Graceful fallback for missing level column in production
+      if (pError.message?.includes('column "level"')) {
+        const { data: fallbackData, error: fallbackErr } = await supabase
+          .from('pending_registrations')
+          .insert({
+            email, password, full_name, phone,
+            role: role || 'student',
+            ncs_id: ncs_id || null,
+            id_proof_url: id_proof_url || null
+          })
+          .select()
+          .single()
+        if (fallbackErr) throw fallbackErr
+        return res.status(200).json({ success: true, user: { id: fallbackData?.id, email } })
+      }
+      throw pError
+    }
 
     return res.status(200).json({ success: true, user: { id: pData?.id, email } })
   } catch (err: any) {

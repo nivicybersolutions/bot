@@ -35,7 +35,8 @@ const Login = () => {
 
   // Redirect if already authenticated - WITH HANDSHAKE PROTECTION
   useEffect(() => {
-    if (user && profile && !isOtpMode && !isHandshaking) {
+    const isHandshakeComplete = sessionStorage.getItem("intel_handshake_complete") === "true";
+    if (user && profile && !isOtpMode && !isHandshaking && isHandshakeComplete) {
       console.log("[LOGIN] Secure session detected, promotion authorized...");
       const targetRoute = profile.is_admin ? "/admin" : "/dashboard";
       navigate(targetRoute, { replace: true });
@@ -147,13 +148,16 @@ const Login = () => {
       const { data, error } = await supabase.auth.verifyOtp({
         email,
         token: otp,
-        type: 'email',
+        type: 'magiclink', // Fix: For email codes, Supabase often requires 'magiclink' type
       });
 
       if (error) throw error;
       if (!data.user) throw new Error("Verification failed: Identity mismatch.");
 
       toast.success("Mainframe Connected.", { id: toastId });
+      
+      // MARK HANDSHAKE COMPLETE
+      sessionStorage.setItem("intel_handshake_complete", "true");
       setIsHandshaking(false); // Release the redirect lock
       
       const { data: { user: verifiedUser } } = await supabase.auth.getUser();
@@ -177,15 +181,37 @@ const Login = () => {
       if (role === 'student' && !ncsId) throw new Error("NCS ID Required");
       if (!idProof) throw new Error("ID Proof Required");
 
-      const fileExt = idProof.name.split('.').pop();
-      const fileName = `${Math.random().toString(36).substring(2)}-${Date.now()}.${fileExt}`;
-      const filePath = `id-proofs/${fileName}`;
+      // 1. Read file as Base64 for Google Drive Handshake
+      const reader = new FileReader();
+      const base64Promise = new Promise<string>((resolve, reject) => {
+        reader.onload = () => resolve(reader.result as string);
+        reader.onerror = reject;
+      });
+      reader.readAsDataURL(idProof);
+      const base64File = await base64Promise;
 
-      const { error: uploadError } = await supabase.storage.from('id-proof-dossiers').upload(filePath, idProof);
-      if (uploadError) throw uploadError;
+      // 2. Upload to Drive Proxy
+      const uploadRes = await fetch('/api/admin/upload-verification', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          file: base64File,
+          fileName: idProof.name,
+          email: email,
+          docType: 'ID Proof'
+        })
+      });
 
-      const { data: { publicUrl } } = supabase.storage.from('id-proof-dossiers').getPublicUrl(filePath);
-      
+      const uploadData = await uploadRes.json();
+      if (!uploadRes.ok) throw new Error(uploadData.error || "Drive Authentication Failure");
+
+      // 3. Finalize Registration Record
+      const levelMap: Record<string, number> = {
+        'student': 1,           // Member
+        'law_enforcement': 2,   // Specialist
+        'digital_forensic': 3   // Forensic
+      };
+
       const res = await fetch('/api/admin/create-user', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -195,36 +221,36 @@ const Login = () => {
           full_name: fullName,
           phone,
           role,
-          level: 1,
+          level: levelMap[role] || 1,
           ncs_id: ncsId,
-          id_proof_url: publicUrl
+          id_proof_url: uploadData.link,
+          id_proof_drive_id: uploadData.fileId
         })
       });
 
       const data = await res.json();
-      if (!res.ok || data.error) throw new Error(data.error || "Registration Failed");
+      if (!res.ok || data.error) throw new Error(data.error || "Mainframe Registration Failed");
 
       toast.success("Identity Logged. Awaiting clearance.", { id: toastId });
       setStep(5);
     } catch (error: any) {
-      toast.error(error?.message || "Failed", { id: toastId });
+      console.error("[REGISTER_FAULT]", error);
+      toast.error(error?.message || "Protocol Failure", { id: toastId });
     } finally {
       setIsProcessing(false);
     }
   };
 
-  const nextStep = () => {
-    if (step === 1 && (!fullName || !email || !phone)) return toast.error("Complete mandatory fields.");
-    if (step === 1 && role !== 'student') { setStep(3); return; }
-    if (step === 2 && role === 'student' && !ncsId) return toast.error("NCS ID Required.");
-    if (step === 3 && password.length < 6) return toast.error("6+ characters required.");
-    setStep(prev => prev + 1);
-  };
+    const nextStep = () => {
+      if (step === 1 && (!fullName || !email || !phone)) return toast.error("Complete mandatory fields.");
+      if (step === 2 && role === 'student' && !ncsId) return toast.error("NCS ID Required.");
+      if (step === 2 && password.length < 6) return toast.error("6+ characters required passcode.");
+      setStep(prev => prev + 1);
+    };
 
-  const prevStep = () => {
-    if (step === 3 && role !== 'student') { setStep(1); return; }
-    setStep(prev => prev - 1);
-  };
+    const prevStep = () => {
+      setStep(prev => prev - 1);
+    };
 
   return (
     <div className="min-h-screen flex items-center justify-center p-4 relative overflow-hidden perspective-1000 bg-[#050505]" onMouseMove={handleMouseMove} >
@@ -282,7 +308,7 @@ const Login = () => {
                     <motion.button whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }} type="submit" disabled={isProcessing} className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] hover:brightness-110 flex items-center justify-center gap-3 shadow-[0_0_30px_rgba(182,230,206,0.2)]" >
                       {isProcessing ? <RefreshCcw className="w-4 h-4 animate-spin" /> : "Verify Identity"}
                     </motion.button>
-                    <button type="button" onClick={() => { setIsOtpMode(false); setIsHandshaking(false); }} className="w-full text-[9px] font-black text-white/40 hover:text-white transition-colors uppercase tracking-[0.2em]" >
+                    <button type="button" onClick={() => { setIsOtpMode(false); setIsHandshaking(false); sessionStorage.removeItem("intel_handshake_complete"); }} className="w-full text-[9px] font-black text-white/40 hover:text-white transition-colors uppercase tracking-[0.2em]" >
                       Abort Handshake
                     </button>
                   </form>
@@ -353,22 +379,33 @@ const Login = () => {
                            <input type="text" value={ncsId} onChange={(e) => setNcsId(e.target.value)} placeholder="NCS-IDENT-0000" className="w-full bg-black/60 rounded-2xl px-4 py-4 text-xs text-white outline-none border border-white/5 focus:border-primary/40 transition-all font-mono" required />
                         </div>
                      )}
+                     <div className="space-y-2 mt-4">
+                        <label className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Security Passcode</label>
+                        <div className="relative group">
+                          <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
+                          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" className="w-full bg-black/60 rounded-2xl pl-12 pr-4 py-4 text-xs text-white outline-none border border-white/5 focus:border-primary/40 transition-all font-mono" required />
+                        </div>
+                     </div>
                    </motion.div>
                 )}
 
                 {step === 3 && (
                   <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} className="space-y-4" >
                     <label className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Identification Dossier</label>
-                    <div className={`w-full bg-black/60 rounded-2xl border-2 border-dashed transition-all flex flex-col items-center justify-center p-8 gap-3 ${idProof ? "border-primary/40 bg-primary/5" : "border-white/5 hover:border-white/10"}`}>
+                    <div className={`w-full bg-black/60 rounded-2xl border-2 border-dashed transition-all flex flex-col items-center justify-center p-8 gap-3 relative ${idProof ? "border-primary/40 bg-primary/5" : "border-white/5 hover:border-white/10"}`}>
                        <Upload className={`w-8 h-8 ${idProof ? "text-primary" : "text-muted-foreground"}`} />
                        <p className="text-[9px] font-black text-muted-foreground uppercase tracking-widest text-center">
                          {idProof ? idProof.name : "Upload Government ID"}
                        </p>
-                       <input type="file" onChange={(e) => setIdProof(e.target.files?.[0] || null)} className="absolute inset-0 opacity-0 cursor-pointer" />
+                       <input 
+                         type="file" 
+                         onChange={(e) => setIdProof(e.target.files?.[0] || null)} 
+                         className="absolute inset-0 opacity-0 cursor-pointer" 
+                         title="" 
+                       />
                     </div>
-                    <label className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Security Passcode</label>
-                    <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" className="w-full bg-black/60 rounded-2xl px-4 py-4 text-xs text-white outline-none border border-white/5 focus:border-primary/40 transition-all font-mono" required />
-                  </motion.div>
+                    <p className="text-[8px] text-white/20 uppercase tracking-[0.2em] text-center">MAX SIZE: 5MB | PDF, JPG, PNG</p>
+                   </motion.div>
                 )}
 
                 {step === 4 && (

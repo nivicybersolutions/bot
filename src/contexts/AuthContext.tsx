@@ -275,16 +275,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return { error };
     }
   };
-
   const logout = async () => {
     try {
-      await supabase.auth.signOut();
+      // 1. Attempt official sign out
+      await supabase.auth.signOut().catch((err) => {
+        console.error("Supabase sign out error caught:", err);
+      });
     } catch (e) {
-      console.error("SignOut Failed, continuing sequence.");
+      console.error("SignOut Failed, continuing forceful sequence.");
     }
     
-    if (typeof window !== 'undefined' && window.electronAPI) {
-      await window.electronAPI.clearProxySession().catch(() => {});
+    try {
+      // 2. NUKE STORAGE: Fixes "The lock request is aborted" in multi-tab scenarios
+      localStorage.clear();
+      sessionStorage.clear();
+      
+      // Clear cookies if possible (optional but recommended)
+      document.cookie.split(";").forEach((c) => {
+        document.cookie = c
+          .replace(/^ +/, "")
+          .replace(/=.*/, "=;expires=" + new Date().toUTCString() + ";path=/");
+      });
+    } catch (e) {
+      console.warn("Storage wipe failed.");
+    }
+
+    if (typeof window !== 'undefined') {
+       if (window.electronAPI) {
+          await window.electronAPI.clearProxySession().catch(() => {});
+       }
+       // 3. FORCE REDIRECT: Ensure all state is truly gone
+       window.location.href = '/login';
     }
 
     setUser(null);

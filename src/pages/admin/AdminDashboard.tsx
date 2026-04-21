@@ -416,7 +416,7 @@ const AdminDashboard = () => {
                     initial={{ opacity: 0, scale: 0.95, y: 20 }} 
                     animate={{ opacity: 1, scale: 1, y: 0 }} 
                     exit={{ opacity: 0, scale: 0.95, y: 20 }} 
-                    className="bg-[#0a0a0a] w-full max-w-xl p-8 rounded-[2.5rem] border border-white/10 shadow-2xl relative z-10 overflow-hidden"
+                    className="bg-[#0a0a0a] w-full max-w-xl max-h-[90vh] overflow-y-auto p-8 rounded-[2.5rem] border border-white/10 shadow-2xl relative z-10"
                   >
                     <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-primary to-transparent opacity-50" />
                     
@@ -472,49 +472,86 @@ const AdminDashboard = () => {
                             <Database className="w-3 h-3" /> Identity Proof Handshake
                          </label>
                          {selectedUser.id_proof_url ? (
-                            <div className="relative group aspect-video rounded-3xl overflow-hidden border border-white/10 bg-black/40">
-                               <img 
-                                 src={selectedUser.id_proof_url} 
-                                 alt="Identity Proof" 
-                                 className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                                 onError={(e) => {
-                                    (e.target as any).src = 'https://placehold.co/600x400/000000/FFFFFF?text=Document+Access+Restricted';
-                                 }}
-                               />
-                               <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center backdrop-blur-sm">
-                                  <a 
-                                    href={selectedUser.id_proof_url} 
-                                    target="_blank" 
-                                    rel="noreferrer" 
-                                    className="px-6 py-2 bg-primary text-black text-[10px] font-black uppercase tracking-widest rounded-full shadow-xl hover:scale-105 transition-transform"
-                                  >
-                                    Enlarge Intelligence Dossier
-                                  </a>
+                            <div className="rounded-3xl overflow-hidden border border-white/10 bg-black/40 p-1">
+                               <div className="relative rounded-2xl overflow-hidden bg-secondary/20 transition-all">
+                                  {(() => {
+                                    const url = selectedUser.id_proof_url;
+                                    const isImage = /\.(jpg|jpeg|png|gif|webp|bmp|svg)($|\?)/i.test(url);
+                                    const viewerUrl = `https://docs.google.com/gview?url=${encodeURIComponent(url)}&embedded=true`;
+                                    
+                                    return (
+                                      <div className="flex flex-col">
+                                        <div className="relative min-h-[300px] flex items-center justify-center bg-black/40">
+                                          {isImage ? (
+                                            <img 
+                                              src={url} 
+                                              alt="Identity Proof" 
+                                              className="w-full max-h-[450px] object-contain p-2"
+                                              onError={(e) => {
+                                                (e.target as HTMLImageElement).parentElement!.innerHTML = `
+                                                  <div class="flex flex-col items-center gap-3 py-16">
+                                                    <p class="text-[10px] font-black text-white/40 uppercase tracking-widest">Image Load Failed</p>
+                                                    <a href="${url}" target="_blank" rel="noreferrer" class="px-6 py-2 bg-primary text-black text-[9px] font-black uppercase tracking-widest rounded-xl">Open Original</a>
+                                                  </div>
+                                                `;
+                                              }}
+                                            />
+                                          ) : (
+                                            <iframe 
+                                              key={url}
+                                              src={viewerUrl}
+                                              title="Identity Proof Document" 
+                                              className="w-full h-[450px] border-0 bg-white/5 rounded-xl shadow-inner"
+                                              onLoad={(e) => {
+                                                (e.target as HTMLIFrameElement).style.backgroundColor = 'white';
+                                              }}
+                                            />
+                                          )}
+                                        </div>
+                                        <div className="p-4 border-t border-white/5 flex items-center justify-between bg-black/20">
+                                          <div className="flex flex-col">
+                                            <span className="text-[8px] text-muted-foreground uppercase font-black tracking-tighter">Remote Intel Source</span>
+                                            <span className="text-[10px] text-white/60 font-medium truncate max-w-[200px]">{url.split('/').pop()?.split('?')[0]}</span>
+                                          </div>
+                                          <a 
+                                            href={url} 
+                                            target="_blank" 
+                                            rel="noreferrer" 
+                                            className="px-5 py-2 bg-white/5 hover:bg-white/10 text-white text-[9px] font-black uppercase tracking-widest rounded-xl border border-white/10 transition-all flex items-center gap-2"
+                                          >
+                                            <Eye className="w-3 h-3" /> Full Intel View
+                                          </a>
+                                        </div>
+                                      </div>
+                                    );
+                                  })()}
                                </div>
                             </div>
                          ) : (
                             <div className="aspect-video bg-black/40 border-2 border-dashed border-white/10 rounded-3xl flex flex-col items-center justify-center gap-3 group hover:border-primary/20 transition-all">
                                <Upload className="w-8 h-8 text-white/10 group-hover:text-primary transition-colors" />
-                               <p className="text-[10px] font-black text-white/20 uppercase tracking-widest group-hover:text-white/40">Secure Repository: No Proof Uploaded</p>
+                               <p className="text-[10px] font-black text-white/20 uppercase tracking-widest group-hover:text-white/40">Secure Repository: No Metadata Logged</p>
+                               <p className="text-[8px] text-white/10 uppercase tracking-tight mt-1">Founding node or missing verification metadata</p>
                             </div>
                          )}
                       </div>
                     </div>
 
-                    <div className="flex gap-4">
+                    <div className="flex gap-4 mt-6 pb-2">
                       <button 
                         onClick={() => { handleApprove(selectedUser.id, selectedUser.full_name); setSelectedUser(null); }}
-                        className="flex-1 bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.2em] hover:brightness-110 transition-all shadow-lg flex items-center justify-center gap-2"
+                        className="flex-1 bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.2em] hover:brightness-110 transition-all shadow-lg flex items-center justify-center gap-2 active:scale-95"
                       >
                         <CheckCircle className="w-4 h-4" /> Grant clearance
                       </button>
                       <button 
                          onClick={() => { handleReject(selectedUser.id, selectedUser.full_name); setSelectedUser(null); }}
-                         className="flex-1 bg-destructive/10 text-destructive border border-destructive/20 py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.2em] hover:bg-destructive hover:text-white transition-all flex items-center justify-center gap-2"
+                         className="flex-1 bg-destructive/10 text-destructive border border-destructive/20 py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.2em] hover:bg-destructive hover:text-white transition-all flex items-center justify-center gap-2 active:scale-95"
                       >
                         <XCircle className="w-4 h-4" /> Decline access
                       </button>
                     </div>
+                    <div className="h-4 w-full" /> {/* Bottom spacer for curved borders */}
                   </motion.div>
                 </div>
               )}

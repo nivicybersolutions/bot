@@ -22,6 +22,8 @@ const Register = () => {
   
   const navigate = useNavigate();
   const { signUp } = useAuth();
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [docType, setDocType] = useState("ID Proof");
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
@@ -62,14 +64,46 @@ const Register = () => {
     }, 1000);
   };
 
-  const handleUpload = () => {
+  const handleUpload = async () => {
+    if (!selectedFile) {
+      toast.error("Please select a document first.");
+      return;
+    }
+
     setIsProcessing(true);
-    // Simulate encryption and upload
-    setTimeout(() => {
-      setStep("pending");
-      setIsProcessing(false);
+    try {
+      // 1. Read file as Base64
+      const reader = new FileReader();
+      const base64Promise = new Promise<string>((resolve, reject) => {
+        reader.onload = () => resolve(reader.result as string);
+        reader.onerror = reject;
+      });
+      reader.readAsDataURL(selectedFile);
+      const base64File = await base64Promise;
+
+      // 2. Upload to Drive Handshake
+      const res = await fetch('/api/admin/upload-verification', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          file: base64File,
+          fileName: selectedFile.name,
+          email: formData.email,
+          docType: docType
+        })
+      });
+
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Upload failed");
+
       toast.success("BIOMETRIC & ID DATA SECURED.");
-    }, 1500);
+      setStep("pending");
+    } catch (error: any) {
+      console.error("[UPLOAD_ERROR]", error);
+      toast.error(error.message || "Encryption/Upload Protocol Failure.");
+    } finally {
+      setIsProcessing(false);
+    }
   };
 
   return (
@@ -161,13 +195,59 @@ const Register = () => {
 
           {step === "upload" && (
             <div className="space-y-4">
-              <p className="text-[11px] text-muted-foreground">Upload your ID proof for verification.</p>
-              <div className="border-2 border-dashed border-border rounded-xl p-8 text-center hover:border-primary/50 transition-colors cursor-pointer" onClick={handleUpload}>
-                <Upload className="w-8 h-8 text-muted-foreground mx-auto mb-2" />
-                <p className="text-xs text-foreground font-medium">Click to upload or drag & drop</p>
-                <p className="text-[10px] text-muted-foreground mt-1">Student ID / Officer ID / Org Document</p>
+              <p className="text-[11px] text-muted-foreground uppercase tracking-widest font-bold">Verification Protocol</p>
+              
+              <div>
+                <label className="text-[10px] text-muted-foreground mb-1 block">Document Type</label>
+                <select 
+                  value={docType}
+                  onChange={(e) => setDocType(e.target.value)}
+                  className="w-full bg-black/40 rounded-xl px-3 py-2 text-[11px] text-foreground border border-white/5 outline-none focus:border-primary font-bold"
+                >
+                  <option value="ID Proof">Government ID / Aadhar</option>
+                  <option value="Employee ID">Officer / Employee ID</option>
+                  <option value="Organization Doc">Organization Authorization</option>
+                  <option value="Student ID">Academy / Student ID</option>
+                </select>
               </div>
-              <button onClick={handleUpload} className="w-full bg-primary text-primary-foreground py-2.5 rounded-lg font-semibold text-xs hover:opacity-90 btn-active">Submit for Review</button>
+
+              <div 
+                className={`border-2 border-dashed rounded-2xl p-8 text-center transition-all cursor-pointer ${selectedFile ? 'border-primary bg-primary/5' : 'border-white/10 hover:border-primary/40'}`}
+                onClick={() => document.getElementById('file-upload')?.click()}
+              >
+                <input 
+                  id="file-upload" 
+                  type="file" 
+                  className="hidden" 
+                  accept="image/*,application/pdf"
+                  onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+                />
+                <Upload className={`w-8 h-8 mx-auto mb-2 ${selectedFile ? 'text-primary' : 'text-muted-foreground'}`} />
+                {selectedFile ? (
+                   <div className="space-y-1">
+                     <p className="text-xs text-foreground font-bold truncate max-w-[200px] mx-auto">{selectedFile.name}</p>
+                     <p className="text-[10px] text-primary">Ready for Encryption</p>
+                   </div>
+                ) : (
+                  <>
+                    <p className="text-xs text-foreground font-medium">Capture or Select Identity Document</p>
+                    <p className="text-[10px] text-muted-foreground mt-1">PDF, JPG, PNG (Max 5MB)</p>
+                  </>
+                )}
+              </div>
+              
+              <button 
+                onClick={handleUpload} 
+                disabled={isProcessing || !selectedFile}
+                className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.2em] hover:brightness-110 active:scale-95 transition-all shadow-lg shadow-primary/20 disabled:opacity-50 disabled:grayscale"
+              >
+                {isProcessing ? (
+                  <span className="flex items-center justify-center gap-2">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    Encrypting...
+                  </span>
+                ) : "Secure & Submit for Review"}
+              </button>
             </div>
           )}
 

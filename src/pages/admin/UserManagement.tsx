@@ -25,6 +25,7 @@ const UserManagement = () => {
   // FORM STATES (NAME, MAIL, PHONE, PASSWORD + DEPT)
   const [newUser, setNewUser] = useState({ full_name: "", email: "", phone: "", password: "", role: "student", level: 3, department: "Intelligence Wing" });
   const [newAdmin, setNewAdmin] = useState({ full_name: "", email: "", phone: "", password: "", department: "L3" });
+  const [selectedUserAudit, setSelectedUserAudit] = useState<any | null>(null);
 
   const fetchData = async () => {
     try {
@@ -35,26 +36,16 @@ const UserManagement = () => {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 5000);
 
-      let query = supabase
-        .from(table)
-        .select('*')
-        .order('created_at', { ascending: false })
-        .abortSignal(controller.signal);
+      const endpoint = activeTab === 'subjects' 
+        ? `/api/admin/list-subjects?level=${activeLevel}`
+        : `/api/admin/list-admins`;
 
-      if (activeTab === 'subjects' && activeLevel !== 'all') {
-        query = query.eq('level', activeLevel);
+      const response = await fetch(endpoint, { signal: controller.signal });
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}: ${await response.text()}`);
       }
-
-      const { data, error } = await query;
+      const data = await response.json();
       clearTimeout(timeout);
-
-      if (error) {
-        console.error("Supabase Error:", error);
-        // Don't toast on abort
-        if (error.message !== 'The operation was aborted.') {
-          toast.error(`Matrix Sync Error: ${error.message}`);
-        }
-      }
 
       setItems(data || []);
     } catch (err: any) {
@@ -207,7 +198,8 @@ const UserManagement = () => {
           full_name: newUser.full_name,
           phone: newUser.phone,
           role: newUser.role,
-          level: newUser.level
+          level: newUser.level,
+          department: newUser.department
         })
       });
 
@@ -385,6 +377,13 @@ const UserManagement = () => {
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end" className="w-[180px] p-2 bg-card/95 backdrop-blur-3xl border-white/10 shadow-2xl rounded-2xl animate-in fade-in-0 zoom-in-95">
                             <DropdownMenuItem 
+                              className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-[10px] font-bold text-primary hover:bg-primary/10 transition-colors uppercase cursor-pointer"
+                              onClick={() => setSelectedUserAudit(u)}
+                            >
+                              <Eye className="w-3.5 h-3.5" /> View Dossier
+                            </DropdownMenuItem>
+                            
+                            <DropdownMenuItem 
                               className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-[10px] font-bold text-success hover:bg-success/10 transition-colors uppercase cursor-pointer"
                               onClick={() => handleUpdateStatus(u.id, 'active')}
                             >
@@ -495,6 +494,94 @@ const UserManagement = () => {
                     </form>
                   </>
                 )}
+             </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {selectedUserAudit && (
+          <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
+             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setSelectedUserAudit(null)} className="absolute inset-0 bg-black/80 backdrop-blur-md" />
+             <motion.div initial={{ opacity: 0, scale: 0.95, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.95, y: 20 }} className="bg-[#0a0a0a] w-full max-w-xl p-8 rounded-[2.5rem] border border-white/10 shadow-2xl relative z-10 overflow-hidden" >
+                <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-primary to-transparent opacity-50" />
+                
+                <div className="flex items-center justify-between mb-8">
+                    <div className="flex items-center gap-4">
+                        <div className="w-14 h-14 rounded-2xl bg-primary/10 flex items-center justify-center border border-primary/20"><Database className="w-7 h-7 text-primary" /></div>
+                        <div>
+                          <h2 className="text-xl font-black text-white uppercase tracking-tight">Intelligence Audit</h2>
+                          <p className="text-[10px] text-muted-foreground uppercase font-black tracking-widest mt-1">Verified Subject Dossier</p>
+                        </div>
+                    </div>
+                    <button onClick={() => setSelectedUserAudit(null)} className="p-2.5 rounded-2xl hover:bg-white/5 text-muted-foreground transition-all"><X className="w-6 h-6" /></button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4 mb-8">
+                    <div className="p-4 rounded-2xl bg-white/5 border border-white/5">
+                        <label className="text-[9px] font-black text-muted-foreground uppercase tracking-widest block mb-1">Full Identity</label>
+                        <p className="text-xs font-black text-white uppercase">{selectedUserAudit.full_name}</p>
+                    </div>
+                    <div className="p-4 rounded-2xl bg-white/5 border border-white/5">
+                        <label className="text-[9px] font-black text-muted-foreground uppercase tracking-widest block mb-1">Assigned Tier</label>
+                        <p className="text-xs font-black text-primary uppercase">Level {selectedUserAudit.level || 3}</p>
+                    </div>
+                    
+                    <div className="col-span-2 space-y-3 mt-2">
+                       <label className="text-[9px] font-black text-muted-foreground uppercase tracking-widest flex items-center gap-2">
+                          <ShieldCheck className="w-3 h-3 text-primary" /> Identity Proof Handshake
+                       </label>
+                       {selectedUserAudit.id_proof_url ? (
+                          <div className="rounded-3xl overflow-hidden border border-white/10 bg-black/40 p-1">
+                             <div className="relative group aspect-video rounded-2xl overflow-hidden bg-secondary/20 flex flex-col items-center justify-center gap-4 transition-all hover:bg-secondary/40">
+                                {(selectedUserAudit.id_proof_url.includes('drive.google.com') || selectedUserAudit.id_proof_url.includes('.pdf')) ? (
+                                  <div className="flex flex-col items-center gap-4 animate-in fade-in zoom-in duration-500">
+                                     <div className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center border border-primary/20 shadow-[0_0_20px_rgba(182,230,206,0.1)]">
+                                        <Eye className="w-8 h-8 text-primary animate-pulse" />
+                                     </div>
+                                     <div className="text-center">
+                                        <p className="text-[10px] font-black text-white uppercase tracking-widest">Secure Cloud Document</p>
+                                        <p className="text-[8px] text-muted-foreground uppercase tracking-tight mt-1">Stored in Encrypted Central Repository</p>
+                                     </div>
+                                  </div>
+                                ) : (
+                                  <img 
+                                    src={selectedUserAudit.id_proof_url} 
+                                    alt="Identity Proof" 
+                                    className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                                    onError={(e) => {
+                                       (e.target as any).src = 'https://placehold.co/600x400/000000/FFFFFF?text=Restricted+Intel+Dossier';
+                                    }}
+                                  />
+                                )}
+
+                                <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center backdrop-blur-sm">
+                                   <a 
+                                     href={selectedUserAudit.id_proof_url} 
+                                     target="_blank" 
+                                     rel="noreferrer" 
+                                     className="px-8 py-3 bg-primary text-black text-[10px] font-black uppercase tracking-[0.2em] rounded-2xl shadow-2xl hover:scale-105 transition-all flex items-center gap-2"
+                                   >
+                                     Open Secure Dossier
+                                   </a>
+                                </div>
+                             </div>
+                          </div>
+                       ) : (
+                          <div className="aspect-video bg-black/40 border-2 border-dashed border-white/10 rounded-3xl flex flex-col items-center justify-center gap-3">
+                             <ShieldAlert className="w-8 h-8 text-white/10" />
+                             <p className="text-[10px] font-black text-white/20 uppercase tracking-widest">No Document Logged</p>
+                          </div>
+                       )}
+                    </div>
+                </div>
+
+                <div className="flex gap-4">
+                   <button onClick={() => setSelectedUserAudit(null)} className="flex-1 py-4 bg-white/5 border border-white/10 rounded-2xl text-[10px] font-black uppercase tracking-widest text-white/60 hover:text-white hover:bg-white/10 transition-all">Close Audit</button>
+                   {selectedUserAudit.status === 'pending' && (
+                     <button onClick={() => { handleUpdateStatus(selectedUserAudit.id, 'active'); setSelectedUserAudit(null); }} className="flex-1 py-4 bg-primary text-black rounded-2xl text-[10px] font-black uppercase tracking-widest shadow-xl hover:brightness-110 transition-all">Approve Subject</button>
+                   )}
+                </div>
              </motion.div>
           </div>
         )}

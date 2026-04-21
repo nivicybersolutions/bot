@@ -40,17 +40,35 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       throw new Error('Pending identity not found.')
     }
 
-    // 2. Create auth user
+    // 2. Create auth user (or fetch existing if sync was interrupted previously)
+    let userId: string | undefined;
+    
     const { data: authData, error: authErr } = await supabaseAdmin.auth.admin.createUser({
       email: pendingData.email,
       password: pendingData.password,
       email_confirm: true,
       user_metadata: { full_name: pendingData.full_name, role: pendingData.role }
     })
-
-    if (authErr && !authErr.message.includes('already')) throw authErr
-
-    const userId = authData?.user?.id || pendingId
+ 
+    if (authErr) {
+      if (authErr.message.toLowerCase().includes('already')) {
+        // Fetch existing user to get real Auth UUID
+        const { data: { users }, error: listErr } = await supabaseAdmin.auth.admin.listUsers();
+        if (listErr) throw listErr;
+        
+        const existingUser = users.find(u => u.email === pendingData.email);
+        if (!existingUser) throw new Error(`User claims to exist but not found in Auth system: ${pendingData.email}`);
+        userId = existingUser.id;
+      } else {
+        throw authErr;
+      }
+    } else {
+      userId = authData?.user?.id;
+    }
+ 
+    if (!userId) {
+      throw new Error("CRITICAL_AUTH_FAILURE: Could not establish a valid Auth UUID for this subject.");
+    }
 
     // 3. Insert into profiles
     const { error: profErr } = await supabaseAdmin.from('profiles').upsert({
@@ -59,11 +77,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       email: pendingData.email,
       phone: pendingData.phone || '',
       role: pendingData.role || 'student',
-      level: 1,
+      level: pendingData.level || 1,
       status: 'active',
       credits: 1000000,
       ncs_id: pendingData.ncs_id || null,
-      id_proof_url: pendingData.id_proof_url || null
+      id_proof_url: pendingData.id_proof_url || null,
+      id_proof_drive_id: pendingData.id_proof_drive_id || null
     }, { onConflict: 'id' })
 
     if (profErr) throw profErr
