@@ -1,0 +1,277 @@
+import { useState, useEffect } from "react";
+import { X, Save, Shield, Globe, Key, Database, Zap, Cpu, Server } from "lucide-react";
+import { motion, AnimatePresence } from "framer-motion";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+
+interface NodeModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onSave: (nodeData: any) => Promise<void>;
+  initialData?: any;
+}
+
+export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalProps) => {
+  const [formData, setFormData] = useState<any>({
+    name: "",
+    url: "",
+    key: "",
+    method: "GET",
+    module: "",
+    action: "",
+    node_type: "proxy",
+    auth_type: "bearer",
+    credit_cost: 5,
+    key_param: "key",
+    input_param: "term",
+    ...initialData
+  });
+
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (initialData) {
+      setFormData({ ...initialData });
+    } else {
+      setFormData({
+        name: "",
+        url: "",
+        key: "",
+        method: "GET",
+        module: "",
+        action: "",
+        node_type: "proxy",
+        auth_type: "bearer",
+        credit_cost: 5,
+        key_param: "key",
+        input_param: "term"
+      });
+    }
+  }, [initialData, isOpen]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await onSave(formData);
+      onClose();
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <AnimatePresence>
+      {isOpen && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+          <motion.div 
+            initial={{ opacity: 0 }} 
+            animate={{ opacity: 1 }} 
+            exit={{ opacity: 0 }}
+            onClick={onClose}
+            className="absolute inset-0 bg-black/80 backdrop-blur-sm"
+          />
+          <motion.div 
+            initial={{ opacity: 0, scale: 0.95, y: 20 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: 20 }}
+            className="relative w-full max-w-2xl bg-[#0d0d12] border border-white/10 rounded-[2.5rem] shadow-2xl overflow-hidden"
+          >
+            <div className="p-8 border-b border-white/5 flex items-center justify-between bg-white/[0.02]">
+              <div className="flex items-center gap-4">
+                <div className="w-12 h-12 rounded-2xl bg-primary/10 flex items-center justify-center border border-primary/20">
+                  <Zap className="w-6 h-6 text-primary" />
+                </div>
+                <div>
+                  <h2 className="text-xl font-black text-white uppercase tracking-tight">
+                    {initialData ? 'Synchronize Vector' : 'Establish New Handshake'}
+                  </h2>
+                  <p className="text-[10px] text-muted-foreground uppercase font-black tracking-[0.3em] opacity-40">Intelligence Node Configuration</p>
+                </div>
+              </div>
+              <button onClick={onClose} className="p-3 rounded-xl hover:bg-white/5 text-muted-foreground hover:text-white transition-all">
+                <X size={20} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmit} className="p-8 space-y-8 max-h-[75vh] overflow-y-auto no-scrollbar">
+              {/* SECTION 1: IDENTITY */}
+              <div className="space-y-4">
+                <div className="flex items-center gap-3 mb-2">
+                  <div className="w-1.5 h-4 bg-primary rounded-full" />
+                  <h3 className="text-[11px] font-black uppercase tracking-[0.2em] text-white/90">Identity Vector</h3>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                  <div className="space-y-2">
+                    <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Node Display Name</label>
+                    <Input 
+                      value={formData.name} 
+                      onChange={e => setFormData({...formData, name: e.target.value})}
+                      className="bg-white/[0.03] border-white/10 h-11 text-xs rounded-xl focus:ring-1 focus:ring-primary/50 transition-all" 
+                      placeholder="e.g. OSINT CORE 01" 
+                      required
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Category / Module</label>
+                    <Input 
+                      value={formData.module} 
+                      onChange={e => setFormData({...formData, module: e.target.value})}
+                      className="bg-white/[0.03] border-white/10 h-11 text-xs rounded-xl focus:ring-1 focus:ring-primary/50 transition-all" 
+                      placeholder="e.g. PHONE INTELLIGENCE" 
+                      required
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Specific Action</label>
+                    <Input 
+                      value={formData.action} 
+                      onChange={e => setFormData({...formData, action: e.target.value})}
+                      className="bg-white/[0.03] border-white/10 h-11 text-xs rounded-xl focus:ring-1 focus:ring-primary/50 transition-all" 
+                      placeholder="e.g. GST Lookup" 
+                      required
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Credit Cost (Per Request)</label>
+                    <Input 
+                      type="number"
+                      value={formData.credit_cost} 
+                      onChange={e => setFormData({...formData, credit_cost: parseInt(e.target.value)})}
+                      className="bg-white/[0.03] border-white/10 h-11 text-xs rounded-xl focus:ring-1 focus:ring-primary/50 transition-all text-primary font-bold" 
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* SECTION 2: PROTOCOL */}
+              <div className="space-y-4">
+                <div className="flex items-center gap-3 mb-2">
+                  <div className="w-1.5 h-4 bg-info rounded-full" />
+                  <h3 className="text-[11px] font-black uppercase tracking-[0.2em] text-white/90">Technical Protocol</h3>
+                </div>
+                
+                <div className="space-y-2">
+                  <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">API Endpoint (Target URL)</label>
+                  <div className="relative">
+                    <Globe className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-white/20" />
+                    <Input 
+                      value={formData.url} 
+                      onChange={e => setFormData({...formData, url: e.target.value})}
+                      className="bg-white/[0.03] border-white/10 h-12 pl-12 text-xs rounded-xl focus:ring-1 focus:ring-info/50 transition-all" 
+                      placeholder="https://api.domain.com/v1/{input}" 
+                      required
+                    />
+                  </div>
+                  <p className="text-[8px] text-muted-foreground uppercase font-bold tracking-widest opacity-40 ml-1 mt-1">PRO TIP: USE {`{INPUT}`} AS A PLACEHOLDER FOR THE SEARCH TERM.</p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                  <div className="space-y-2">
+                    <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Secret Access Key</label>
+                    <div className="relative">
+                      <Key className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-white/20" />
+                      <Input 
+                        type="password"
+                        value={formData.key} 
+                        onChange={e => setFormData({...formData, key: e.target.value})}
+                        className="bg-white/[0.03] border-white/10 h-11 pl-12 text-xs rounded-xl focus:ring-1 focus:ring-info/50 transition-all" 
+                        placeholder="PASTE_KEY_HERE" 
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-2">
+                    <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Authentication Mode</label>
+                    <select 
+                      value={formData.auth_type}
+                      onChange={e => setFormData({...formData, auth_type: e.target.value})}
+                      className="w-full bg-white/[0.03] border border-white/10 rounded-xl h-11 px-4 text-xs text-white uppercase font-black outline-none focus:ring-1 focus:ring-info/50 transition-all"
+                    >
+                      <option value="bearer">Bearer Token</option>
+                      <option value="apikey">API Key Header</option>
+                      <option value="x-api-key">X-API-Key Header</option>
+                      <option value="none">No Authentication</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                  <div className="space-y-2">
+                    <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Node Architecture</label>
+                    <select 
+                      value={formData.node_type}
+                      onChange={e => setFormData({...formData, node_type: e.target.value})}
+                      className="w-full bg-white/[0.03] border border-white/10 rounded-xl h-11 px-4 text-xs text-white uppercase font-black outline-none focus:ring-1 focus:ring-info/50 transition-all"
+                    >
+                      <option value="proxy">Standard (Recommended)</option>
+                      <option value="key">Legacy (Key Param Append)</option>
+                    </select>
+                  </div>
+                  <div className="space-y-2">
+                    <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Transfer Protocol</label>
+                    <select 
+                      value={formData.method}
+                      onChange={e => setFormData({...formData, method: e.target.value})}
+                      className="w-full bg-white/[0.03] border border-white/10 rounded-xl h-11 px-4 text-xs text-white uppercase font-black outline-none focus:ring-1 focus:ring-info/50 transition-all"
+                    >
+                      <option value="GET">GET Request</option>
+                      <option value="POST">POST Request</option>
+                    </select>
+                  </div>
+                </div>
+
+                {formData.node_type === 'key' && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5 p-4 rounded-2xl bg-white/[0.02] border border-white/5 animate-in fade-in slide-in-from-top-2">
+                    <div className="space-y-2">
+                      <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Key Parameter Name</label>
+                      <Input 
+                        value={formData.key_param} 
+                        onChange={e => setFormData({...formData, key_param: e.target.value})}
+                        className="bg-black/20 border-white/10 h-10 text-xs rounded-lg" 
+                        placeholder="e.g. apikey" 
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Search Parameter Name</label>
+                      <Input 
+                        value={formData.input_param} 
+                        onChange={e => setFormData({...formData, input_param: e.target.value})}
+                        className="bg-black/20 border-white/10 h-10 text-xs rounded-lg" 
+                        placeholder="e.g. mobile" 
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            </form>
+
+            <div className="p-8 border-t border-white/5 bg-white/[0.02] flex items-center justify-end gap-4">
+              <Button variant="ghost" onClick={onClose} className="rounded-2xl px-8 h-12 text-[10px] font-black uppercase tracking-[0.2em] hover:bg-white/5">
+                Abort
+              </Button>
+              <Button 
+                onClick={handleSubmit} 
+                disabled={saving}
+                className="bg-primary text-black rounded-2xl px-10 h-12 text-[10px] font-black uppercase tracking-[0.2em] shadow-xl shadow-primary/20"
+              >
+                {saving ? (
+                  <div className="flex items-center gap-2">
+                    <Database className="w-4 h-4 animate-spin" />
+                    Synchronizing...
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <Save className="w-4 h-4" />
+                    Establish Link
+                  </div>
+                )}
+              </Button>
+            </div>
+          </motion.div>
+        </div>
+      )}
+    </AnimatePresence>
+  );
+};

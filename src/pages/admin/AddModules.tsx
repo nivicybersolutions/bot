@@ -271,8 +271,10 @@ const AddModules = () => {
                >
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                     <div className="space-y-2">
-                       <label className="text-[9px] font-black uppercase tracking-widest text-primary/60">Module Label</label>
+                       <label htmlFor="mod-label" className="text-[9px] font-black uppercase tracking-widest text-primary/60">Module Label</label>
                        <Input 
+                         id="mod-label"
+                         name="label"
                          value={newModule.label} 
                          onChange={e => setNewModule({...newModule, label: e.target.value})}
                          className="bg-black/40 border-primary/20 text-white" 
@@ -280,9 +282,11 @@ const AddModules = () => {
                        />
                     </div>
                     <div className="space-y-2">
-                       <label className="text-[9px] font-black uppercase tracking-widest text-primary/60">Icon Vector</label>
+                       <label htmlFor="mod-icon" className="text-[9px] font-black uppercase tracking-widest text-primary/60">Icon Vector</label>
                        <div className="flex gap-2">
                           <select 
+                            id="mod-icon"
+                            name="icon"
                             value={newModule.icon_name}
                             onChange={e => setNewModule({...newModule, icon_name: e.target.value})}
                             className="flex-1 bg-black/40 border border-primary/20 rounded-xl px-4 py-2 text-[10px] text-white uppercase font-bold outline-none"
@@ -292,6 +296,8 @@ const AddModules = () => {
                           </select>
                           {newModule.icon_name === 'custom' && (
                              <Input 
+                               id="mod-icon-custom"
+                               name="icon_custom"
                                placeholder="Lucide Name" 
                                className="w-32 bg-black/40 border-primary/20 text-white h-full"
                                onChange={e => setNewModule({...newModule, icon_name: e.target.value})}
@@ -370,8 +376,10 @@ const AddModules = () => {
                                 </div>
                                 <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                                   <div className="col-span-2 space-y-1.5">
-                                      <label className="text-[8px] font-black uppercase tracking-widest text-info/60">Sub-Module Name</label>
+                                      <label htmlFor="sub-name" className="text-[8px] font-black uppercase tracking-widest text-info/60">Sub-Module Name</label>
                                       <Input 
+                                        id="sub-name"
+                                        name="sub_name"
                                         value={newSub.name} 
                                         onChange={e => setNewSub({...newSub, name: e.target.value})}
                                         className="bg-black/60 border-info/20 h-9 text-xs" 
@@ -379,8 +387,10 @@ const AddModules = () => {
                                       />
                                   </div>
                                   <div className="space-y-1.5">
-                                      <label className="text-[8px] font-black uppercase tracking-widest text-info/60">Credits Cost</label>
+                                      <label htmlFor="sub-cost" className="text-[8px] font-black uppercase tracking-widest text-info/60">Credits Cost</label>
                                       <Input 
+                                        id="sub-cost"
+                                        name="sub_cost"
                                         type="number"
                                         value={newSub.cost} 
                                         onChange={e => setNewSub({...newSub, cost: parseInt(e.target.value)})}

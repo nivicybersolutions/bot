@@ -30,16 +30,24 @@ const buildFinalUrl = (
   inputParam: string,
   input: string
 ) => {
+  const safeInput = encodeURIComponent(input);
+  const safeKey = apiKey ? encodeURIComponent(apiKey) : '';
+
   if (nodeType === 'key' || (!nodeUrl && apiKey && baseUrl)) {
-    const sep = baseUrl!.includes('?') ? '&' : '?'
-    return `${baseUrl}${sep}${keyParam}=${apiKey}&${inputParam}=${encodeURIComponent(input)}`
+    if (!baseUrl) return nodeUrl || '';
+    const sep = baseUrl.includes('?') ? '&' : '?'
+    return `${baseUrl}${sep}${keyParam}=${safeKey}&${inputParam}=${safeInput}`
   }
+  
   return (nodeUrl || '')
-    .replace('{term}', encodeURIComponent(input))
-    .replace('{{input}}', encodeURIComponent(input))
-    .replace('{input}', encodeURIComponent(input))
-    .replace('{mobile}', encodeURIComponent(input))
-    .replace('{query}', encodeURIComponent(input))
+    .replace('{term}', safeInput)
+    .replace('{{input}}', safeInput)
+    .replace('{input}', safeInput)
+    .replace('{mobile}', safeInput)
+    .replace('{query}', safeInput)
+    .replace('{key}', safeKey)
+    .replace('{api_key}', safeKey)
+    .replace('{token}', safeKey)
 }
 
 export default async function handler(
@@ -72,8 +80,9 @@ export default async function handler(
     })
   }
 
+  const supabase = createClient(supabaseUrl, supabaseServiceKey)
+
   try {
-    const supabase = createClient(supabaseUrl, supabaseServiceKey)
     const { data: node, error } = await supabase
       .from('api_nodes')
       .select(`
@@ -101,22 +110,62 @@ export default async function handler(
     let finalData: any = null
     let shouldChargeCredits = true
     let latency = 0
+    let primaryFailed = false
+
+    // Resolve Body if POST
+    let resolvedBody: string | undefined = undefined;
+    if (node.method && node.method !== 'GET' && node.method !== 'HEAD' && node.body_template) {
+      resolvedBody = node.body_template
+        .replace('{term}', input)
+        .replace('{{input}}', input)
+        .replace('{input}', input);
+    }
+
+    const commonHeaders = {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+      'Accept': 'application/json, text/plain, */*',
+      ...(node.auth_type === 'bearer' && node.key ? { 'Authorization': `Bearer ${node.key}` } : {}),
+      ...(node.auth_type === 'apikey' && node.key ? { 'apikey': node.key } : {}),
+      ...(node.auth_type === 'x-api-key' && node.key ? { 'X-API-Key': node.key } : {}),
+      ...(node.headers && typeof node.headers === 'object' ? node.headers : {})
+    };
 
     try {
       const primaryRes = await fetch(primaryUrl, { 
         method: node.method || 'GET',
         headers: {
           'Content-Type': 'application/json',
-          ...(node.auth_type === 'bearer' && node.key ? { 'Authorization': `Bearer ${node.key}` } : {}),
-          ...(typeof node.headers === 'object' ? node.headers : {})
-        }
+          ...commonHeaders
+        },
+        body: resolvedBody
       })
-      finalData = await primaryRes.json()
+
+      const contentType = primaryRes.headers.get('content-type') || '';
+      
+      if (primaryRes.ok) {
+        if (contentType.includes('application/json')) {
+          finalData = await primaryRes.json()
+        } else {
+          const textData = await primaryRes.text();
+          try {
+            finalData = JSON.parse(textData);
+          } catch {
+            console.error(`[PROXY] Failed to parse response as JSON for nodeId ${nodeId}. Body starts with: ${textData.substring(0, 100)}`);
+            primaryFailed = true;
+          }
+        }
+      } else {
+        const errText = await primaryRes.text().catch(() => 'No body');
+        console.error(`[PROXY] Primary API Error ${primaryRes.status} for nodeId ${nodeId}:`, errText.substring(0, 200));
+        primaryFailed = true;
+      }
+      
       latency = Date.now() - startTime
 
-      if (isNoData(finalData, keywords)) {
+      if (primaryFailed || isNoData(finalData, keywords)) {
         // Try backup if available
         if (node.backup_key || node.backup_url) {
+          console.log(`[PROXY] Primary returned no data. Attempting backup for nodeId: ${nodeId}`);
           const backupUrl = buildFinalUrl(
             node.backup_url || node.url,
             node.backup_key || node.key,
@@ -130,15 +179,55 @@ export default async function handler(
             method: node.method || 'GET',
             headers: {
               'Content-Type': 'application/json',
-              ...(node.auth_type === 'bearer' && node.key ? { 'Authorization': `Bearer ${node.key}` } : {}),
-              ...(typeof node.headers === 'object' ? node.headers : {})
-            }
+              ...commonHeaders
+            },
+            body: resolvedBody
           })
-          const backupData = await backupRes.json()
+          
+          const backupContentType = backupRes.headers.get('content-type') || '';
+          let backupData;
+
+          if (backupRes.ok) {
+            if (backupContentType.includes('application/json')) {
+              backupData = await backupRes.json();
+            } else {
+              const bText = await backupRes.text();
+              try {
+                backupData = JSON.parse(bText);
+              } catch {
+                backupData = { error: 'Backup returned non-JSON' };
+              }
+            }
+          } else {
+            const bErrText = await backupRes.text().catch(() => 'No body');
+            console.error(`[PROXY] Backup API Error ${backupRes.status} for nodeId ${nodeId}:`, bErrText.substring(0, 200));
+            backupData = { error: `Backup failed with status ${backupRes.status}` };
+          }
+
           latency = Date.now() - startTime
 
           if (isNoData(backupData, keywords)) {
             shouldChargeCredits = false
+            try {
+              await supabase.from('search_history').insert({
+                user_id: userId,
+                module: node.module,
+                action: node.action,
+                query: input,
+                case_id: caseId || null,
+                cost: 0,
+                status: 'failed',
+                node_id: nodeId,
+                latency: latency,
+                result_summary: { preview: 'No data found (Both primary & backup)', fields: 0 }
+              })
+            } catch (e) { console.error('[PROXY] History log failed', e); }
+            return res.status(200).json({ noData: true, message: 'No intelligence found for this target.', creditsCharged: 0 })
+          }
+          finalData = backupData
+        } else {
+          shouldChargeCredits = false
+          try {
             await supabase.from('search_history').insert({
               user_id: userId,
               module: node.module,
@@ -149,75 +238,76 @@ export default async function handler(
               status: 'failed',
               node_id: nodeId,
               latency: latency,
-              result_summary: { preview: 'No data found (Both primary & backup)', fields: 0 }
+              result_summary: { preview: 'No data found', fields: 0 }
             })
-            return res.status(200).json({ noData: true, message: 'No intelligence found for this target.', creditsCharged: 0 })
-          }
-          finalData = backupData
-        } else {
-          shouldChargeCredits = false
-          await supabase.from('search_history').insert({
-            user_id: userId,
-            module: node.module,
-            action: node.action,
-            query: input,
-            case_id: caseId || null,
-            cost: 0,
-            status: 'failed',
-            node_id: nodeId,
-            latency: latency,
-            result_summary: { preview: 'No data found', fields: 0 }
-          })
+          } catch (e) { console.error('[PROXY] History log failed', e); }
           return res.status(200).json({ noData: true, message: 'No intelligence found for this target.', creditsCharged: 0 })
         }
       }
 
       // Deduct credits only if real data returned
       if (shouldChargeCredits && userId && node.credit_cost > 0) {
-        await supabase.rpc('deduct_credits', {
-          p_user_id: userId,
-          p_amount: node.credit_cost
-        })
+        try {
+          await supabase.rpc('deduct_credits', {
+            p_user_id: userId,
+            p_amount: node.credit_cost
+          })
+        } catch (e) { console.error('[PROXY] Credit deduction failed', e); }
       }
 
       // Final log
-      await supabase.from('search_history').insert({
-        user_id: userId,
-        module: node.module,
-        action: node.action,
-        query: input,
-        case_id: caseId || null,
-        cost: shouldChargeCredits ? (node.credit_cost || 0) : 0,
-        status: 'success',
-        node_id: nodeId,
-        latency: latency,
-        result_summary: {
-          preview: JSON.stringify(finalData).substring(0, 300),
-          fields: Object.keys(finalData?.data?.[0] || finalData || {}).length
-        }
-      })
+      try {
+        await supabase.from('search_history').insert({
+          user_id: userId,
+          module: node.module,
+          action: node.action,
+          query: input,
+          case_id: caseId || null,
+          cost: shouldChargeCredits ? (node.credit_cost || 0) : 0,
+          status: 'success',
+          node_id: nodeId,
+          latency: latency,
+          result_summary: {
+            preview: JSON.stringify(finalData).substring(0, 300),
+            fields: Object.keys(finalData?.data?.[0] || finalData || {}).length
+          }
+        })
+      } catch (e) { console.error('[PROXY] Final history log failed', e); }
 
       return res.status(200).json({ data: finalData, latency, nodeName: node.name, creditsCharged: shouldChargeCredits ? node.credit_cost : 0 })
 
     } catch (apiErr: any) {
       latency = Date.now() - startTime
-      await supabase.from('search_history').insert({
-        user_id: userId,
-        module: node.module,
-        action: node.action,
-        query: input,
-        case_id: caseId || null,
-        cost: 0,
-        status: 'failed',
-        node_id: nodeId,
-        latency: latency,
-        result_summary: { preview: `Error: ${apiErr.message}`, fields: 0 }
+      console.error(`[PROXY] Global Fetch Exception for nodeId ${nodeId}:`, apiErr.message);
+      
+      try {
+        await supabase.from('search_history').insert({
+          user_id: userId,
+          module: node.module,
+          action: node.action,
+          query: input,
+          case_id: caseId || null,
+          cost: 0,
+          status: 'failed',
+          node_id: nodeId,
+          latency: latency,
+          result_summary: { preview: `Error: ${apiErr.message}`, fields: 0 }
+        })
+      } catch (e) { console.error('[PROXY] Error history log failed', e); }
+      
+      // Return a more user-friendly error instead of raw technical fault
+      return res.status(500).json({ 
+        error: 'Intelligence Handshake Fault', 
+        details: apiErr.message,
+        nodeId: nodeId 
       })
-      return res.status(500).json({ error: apiErr.message })
     }
 
   } catch (err: any) {
+    console.error('[PROXY] Outer Catch Fault:', err.message);
     return res.status(500).json({ error: err.message })
   }
 }
+
+
 

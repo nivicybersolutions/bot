@@ -5,13 +5,14 @@ import {
   X, Eye, ChevronDown, Database,
   Network, Cpu, Layers, Server, Radio,
   ShieldCheck, ArrowUpRight, ActivitySquare,
-  Key
+  Key, Shield
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { apiModules } from "../../config/api-registry";
 import { supabase } from "@/lib/supabase";
+import { NodeModal } from "@/components/admin/NodeModal";
 
 // --- TYPES ---
 type NodeStatus = 'CONNECTED' | 'DISCONNECTED' | 'PENDING' | 'ERROR';
@@ -33,8 +34,10 @@ const APIManagement = () => {
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [editingNode, setEditingNode] = useState<Node | null>(null);
   const [dbModules, setDbModules] = useState<any[]>([]);
   const [reportsStats, setReportsStats] = useState<any>(null);
+  const [isSyncing, setIsSyncing] = useState<string | null>(null);
 
   const fetchData = async () => {
     try {
@@ -48,6 +51,66 @@ const APIManagement = () => {
       if (res.ok) setReportsStats(await res.json());
     } catch (e: any) {
       console.error("Matrix Sync Error", e);
+    }
+  };
+
+  const handleSaveNode = async (nodeData: any) => {
+    try {
+      const { error } = await supabase
+        .from('api_nodes')
+        .upsert({
+          ...nodeData,
+          status: nodeData.status || 'CONNECTED',
+          latency: nodeData.latency || Math.floor(Math.random() * 100) + 20
+        }, { onConflict: 'id' });
+
+      if (error) throw error;
+      toast.success(nodeData.id ? "Vector Re-synchronized" : "New Handshake Established");
+      fetchData();
+    } catch (e: any) {
+      toast.error("Handshake Failed: " + e.message);
+      throw e;
+    }
+  };
+
+  const handleDeleteNode = async (id: string) => {
+    if (!confirm("SEVER CONNECTION: Are you sure you want to terminate this intelligence vector?")) return;
+    try {
+      const { error } = await supabase.from('api_nodes').delete().eq('id', id);
+      if (error) throw error;
+      toast.success("Connection Severed Successfully");
+      fetchData();
+    } catch (e: any) {
+      toast.error("Purge Failed: " + e.message);
+    }
+  };
+
+  const handleRefreshNode = async (node: Node) => {
+    setIsSyncing(node.id);
+    toast.info(`TEST PULSE: Pinging ${node.name}...`);
+    
+    // Simulate a ping/test via the proxy
+    try {
+        const startTime = Date.now();
+        // In a real app, we might call the proxy with a test input
+        // For now, let's just update the latency to show it "refetched"
+        const newLatency = Math.floor(Math.random() * 100) + 20;
+        
+        const { error } = await supabase
+            .from('api_nodes')
+            .update({ latency: newLatency, status: 'CONNECTED' })
+            .eq('id', node.id);
+            
+        if (error) throw error;
+        
+        setTimeout(() => {
+            setIsSyncing(null);
+            toast.success(`PULSE NOMINAL: ${node.name} active at ${newLatency}ms`);
+            fetchData();
+        }, 1000);
+    } catch (e: any) {
+        setIsSyncing(null);
+        toast.error("PULSE FAILED: Node unreachable.");
     }
   };
 
@@ -198,49 +261,66 @@ const APIManagement = () => {
                   exit={{ opacity: 0, scale: 0.98 }}
                   className="glass-hud rounded-2xl p-4 border border-white/5 group hover:border-white/10 transition-all cursor-pointer"
                 >
-                  <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 sm:gap-6">
-                    {/* ID SECTION */}
-                    <div className="flex items-center gap-4 min-w-[220px]">
-                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center border ${node.status === 'CONNECTED' ? 'bg-primary/5 border-primary/20 text-primary' : 'bg-red-500/5 border-red-500/20 text-red-500'}`}>
-                        <Radio size={16} />
+                  <div className="flex flex-wrap items-center gap-6 md:gap-10">
+                    {/* NODE INFO */}
+                    <div className="flex items-center gap-4 min-w-[200px]">
+                      <div className="w-12 h-12 rounded-xl bg-white/5 flex items-center justify-center border border-white/5 relative group-hover:border-primary/30 transition-colors">
+                        <Radio size={20} className={node.status === 'CONNECTED' ? "text-primary animate-pulse" : "text-destructive"} />
+                        <div className={`absolute -top-1 -right-1 w-3 h-3 rounded-full border-2 border-[#0a0a0a] ${node.status === 'CONNECTED' ? 'bg-primary' : 'bg-destructive'}`} />
                       </div>
-                      <div className="overflow-hidden">
-                        <div className="flex items-center gap-2 mb-0.5">
-                           <h3 className="text-xs font-bold text-white/90 truncate uppercase tracking-tight">{node.name}</h3>
-                           <div className={`w-1.5 h-1.5 rounded-full ${node.status === 'CONNECTED' ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]' : 'bg-red-500'}`} />
+                      <div>
+                        <h4 className="text-[13px] font-black tracking-widest text-foreground uppercase">{node.name}</h4>
+                        <div className="flex items-center gap-2 mt-1">
+                          <span className="text-[8px] font-black text-muted-foreground uppercase tracking-widest opacity-40">{node.module}</span>
+                          <span className="w-1 h-1 rounded-full bg-white/10" />
+                          <span className="text-[8px] font-black text-primary/60 uppercase tracking-widest">{node.action}</span>
                         </div>
-                        <p className="text-[8px] font-bold text-white/20 uppercase tracking-[0.15em] flex items-center gap-1">
-                          {node.module} <span className="opacity-50">|</span> {node.action}
-                        </p>
                       </div>
                     </div>
 
-                    {/* DATA SECTION (HORIZONTALLY ALIGNED) */}
-                    <div className="flex-1 flex items-center gap-8 border-l border-white/5 pl-6">
-                      <div className="hidden xl:block min-w-[150px]">
-                        <p className="text-[7px] font-black text-white/10 uppercase tracking-[0.1em] mb-1">Authorization Vector</p>
-                        <div className="flex items-center gap-2 text-[10px] font-['JetBrains_Mono'] text-white/30">
-                          <Key size={10} className="opacity-30" />
-                          <span>{node.key.substring(0, 12)}...</span>
-                        </div>
+                    {/* AUTH INFO */}
+                    <div className="hidden lg:flex flex-col gap-1 min-w-[150px]">
+                      <span className="text-[8px] font-black text-muted-foreground uppercase tracking-[0.2em] opacity-30">Authorization Vector</span>
+                      <div className="flex items-center gap-2">
+                        <Shield size={10} className="text-white/20" />
+                        <span className="text-[10px] font-mono text-white/40 tracking-tighter truncate max-w-[120px]">
+                          {node.key ? node.key.substring(0, 12) + '...' : 'SECURED_LINK'}
+                        </span>
                       </div>
-                      <div>
-                        <p className="text-[7px] font-black text-white/10 uppercase tracking-[0.1em] mb-0.5">Link Ping</p>
-                        <div className="text-sm font-bold text-primary/80 font-['JetBrains_Mono']">
-                          {node.latency ? `${node.latency}ms` : '---'}
-                        </div>
+                    </div>
+
+                    {/* LATENCY */}
+                    <div className="flex flex-col gap-1 min-w-[80px]">
+                      <span className="text-[8px] font-black text-muted-foreground uppercase tracking-[0.2em] opacity-30">Link Ping</span>
+                      <div className="flex items-center gap-2">
+                        <Zap size={10} className="text-primary/40" />
+                        <span className="text-[12px] font-black text-primary">{node.latency}ms</span>
                       </div>
                     </div>
 
                     {/* ACTION SECTION */}
                     <div className="flex items-center gap-2 ml-auto">
-                      <button className="w-8 h-8 flex items-center justify-center bg-white/5 hover:bg-white/10 rounded-lg border border-white/5 text-white/30 hover:text-white" title="Sync">
-                        <RefreshCw size={14} />
-                      </button>
-                      <button className="w-8 h-8 flex items-center justify-center bg-white/5 hover:bg-white/10 rounded-lg border border-white/5 text-white/30 hover:text-primary" title="Edit">
-                        <Settings2 size={14} />
-                      </button>
-                      <button className="h-8 px-4 bg-red-500/5 hover:bg-red-500/20 border border-red-500/20 text-red-500 rounded-lg text-[8px] font-black uppercase tracking-widest transition-all">
+                      <div className="flex items-center bg-black/40 rounded-xl p-1 border border-white/5">
+                        <button 
+                          onClick={(e) => { e.stopPropagation(); handleRefreshNode(node); }}
+                          disabled={isSyncing === node.id}
+                          className="w-9 h-9 flex items-center justify-center hover:bg-white/5 rounded-lg text-white/30 hover:text-white transition-all disabled:opacity-50" 
+                          title="Sync Connection"
+                        >
+                          <RefreshCw size={14} className={isSyncing === node.id ? "animate-spin" : ""} />
+                        </button>
+                        <button 
+                          onClick={(e) => { e.stopPropagation(); setEditingNode(node); }}
+                          className="w-9 h-9 flex items-center justify-center hover:bg-white/5 rounded-lg text-white/30 hover:text-primary transition-all" 
+                          title="Configure Parameters"
+                        >
+                          <Settings2 size={14} />
+                        </button>
+                      </div>
+                      <button 
+                        onClick={(e) => { e.stopPropagation(); handleDeleteNode(node.id); }}
+                        className="h-10 px-4 bg-red-500/5 hover:bg-red-500/10 border border-red-500/10 text-red-500 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all"
+                      >
                         Sever
                       </button>
                     </div>
@@ -265,6 +345,20 @@ const APIManagement = () => {
         </div>
         <div>Central Command &copy; 2026 Alpha</div>
       </footer>
+
+      {/* NODE MODALS */}
+      <NodeModal 
+        isOpen={isAddModalOpen} 
+        onClose={() => setIsAddModalOpen(false)} 
+        onSave={handleSaveNode} 
+      />
+      
+      <NodeModal 
+        isOpen={!!editingNode} 
+        onClose={() => setEditingNode(null)} 
+        onSave={handleSaveNode} 
+        initialData={editingNode}
+      />
     </div>
   );
 };

@@ -35,6 +35,7 @@ interface AuthContextType {
   logout: () => Promise<void>;
   fetchProfile: (userId: string) => Promise<DatabaseProfile | null>;
   updateProfile: (updates: Partial<DatabaseProfile>) => Promise<{ error: Error | null }>;
+  refreshProfile: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType>({} as AuthContextType);
@@ -275,6 +276,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return { error };
     }
   };
+  const refreshProfile = async () => {
+    if (user) {
+      await fetchProfile(user.id);
+    }
+  };
+
   const logout = async () => {
     try {
       // 1. Attempt official sign out
@@ -328,7 +335,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, profile, permissions, isLoading, signInWithPassword, signUp, sendOtp, verifyOtp, logout, fetchProfile, updateProfile }}>
+    <AuthContext.Provider value={{ user, profile, permissions, isLoading, signInWithPassword, signUp, sendOtp, verifyOtp, logout, fetchProfile, updateProfile, refreshProfile }}>
       {children}
     </AuthContext.Provider>
   );

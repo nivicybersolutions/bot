@@ -17,7 +17,7 @@ const supabase = createClient(
   process.env.SUPABASE_SERVICE_ROLE_KEY || ''
 );
 
-console.log(">>> [SYSTEM] INTELLIGENCE PROTOCOL V5.0 ACTIVE - PORT 8080 <<<");
+console.log(">>> [SYSTEM] INTELLIGENCE PROTOCOL V5.0 ACTIVE - PORT 5173 <<<");
 
 // https://vitejs.dev/config/
 export default defineConfig({
@@ -168,14 +168,25 @@ export default defineConfig({
                     return;
                   }
 
+                  // Robust replacement for various template styles
                   finalUrl = node.url
-                    .replace('{term}', encodeURIComponent(input))
-                    .replace('{{input}}', encodeURIComponent(input))
-                    .replace('{input}', encodeURIComponent(input))
-                    .replace('{mobile}', encodeURIComponent(input))
-                    .replace('{number}', encodeURIComponent(input))
-                    .replace('{query}', encodeURIComponent(input))
-                    .replace('{phone}', encodeURIComponent(input));
+                    .replace(/\{\{\{input\}\}\}/g, encodeURIComponent(input))
+                    .replace(/\{\{input\}\}/g, encodeURIComponent(input))
+                    .replace(/\{input\}/g, encodeURIComponent(input))
+                    .replace(/\{term\}/g, encodeURIComponent(input))
+                    .replace(/\{mobile\}/g, encodeURIComponent(input))
+                    .replace(/\{number\}/g, encodeURIComponent(input))
+                    .replace(/\{query\}/g, encodeURIComponent(input))
+                    .replace(/\{phone\}/g, encodeURIComponent(input));
+
+                  // Normalize URL (fix accidental double slashes from template concatenation)
+                  finalUrl = finalUrl.replace(/([^:])\/\//g, '$1/');
+
+                  // Auto-inject key if present but not in URL template
+                  if (node.key && !finalUrl.includes('key=') && !finalUrl.includes('{key}')) {
+                    const separator = finalUrl.includes('?') ? '&' : '?';
+                    finalUrl += `${separator}${node.key_param || 'key'}=${encodeURIComponent(node.key)}`;
+                  }
                 }
 
                 // Headers processing
@@ -187,14 +198,17 @@ export default defineConfig({
                   fetchHeaders = { ...fetchHeaders, ...node.headers };
                 }
 
-                console.log(`[LOCAL_PROXY] Primary Handshake: ${finalUrl.split('?')[0]}`);
-                const startTime = Date.now();
-                let finalData: any = null;
-                let shouldChargeCredits = true;
-                let latency = 0;
-                const keywords = node.no_data_keywords || ['not found', 'no data', 'invalid', 'no result', '[]', '{}'];
+                const commonHeaders = {
+                  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                  'Accept': 'application/json, text/plain, */*',
+                  'Referer': 'https://osint-info.great-site.net/',
+                };
 
-                const fetchOptions: any = { method, headers: fetchHeaders };
+                const fetchOptions: any = { 
+                  method, 
+                  headers: { ...commonHeaders, ...fetchHeaders } 
+                };
+
                 if (method === 'POST' && node.body_template) {
                   fetchOptions.body = node.body_template
                     .replace('{term}', input)
@@ -203,11 +217,38 @@ export default defineConfig({
                     .replace('{query}', input);
                 }
 
+                console.log(`[LOCAL_PROXY] Primary Handshake: ${finalUrl.split('?')[0]}`);
+                const startTime = Date.now();
+                let finalData: any = null;
+                let primaryFailed = false;
+                let shouldChargeCredits = true;
+                let latency = 0;
+                const keywords = node.no_data_keywords || ['not found', 'no data', 'invalid', 'no result', '[]', '{}'];
+
                 const primaryRes = await fetch(finalUrl, fetchOptions);
-                finalData = await primaryRes.json();
+                const contentType = primaryRes.headers.get('content-type') || '';
+                
+                if (primaryRes.ok) {
+                    const text = await primaryRes.text();
+                    try {
+                      // Attempt to extract JSON even if wrapped in HTML (common on free hosts)
+                      const jsonMatch = text.match(/(\{[\s\S]*\}|\[[\s\S]*\])/);
+                      finalData = JSON.parse(jsonMatch ? jsonMatch[0] : text);
+                    } catch (e) {
+                      console.error("[LOCAL_PROXY] JSON Parse Error on Primary");
+                      console.error("[LOCAL_PROXY] Body Preview:", text.substring(0, 300));
+                      primaryFailed = true;
+                    }
+                  } else {
+                    const errText = await primaryRes.text();
+                    console.error(`[LOCAL_PROXY] Primary HTTP Error: ${primaryRes.status}`);
+                    console.error("[LOCAL_PROXY] Error Body Preview:", errText.substring(0, 300));
+                    primaryFailed = true;
+                  }
+
                 latency = Date.now() - startTime;
 
-                if (isNoData(finalData, keywords)) {
+                if (primaryFailed || isNoData(finalData, keywords)) {
                   // Try backup if available
                   if (node.backup_key || node.backup_url) {
                     let backupFinalUrl = '';
@@ -229,7 +270,7 @@ export default defineConfig({
                         .replace('{phone}', encodeURIComponent(input));
                     }
 
-                    let backupHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+                    let backupHeaders: Record<string, string> = { 'Content-Type': 'application/json', ...commonHeaders };
                     if (node.auth_type === 'bearer' && (node.backup_key || node.key)) {
                       backupHeaders['Authorization'] = `Bearer ${node.backup_key || node.key}`;
                     }
@@ -238,11 +279,16 @@ export default defineConfig({
                     }
 
                     console.log(`[LOCAL_PROXY] Backup Handshake: ${backupFinalUrl.split('?')[0]}`);
-                    const backupRes = await fetch(backupFinalUrl, { method, headers: backupHeaders });
-                    const backupData = await backupRes.json();
+                    const backupRes = await fetch(backupFinalUrl, { method, headers: backupHeaders, body: fetchOptions.body });
+                    const backupText = await backupRes.text();
+                    try {
+                      finalData = JSON.parse(backupText);
+                    } catch (e) {
+                      finalData = { error: 'Backup returned non-JSON' };
+                    }
                     latency = Date.now() - startTime;
 
-                    if (isNoData(backupData, keywords)) {
+                    if (isNoData(finalData, keywords)) {
                       shouldChargeCredits = false;
                       await supabase.from('search_history').insert({
                         user_id: userId, module: node.module, action: node.action, query: input,
@@ -254,7 +300,6 @@ export default defineConfig({
                       res.end(JSON.stringify({ noData: true, message: 'No intelligence found for this target.', creditsCharged: 0 }));
                       return;
                     }
-                    finalData = backupData;
                   } else {
                     shouldChargeCredits = false;
                     await supabase.from('search_history').insert({
@@ -347,15 +392,16 @@ export default defineConfig({
                       user_metadata: { full_name, role }
                    });
                    if (authErr && !authErr.message.includes('already')) throw authErr;
-                   const userId = authData?.user?.id;
+                   let userId = authData?.user?.id;
 
                    if (!userId) {
-                      // Maybe user already exists in Auth but not in Profiles/Admins
-                      const { data: existingUsers } = await supabase.auth.admin.listUsers();
-                      const existing = existingUsers.users.find(u => u.email === email);
-                      if (!existing) throw new Error("Could not create or find Auth user.");
-                   }
-                   const targetId = userId || (await supabase.auth.admin.listUsers()).data.users.find(u => u.email === email)?.id;
+                       // Maybe user already exists in Auth but not in Profiles/Admins
+                       const { data: listData } = await supabase.auth.admin.listUsers();
+                       const existing = (listData?.users || []).find((u: any) => u.email === email);
+                       if (!existing) throw new Error("Could not create or find Auth user.");
+                       userId = existing.id;
+                    }
+                    const targetId = userId;
 
                    // 2. Profile Handshake
                    const { error: profErr } = await supabase.from('profiles').upsert({
@@ -1113,13 +1159,13 @@ export default defineConfig({
   },
   server: {
     host: true,
-    port: 8080,
+    port: 5173,
     hmr: {
       overlay: false,
     },
     headers: {
       'Content-Security-Policy':
-        "default-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: https://*.supabase.co https://placehold.co; font-src 'self' data: https://fonts.gstatic.com; frame-src 'self' https://docs.google.com"
+        "default-src 'self'; connect-src 'self' https://* wss://* http://* ws://*; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: https://* https://placehold.co https://images.unsplash.com; font-src 'self' data: https://fonts.gstatic.com; frame-src 'self' https://docs.google.com"
     }
   },
   resolve: {

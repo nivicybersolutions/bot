@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { moduleEndpoints, moduleCosts } from "@/config/api-registry";
 import { toast } from "sonner";
+import logo from "@/assets/logo.png";
 
 import { supabase } from "@/lib/supabase";
 
@@ -26,118 +27,110 @@ const SubModuleLaunch = () => {
   const exportToPDF = () => {
     if (!result?.data) return;
     const resultData = result.data;
+    const agentName = profile?.full_name || "CLASSIFIED AGENT";
+    const agentId = profile?.id?.slice(0, 8).toUpperCase() || "NODE-ALPHA";
+    const timestamp = new Date().toLocaleString();
     
-    // Create a clean printable HTML page with the result data
-    const printWindow = window.open('', '_blank');
-    if (!printWindow) return;
-    
+    toast.info("Generating Neural Dossier Export...");
+
     const fields = Object.entries(resultData)
-      .filter(([key]) => !['BUY_API', 'SUPPORT', 'status', 'success', 'message'].includes(key.toUpperCase()))
       .map(([key, value]) => `
-        <div style="
-          margin-bottom: 16px;
-          padding: 12px 16px;
-          border: 1px solid #00ffb4;
-          border-radius: 8px;
-          background: #0a0f0a;
-        ">
-          <div style="
-            color: #00ffb4;
-            font-size: 10px;
-            letter-spacing: 2px;
-            font-weight: 600;
-            margin-bottom: 4px;
-            font-family: monospace;
-          ">${key.toUpperCase()}</div>
-          <div style="
-            color: #ffffff;
-            font-size: 14px;
-            font-family: monospace;
-          ">${typeof value === 'object' ? JSON.stringify(value, null, 2) : (String(value) || 'N/A')}</div>
+        <div style="margin-bottom: 12px; padding: 15px 20px; border: 1px solid #e0e0e0; border-radius: 10px; background: #fff; page-break-inside: avoid;">
+          <div style="color: #666; font-size: 9px; letter-spacing: 1.5px; font-weight: 800; margin-bottom: 6px; text-transform: uppercase;">${key.replace(/_/g, ' ').toUpperCase()}</div>
+          <div style="color: #000; font-size: 14px; font-weight: 700; line-height: 1.4;">${typeof value === 'object' ? JSON.stringify(value, null, 2) : (String(value) || 'N/A')}</div>
         </div>
       `).join('')
 
-    printWindow.document.write(`
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <title>Intelligence Dossier - ${resultData.mobile || resultData.name || 'TARGET'}</title>
-        <style>
-          body {
-            background: #050a05;
-            color: #ffffff;
-            font-family: 'Courier New', monospace;
-            padding: 40px;
-            margin: 0;
-          }
-          .header {
-            border-bottom: 2px solid #00ffb4;
-            padding-bottom: 20px;
-            margin-bottom: 30px;
-          }
-          .title {
-            color: #00ffb4;
-            font-size: 24px;
-            font-weight: 700;
-            letter-spacing: 4px;
-            margin: 0;
-          }
-          .subtitle {
-            color: rgba(255,255,255,0.5);
-            font-size: 11px;
-            letter-spacing: 2px;
-            margin-top: 6px;
-          }
-          .timestamp {
-            color: rgba(0,255,180,0.6);
-            font-size: 10px;
-            margin-top: 4px;
-          }
-          .footer {
-            margin-top: 40px;
-            padding-top: 16px;
-            border-top: 1px solid rgba(0,255,180,0.3);
-            color: rgba(0,255,180,0.4);
-            font-size: 9px;
-            letter-spacing: 2px;
-            text-align: center;
-          }
-          @media print {
-            body { background: #fff !important; color: #000 !important; }
-            .header { border-bottom: 2px solid #000; }
-            .title { color: #000 !important; }
-            .subtitle, .timestamp, .footer { color: #555 !important; }
-            div[style*="background: #0a0f0a"] { background: #f5f5f5 !important; border: 1px solid #000 !important; }
-            div[style*="color: #00ffb4"] { color: #000 !important; }
-            div[style*="color: #ffffff"] { color: #111 !important; }
-          }
-        </style>
-      </head>
-      <body>
-        <div class="header">
-          <p class="title">⚡ INTELLIGENCE DOSSIER</p>
-          <p class="subtitle">CYBER CHITRAGUPTA // NEURAL METADATA EXTRACT</p>
-          <p class="timestamp">
-            GENERATED: ${new Date().toLocaleString()} | 
-            TARGET: ${resultData.mobile || query || 'UNKNOWN'}
-          </p>
-        </div>
+    const content = `
+      <div style="padding: 50px; font-family: 'Courier New', Courier, monospace; position: relative; background: #fff; color: #000; min-height: 1000px;">
+        <img src="${logo}" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(-30deg); width: 80%; opacity: 0.05; pointer-events: none; z-index: 0;" />
         
-        ${fields}
-        
-        <div class="footer">
-          INTEL VERIFIED • CYBER CHITRAGUPTA • CONFIDENTIAL
+        <div style="position: relative; z-index: 1;">
+          <div style="border-bottom: 3px solid #000; padding-bottom: 25px; margin-bottom: 40px; display: flex; justify-content: space-between; align-items: flex-end;">
+            <div style="flex: 1">
+              <p style="font-size: 28px; font-weight: 800; letter-spacing: -1px; margin: 0; text-transform: uppercase;">Intelligence Dossier</p>
+              <p style="font-size: 11px; font-weight: 700; color: #666; letter-spacing: 2px; margin-top: 5px; text-transform: uppercase;">Cyber Chitragupta // Neural Handshake Extract</p>
+            </div>
+            <div style="text-align: right">
+              <div style="font-size: 9px; font-weight: 800; color: #999; text-transform: uppercase;">Node Origin</div>
+              <div style="font-size: 12px; font-weight: 700; color: #222;">${moduleId?.toUpperCase()}</div>
+            </div>
+          </div>
+
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 40px; background: #f8f8f8; padding: 20px; border-radius: 12px; border: 1px solid #eee;">
+            <div style="display: flex; flex-direction: column; gap: 4px;">
+              <span style="font-size: 9px; font-weight: 800; color: #999; text-transform: uppercase;">Authorized Agent</span>
+              <span style="font-size: 12px; font-weight: 700;">${agentName} (${agentId})</span>
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 4px;">
+              <span style="font-size: 9px; font-weight: 800; color: #999; text-transform: uppercase;">Generation Time</span>
+              <span style="font-size: 12px; font-weight: 700;">${timestamp}</span>
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 4px;">
+              <span style="font-size: 9px; font-weight: 800; color: #999; text-transform: uppercase;">Reference Target</span>
+              <span style="font-size: 12px; font-weight: 700;">${query}</span>
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 4px;">
+              <span style="font-size: 9px; font-weight: 800; color: #999; text-transform: uppercase;">Handshake Status</span>
+              <span style="font-size: 12px; font-weight: 700; color: #00aa00">VERIFIED_SECURE</span>
+            </div>
+          </div>
+          
+          <div>
+            ${fields}
+          </div>
+
+          <div style="margin-top: 100px; text-align: center; border-top: 1px solid #eee; padding-top: 20px;">
+            <p style="font-size: 10px; font-weight: 800; color: #ccc; letter-spacing: 3px; text-transform: uppercase;">Intel Verified • Internal Use Only • Digital Signature Attached</p>
+          </div>
+
+          <div style="position: absolute; bottom: 150px; right: 50px; border: 3px solid #ff4444; color: #ff4444; padding: 10px 20px; font-size: 18px; font-weight: 800; transform: rotate(-15deg); opacity: 0.4; text-transform: uppercase; border-radius: 4px;">
+            CLASSIFIED
+          </div>
         </div>
-      </body>
-      </html>
-    `)
+      </div>
+    `;
+
+    const element = document.createElement('div');
+    element.style.cssText = `
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 800px;
+      padding: 0;
+      margin: 0;
+      background: white;
+      color: black;
+      z-index: -9999;
+      opacity: 0.01;
+      pointer-events: none;
+    `;
+    element.innerHTML = content;
+    document.body.appendChild(element);
     
-    printWindow.document.close();
-    
-    // Auto trigger print dialog (save as PDF)
-    setTimeout(() => {
-      printWindow.print();
-    }, 800);
+    const opt = {
+      margin: 0.5,
+      filename: `DOSSIER_${moduleId?.toUpperCase()}_${query.replace(/\s+/g, '_')}.pdf`,
+      image: { type: 'jpeg', quality: 0.98 },
+      html2canvas: { 
+        scale: 2, 
+        useCORS: true, 
+        allowTaint: true,
+        letterRendering: true,
+        backgroundColor: '#ffffff'
+      },
+      jsPDF: { unit: 'in', format: 'letter', orientation: 'portrait' }
+    };
+
+    // @ts-ignore
+    window.html2pdf().from(element).set(opt).toContainer().toCanvas().toImg().toPdf().save().then(() => {
+      document.body.removeChild(element);
+      toast.success("Dossier Transmission Complete (PDF Saved)");
+    }).catch((err: any) => {
+      console.error("PDF Export Fault:", err);
+      if (document.body.contains(element)) document.body.removeChild(element);
+      toast.error("Handshake Export Failed: System Mismatch");
+    });
   };
 
   const [dbSubModule, setDbSubModule] = useState<any>(null);
@@ -251,7 +244,16 @@ const SubModuleLaunch = () => {
         })
       });
 
-      const proxyData = await response.json();
+      let proxyData: any;
+      const responseText = await response.text();
+      
+      try {
+        proxyData = JSON.parse(responseText);
+      } catch (e) {
+        console.error("Proxy Parse Error:", responseText);
+        throw new Error(`Neural Bridge returned an invalid response (Format Mismatch). Status: ${response.status}`);
+      }
+
       const latency = Date.now() - startTime;
 
       if (proxyData.noData) {
@@ -261,32 +263,46 @@ const SubModuleLaunch = () => {
       }
 
       if (!response.ok) {
-        throw new Error(proxyData.error || `Intelligence Node returned HTTP ${response.status}`);
+        throw new Error(proxyData.error || proxyData.details || `Intelligence Node returned HTTP ${response.status}`);
       }
 
       const executionDataRaw = proxyData.data;
 
       // 4. Data Extraction & Intelligence Unpacking (Recursive)
       let executionData = executionDataRaw;
-      const WRAPPERS = ['intel', 'data', 'result', 'records', 'details'];
+      const WRAPPERS = ['intel', 'data', 'result', 'records', 'details', 'item', 'info'];
+      const META_KEYS = [
+        'success', 'message', 'code', 'status', 'Powered_by', 'PoweredBy', 'service', 
+        'owner', 'support', 'credits', 'timestamp', 'latency', 'api_status', 'powered'
+      ];
       
-      // Multi-layer unpacking loop
+      // NEW: Explicit Failure Detection for Node-Level Errors
+      if (executionData && (executionData.status === 'failed' || executionData.status === 'error' || executionData.success === false)) {
+        throw new Error(executionData.message || "Intelligence vector reported a handshake failure.");
+      }
+
+      // Multi-layer unpacking loop - Hoist the actual payload
       let unpacking = true;
       let depth = 0;
       while (unpacking && depth < 5) {
         depth++;
         unpacking = false;
         if (typeof executionData === 'object' && executionData !== null) {
+          // Check if we have one of our known wrappers
           for (const wrapper of WRAPPERS) {
-            if (executionData[wrapper]) {
-              executionData = executionData[wrapper];
-              unpacking = true;
-              break;
+            if (executionData[wrapper] && typeof executionData[wrapper] === 'object') {
+              // Before diving in, check if this object is just a shell for the wrapper
+              const otherKeys = Object.keys(executionData).filter(k => k !== wrapper && !META_KEYS.includes(k));
+              if (otherKeys.length === 0 || wrapper === 'data') {
+                 executionData = executionData[wrapper];
+                 unpacking = true;
+                 break;
+              }
             }
           }
-          // Handle arrays (take first record)
-          if (Array.isArray(executionData)) {
-            executionData = executionData[0] || {};
+          // Handle arrays (take first record if it's the only one, or leave as is for list rendering)
+          if (Array.isArray(executionData) && executionData.length === 1) {
+            executionData = executionData[0];
             unpacking = true;
           }
         }
@@ -299,9 +315,19 @@ const SubModuleLaunch = () => {
           "Extracted Intelligence": executionData || "No readable data found in this vector."
         };
       } else {
-        // Clean out standard meta fields if present to avoid clutter
-        const { success, message, code, status, ...meat } = executionData;
-        finalDossier = Object.keys(meat).length > 0 ? meat : executionData;
+        // Final scrub of any remaining meta fields at the current level
+        const meat: any = {};
+        Object.entries(executionData).forEach(([k, v]) => {
+          const isMeta = META_KEYS.some(mk => k.toLowerCase() === mk.toLowerCase() || k.toLowerCase().includes('powered_by') || k.toLowerCase().includes('support'));
+          if (!isMeta) meat[k] = v;
+        });
+        
+        // If we ONLY have meta keys after scrubbing, it means there's no real data
+        if (Object.keys(meat).length === 0) {
+           throw new Error("No intelligence found in this vector. Node returned metadata only.");
+        }
+        
+        finalDossier = meat;
       }
 
       toast.success("Intelligence Retreived via Direct Vector");
@@ -328,9 +354,9 @@ const SubModuleLaunch = () => {
     if (!result?.data) return null;
     const data = result.data;
     
-    const identityKeys = ['name', 'father_name', 'id_number', 'pan', 'aadhar', 'dob', 'gender', 'first_name', 'last_name', 'age', 'id', 'id_type', 'uid', 'identification', 'profile_name'];
-    const contactKeys = ['mobile', 'alt_mobile', 'email', 'phone', 'telephone', 'gsm', 'contact', 'whatsapp', 'phone_number', 'contact_number', 'secondary_contact'];
-    const locationKeys = ['address', 'circle', 'state', 'city', 'pincode', 'location', 'district', 'area', 'town', 'coordinates', 'lat', 'lng', 'geo', 'village', 'address_line'];
+    const identityKeys = ['name', 'father_name', 'id_number', 'pan', 'aadhar', 'dob', 'gender', 'first_name', 'last_name', 'age', 'id', 'id_type', 'uid', 'identification', 'profile_name', 'mother_name', 'marital_status', 'religion', 'category', 'blood_group', 'epic', 'voter'];
+    const contactKeys = ['mobile', 'alt_mobile', 'email', 'phone', 'telephone', 'gsm', 'contact', 'whatsapp', 'phone_number', 'contact_number', 'secondary_contact', 'fax', 'social', 'telegram', 'signal'];
+    const locationKeys = ['address', 'circle', 'state', 'city', 'pincode', 'location', 'district', 'area', 'town', 'coordinates', 'lat', 'lng', 'geo', 'village', 'address_line', 'landmark', 'country', 'region', 'zone', 'sub_district'];
     
     // Improved Classification Heuristic
     const identity = Object.entries(data).filter(([k]) => identityKeys.some(ik => k.toLowerCase() === ik || k.toLowerCase().includes(ik)));
@@ -466,7 +492,7 @@ const SubModuleLaunch = () => {
           <div className="absolute top-0 left-0 w-1 h-full bg-primary/20 group-focus-within:bg-primary transition-all" />
           <form onSubmit={handleLaunch} className="space-y-4 md:space-y-6">
             <div className="space-y-2">
-              <label className="text-[9px] md:text-[10px] font-black text-white uppercase tracking-widest flex items-center gap-2">
+              <label htmlFor="target-input" className="text-[9px] md:text-[10px] font-black text-white uppercase tracking-widest flex items-center gap-2">
                 <ShieldCheck className="w-3 h-3 text-primary" /> Target Verification Signature
               </label>
               <div className="relative group/input">
@@ -486,7 +512,7 @@ const SubModuleLaunch = () => {
 
             {level >= 2 && (
                <div className="space-y-2">
-                 <label className="text-[9px] md:text-[10px] font-black text-muted-foreground uppercase tracking-widest">Auth Case File <span className="text-primary/40">(Optional)</span></label>
+                 <label htmlFor="case-ref" className="text-[9px] md:text-[10px] font-black text-muted-foreground uppercase tracking-widest">Auth Case File <span className="text-primary/40">(Optional)</span></label>
                  <input 
                    id="case-ref"
                    name="case_ref"

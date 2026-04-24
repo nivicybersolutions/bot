@@ -178,7 +178,7 @@ export function DashboardLayout() {
   const isCompact = theme?.layout === 'compact';
   const isMinimal = theme?.layout === 'minimal';
   
-  const outerPadding = (isImmersive || isMinimal) ? 'p-0' : 'p-2 md:p-6 lg:p-10';
+  const outerPadding = (isImmersive || isMinimal) ? 'p-0' : 'p-2 md:p-4 lg:p-6';
   const maxWidth = (isImmersive || isMinimal) ? 'max-w-none rounded-none' : isCompact ? 'max-w-[1080px]' : 'max-w-[1600px]';
   const heightClass = (isImmersive || isMinimal) ? 'h-full min-h-screen' : 'h-[92vh]';
   const borderRadius = isImmersive ? 'rounded-[4rem]' : isMinimal ? 'rounded-none' : 'rounded-[3rem]';

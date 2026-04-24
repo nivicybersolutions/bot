@@ -5,6 +5,7 @@ import { supabase } from "@/lib/supabase";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 import { Switch } from "@/components/ui/switch";
+import { useAuth } from "@/contexts/AuthContext";
 
 export const MODULES_DATA = [
   {
@@ -111,9 +112,11 @@ const DynamicIcon = ({ name, className }: { name: string; className?: string }) 
   return <IconComponent className={className} />;
 };
 
+
 const LevelAccessControl = () => {
   const { level } = useParams<{ level: string }>();
   const navigate = useNavigate();
+  const { refreshProfile, profile } = useAuth();
   const normalizedLevel = level?.toUpperCase() || "L1";
 
   const [dynamicModules, setDynamicModules] = useState<any[]>([]);
@@ -212,6 +215,12 @@ const LevelAccessControl = () => {
         }, { onConflict: 'level' });
 
       if (error) throw error;
+      
+      // If the admin is updating their own level, refresh immediately
+      if (profile && normalizedLevel === ('L' + profile.level)) {
+        await refreshProfile();
+      }
+      
       toast.success(`Access Matrix for ${normalizedLevel} Synchronized to DB`);
     } catch (e: any) {
       toast.error("Database Handshake Failed: " + e.message);
@@ -233,29 +242,29 @@ const LevelAccessControl = () => {
 
   return (
     <div className="space-y-6 w-full h-full pb-20 no-scrollbar animate-fade-in relative z-10 font-mono">
-      <div className="flex items-center justify-between mb-8">
+      <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
          <div className="flex items-center gap-4">
             <button 
               onClick={() => navigate('/admin/access-control')} 
-              className="w-12 h-12 rounded-2xl bg-white/5 hover:bg-white/10 flex items-center justify-center border border-white/10 transition-all text-muted-foreground hover:text-white"
+              className="w-10 h-10 md:w-12 md:h-12 rounded-2xl bg-white/5 hover:bg-white/10 flex items-center justify-center border border-white/10 transition-all text-muted-foreground hover:text-white"
             >
                 <ArrowLeft className="w-5 h-5" />
             </button>
-            <div className="w-12 h-12 rounded-2xl bg-primary/10 flex items-center justify-center border border-primary/20 shadow-[0_0_20px_rgba(var(--primary),0.1)]">
-                <ShieldCheck className="w-6 h-6 text-primary" />
+            <div className="w-10 h-10 md:w-12 md:h-12 rounded-2xl bg-primary/10 flex items-center justify-center border border-primary/20 shadow-[0_0_20px_rgba(var(--primary),0.1)]">
+                <ShieldCheck className="w-5 h-5 md:w-6 md:h-6 text-primary" />
             </div>
             <div>
-               <h1 className="text-xl font-black text-foreground uppercase tracking-tight">{normalizedLevel} Access Configuration</h1>
-               <p className="text-[9px] text-muted-foreground uppercase font-bold tracking-[0.3em] mt-1 opacity-50">Neural Node Permissions</p>
+               <h1 className="text-lg md:text-xl font-black text-foreground uppercase tracking-tight">{normalizedLevel} Access Configuration</h1>
+               <p className="text-[8px] md:text-[9px] text-muted-foreground uppercase font-bold tracking-[0.3em] mt-1 opacity-50">Neural Node Permissions</p>
             </div>
          </div>
           <button 
             disabled={saving || loading}
             onClick={saveAccessControl}
-            className="px-8 py-3 bg-primary text-black rounded-xl text-[10px] font-black uppercase tracking-[0.2em] hover:opacity-90 transition-all flex items-center gap-2 shadow-lg shadow-primary/20 disabled:opacity-50"
+            className="px-6 md:px-8 py-3 bg-primary text-black rounded-xl text-[10px] font-black uppercase tracking-[0.2em] hover:opacity-90 transition-all flex items-center gap-2 shadow-lg shadow-primary/20 disabled:opacity-50 ml-auto md:ml-0"
           >
             {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-            {saving ? 'Synchronizing...' : 'Save Configuration'}
+            {saving ? 'Syncing...' : 'Save Configuration'}
           </button>
       </div>
 
@@ -265,10 +274,10 @@ const LevelAccessControl = () => {
            Syncing Neural Permission Matrix...
         </div>
       ) : (
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="glass-panel-subtle p-8 border border-white/5 bg-card/5 rounded-[2.5rem]">
+        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="glass-panel-subtle p-4 md:p-8 border border-white/5 bg-card/5 rounded-[2.5rem]">
            <div className="flex items-center justify-between mb-10">
               <h3 className="text-[11px] font-black text-foreground uppercase tracking-[0.3em] flex items-center gap-3">Configurations</h3>
-              <div className="h-px bg-white/5 flex-1 mx-8" />
+              <div className="h-px bg-white/5 flex-1 mx-4 md:mx-8" />
            </div>
            
            <div className="space-y-4">
@@ -280,19 +289,19 @@ const LevelAccessControl = () => {
                  <div key={section.id} className="rounded-[1.5rem] border border-white/5 overflow-hidden transition-all bg-black/40">
                     <div 
                       onClick={() => setExpandedSection(isExpanded ? null : section.id)}
-                      className="p-6 flex items-center justify-between gap-5 cursor-pointer hover:bg-white/5 transition-colors"
+                      className="p-4 md:p-6 flex flex-wrap items-center justify-between gap-5 cursor-pointer hover:bg-white/5 transition-colors"
                     >
-                       <div className="flex items-center gap-5">
+                       <div className="flex items-center gap-3 md:gap-5 min-w-[200px] flex-1">
                          <div className={`p-3 rounded-xl border transition-colors ${isEnabled ? 'bg-success/10 border-success/20 shadow-[0_0_15px_rgba(34,197,94,0.1)]' : 'bg-white/5 border-white/10'}`}>
                             <DynamicIcon name={section.icon_name || 'Cpu'} className={`w-5 h-5 transition-colors ${isEnabled ? 'text-success' : 'text-muted-foreground opacity-50'}`} />
                          </div>
-                         <div>
-                           <h4 className={`text-[11px] font-black uppercase tracking-widest mb-1.5 transition-colors ${isEnabled ? 'text-foreground' : 'text-muted-foreground'}`}>{section.title}</h4>
-                           <p className="text-[9px] text-muted-foreground uppercase leading-relaxed font-bold opacity-50">{section.desc || section.id}</p>
+                         <div className="min-w-0 flex-1">
+                           <h4 className={`text-[10px] md:text-[11px] font-black uppercase tracking-widest mb-1 md:mb-1.5 transition-colors truncate ${isEnabled ? 'text-foreground' : 'text-muted-foreground'}`}>{section.title}</h4>
+                           <p className="text-[8px] md:text-[9px] text-muted-foreground uppercase leading-relaxed font-bold opacity-50 truncate">{section.desc || section.id}</p>
                          </div>
                        </div>
                        
-                       <div className="flex items-center gap-6">
+                       <div className="flex items-center gap-4 md:gap-6 ml-auto">
                           <div onClick={(e) => e.stopPropagation()}>
                              <Switch 
                                checked={isEnabled} 
