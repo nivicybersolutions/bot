@@ -1,22 +1,49 @@
 import { createClient } from '@supabase/supabase-js';
+import dotenv from 'dotenv';
+dotenv.config();
 
-const supabaseUrl = 'https://wpqpweadqgywwtbdsvfl.supabase.co';
-const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndwcXB3ZWFkcWd5d3d0YmRzdmZsIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc3NTIwMjAyMSwiZXhwIjoyMDkwNzc4MDIxfQ.4txlyFXz8pnFQf7tIahAIWs4fWfO0dRCffBZJMG-4IY';
+const supabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
+const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+if (!supabaseUrl || !supabaseKey) {
+  console.error("Missing Supabase credentials in .env");
+  process.exit(1);
+}
 
 const supabase = createClient(supabaseUrl, supabaseKey);
 
 async function run() {
-  console.log("Fixing DB...");
-  const sql = `
-    ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS ncs_id TEXT;
-    ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS id_proof_url TEXT;
-  `;
+  const sql = process.argv[2];
+  if (!sql) {
+    console.error("No SQL provided");
+    process.exit(1);
+  }
+
+  console.log(`Executing SQL: ${sql}`);
   
-  // Actually, Supabase JS client doesn't support raw SQL from the client unless configured.
-  // We'll create a Vercel Function on the fly that does it via Postgres, OR we'll just 
-  // do it by creating a dummy row and seeing if it fails.
-  // But wait, we can just insert a row to pending_registration and approve it, wait no.
-  // Let's just create a SQL file that the user can execute easily.
-  console.log("File created.");
+  // Since Supabase JS client doesn't have a direct 'sql' method, 
+  // we use RPC if available, or just use the data APIs.
+  // BUT, usually we have an 'exec_sql' function for these tasks in these environments.
+  
+  const { data, error } = await supabase.rpc('exec_sql', { sql_query: sql });
+  
+  if (error) {
+    console.error("Error executing SQL via RPC:", error.message);
+    
+    // Fallback: try querying specific tables if it was a SELECT
+    if (sql.toLowerCase().startsWith('select')) {
+        console.log("Attempting direct select fallback...");
+        // This is very limited, just for basic checks
+        const tableName = sql.match(/from\s+(\w+)/i)?.[1];
+        if (tableName) {
+            const { data: fallbackData, error: fallbackError } = await supabase.from(tableName).select('*').limit(5);
+            if (fallbackError) console.error("Fallback failed:", fallbackError.message);
+            else console.log("Fallback Data:", JSON.stringify(fallbackData, null, 2));
+        }
+    }
+  } else {
+    console.log("SQL Result:", JSON.stringify(data, null, 2));
+  }
 }
+
 run();

@@ -232,6 +232,24 @@
     100% { transform: translateY(40px); }
   }
 
+  @keyframes pulse-slow {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.7; transform: scale(0.98); }
+  }
+
+  @keyframes neural-scan {
+    0% { transform: translateX(-100%); }
+    100% { transform: translateX(100%); }
+  }
+
+  .animate-pulse-slow {
+    animation: pulse-slow 4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  }
+
+  .animate-neural-scan {
+    animation: neural-scan 3s linear infinite;
+  }
+
   .scanline-active::after {
     content: "";
     position: absolute;

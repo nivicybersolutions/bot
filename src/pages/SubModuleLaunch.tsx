@@ -349,18 +349,23 @@ const SubModuleLaunch = () => {
          const valStr = String(data);
          const isTechnical = /^[A-Z0-9-+\s]{5,}$/.test(valStr.toUpperCase()) || valStr.includes('@');
          return (
-           <span className={`text-[13px] font-bold leading-relaxed break-all block ${isTechnical ? 'font-mono text-primary animate-pulse-slow' : 'text-foreground/90'}`}>
+           <span className={`text-[14px] md:text-[15px] font-bold leading-tight block ${isTechnical ? 'font-mono text-primary animate-pulse-slow' : 'text-primary'}`}>
              {valStr}
            </span>
          );
       }
       
       if (Array.isArray(data)) {
+        // Detect if it's an array of short strings/chars and join them
+        const isShortArray = data.every(i => typeof i === 'string' && i.length <= 3);
+        if (isShortArray && data.length > 0) {
+           return <span className="text-[14px] md:text-[15px] font-bold text-primary tracking-wide">{data.join('')}</span>;
+        }
+
         return (
-          <div className="flex flex-col gap-4 w-full mt-3 border-l-2 border-primary/20 pl-4 py-2 bg-primary/[0.02] rounded-r-xl">
+          <div className="flex flex-col gap-4 w-full mt-2 border-l-2 border-primary/20 pl-4 py-1">
             {data.map((item, idx) => (
-              <div key={idx} className="relative group/array-item">
-                <div className="absolute -left-[22px] top-2 w-2 h-2 rounded-full bg-primary/40 group-hover/array-item:scale-125 transition-transform" />
+              <div key={idx} className="relative">
                 <RecursiveRenderer data={item} />
               </div>
             ))}
@@ -369,10 +374,10 @@ const SubModuleLaunch = () => {
       }
       
       return (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4 w-full mt-2">
+        <div className="grid grid-cols-1 gap-y-6 w-full mt-2">
           {Object.entries(data).map(([k, v]) => (
-             <div key={k} className="flex flex-col gap-0.5 p-2 rounded-lg hover:bg-white/[0.03] transition-colors border border-transparent hover:border-white/5 group/field">
-               <span className="text-[9px] text-primary/60 uppercase font-black tracking-[0.2em] group-hover/field:text-primary transition-colors">{k.replace(/_/g, ' ')}</span>
+             <div key={k} className="flex flex-col gap-1.5 min-w-0">
+               <span className="text-[10px] text-muted-foreground uppercase font-black tracking-[0.2em]">{k.replace(/_/g, ' ')}</span>
                <div className="w-full">
                  <RecursiveRenderer data={v} />
                </div>
@@ -381,103 +386,28 @@ const SubModuleLaunch = () => {
         </div>
       );
     };
-
     const DossierGroup = ({ title, icon: Icon, items, delay }: { title: string, icon: any, items: [string, any][], delay: string }) => {
       if (items.length === 0) return null;
 
-      // Specialized Redesign for NEURAL METADATA
-      if (title.toUpperCase().includes('NEURAL')) {
-        return (
-          <div 
-            className="col-span-1 md:col-span-2 bg-[#0a0a0f] border border-[#00ffb426] rounded-[16px] shadow-[0_0_40px_rgba(0,255,180,0.05)] p-6 space-y-5 animate-in fade-in slide-in-from-bottom-4 duration-700 select-none"
-            style={{ animationDelay: delay }}
-          >
-            {/* Header Section */}
-            <div className="flex items-center justify-between gap-4 pb-4 border-b border-[#00ffb41a]">
-              <div className="flex items-center gap-3">
-                <Icon className="w-4 h-4 text-[#00ffb4]" />
-                <span className="text-[11px] font-bold uppercase tracking-[3px] text-white underline-offset-4 decoration-[#00ffb444]">NEURAL METADATA</span>
-              </div>
-              <div className="flex items-center gap-3">
-                 <div className="px-2.5 py-1 rounded-full bg-green-500/10 border border-green-500/20 flex items-center gap-1.5">
-                   <div className="w-1 h-1 rounded-full bg-green-500 animate-pulse" />
-                   <span className="text-[8px] text-green-500 font-black tracking-widest uppercase">1 RECORD FOUND</span>
-                 </div>
-                 <div className="px-2.5 py-1 rounded-full bg-[#00ffb41a] border border-[#00ffb4] text-[#00ffb4] text-[10px] font-bold uppercase tracking-wider shadow-[0_0_10px_#00ffb433]">
-                    SEGMENT_NEURAL
-                 </div>
-              </div>
-            </div>
-
-            {/* Neural Grid Layout */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-[10px]">
-              {items.map(([key, val]) => {
-                const label = key.toUpperCase();
-                const isMobile = label.includes('MOBILE') || label === 'ALT' || label === 'PHONE';
-                const isName = label.includes('NAME');
-                const isEmail = label.includes('EMAIL');
-                const isAddress = label.includes('ADDRESS') || label.includes('LOCATION');
-                const isTechnical = /^[A-Z0-9-+\s]{5,}$/.test(String(val).toUpperCase());
-
-                return (
-                  <div 
-                    key={key} 
-                    className={`bg-white/[0.03] border border-[#00ffb414] rounded-[10px] p-[14px_16px] transition-all duration-300 hover:border-[#00ffb466] hover:shadow-[0_0_20px_rgba(0,255,180,0.1)] group/neural-field ${isAddress ? 'md:col-span-2' : ''}`}
-                  >
-                    <div className="text-[#00ffb499] text-[9px] font-semibold tracking-[2px] uppercase mb-[6px] flex items-center justify-between">
-                      {label}
-                      {isTechnical && <div className="w-1 h-1 bg-[#00ffb444] rounded-full group-hover/neural-field:bg-[#00ffb4]" />}
-                    </div>
-                    <div className="flex items-center gap-2">
-                       {isEmail && <Mail size={12} className="text-[#00ffb499]" />}
-                       <div className={`leading-tight break-all ${isMobile ? 'text-[#00ffb4] text-[16px] font-bold' : isName ? 'text-white text-[15px] font-semibold tracking-wide' : 'text-white text-[14px] font-medium opacity-90'}`}>
-                         {typeof val === 'object' ? <RecursiveRenderer data={val} /> : String(val || 'N/A')}
-                       </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Bottom Footer Section */}
-            <div className="pt-4 border-t border-[#00ffb41a] flex flex-col items-center">
-               <div className="flex items-center gap-2">
-                  <div className="w-1.5 h-1.5 rounded-full bg-[#00ffb4] animate-pulse shadow-[0_0_8px_#00ffb4]" />
-                  <span className="text-[9px] uppercase font-bold tracking-[3px] text-[#00ffb44d]">INTEL VERIFIED • SEGMENT_NEURAL</span>
-               </div>
-            </div>
-          </div>
-        );
-      }
-
-      // Fallback for non-neural groups
+      // Clean, Unified Pillar Layout matching the User's Sketch
       return (
         <div 
-          className="tech-border tech-border-tl tech-border-tr tech-border-bl tech-border-br bg-black/40 backdrop-blur-md rounded-2xl p-6 space-y-5 shadow-2xl relative overflow-hidden group/dossier animate-in fade-in slide-in-from-right-4 duration-700 fill-mode-both"
+          className="bg-[#0a0a0a]/60 rounded-xl p-8 md:p-10 space-y-8 shadow-2xl relative border border-white/5 h-full"
           style={{ animationDelay: delay }}
         >
-          <div className="absolute inset-0 grid-pattern opacity-10 pointer-events-none" />
-          <div className="absolute inset-0 bg-gradient-to-br from-primary/5 to-transparent opacity-0 group-hover/dossier:opacity-100 transition-opacity duration-500" />
-          
-          <div className="flex items-center justify-between gap-2 mb-2 pb-3 border-b border-primary/10 relative z-10">
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center">
+          <div className="flex items-center gap-3 mb-6 pb-4 border-b border-white/5 opacity-80">
+            <div className="p-2 rounded-lg bg-primary/10">
                 <Icon className="w-4 h-4 text-primary" />
-              </div>
-              <span className="text-[11px] font-black uppercase tracking-[0.3em] text-white/90">{title}</span>
             </div>
-            <div className="text-[8px] font-mono text-primary/40 animate-pulse">SEGMENT_{title.split(' ')[0].toUpperCase()}</div>
+            <span className="text-[11px] font-black uppercase tracking-[0.3em] text-white/90">{title}</span>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-6 relative z-10">
+          <div className="grid grid-cols-1 gap-y-10">
             {items.map(([key, val]) => (
-              <div key={key} className="flex flex-col gap-1 group/item">
-                <div className="flex items-center gap-2">
-                  <div className="w-1 h-3 bg-primary/30 group-hover/item:bg-primary group-hover/item:h-4 transition-all duration-300" />
-                  <span className="text-[9px] text-muted-foreground uppercase font-black tracking-[0.2em] group-hover/item:text-foreground transition-colors">{key.replace(/_/g, ' ')}</span>
-                </div>
-                <div className="w-full pl-3">
-                   {typeof val === 'object' ? <RecursiveRenderer data={val} /> : <span className={`text-[14px] font-bold leading-relaxed break-all block ${/^[A-Z0-9-+\s]{5,}$/.test(String(val).toUpperCase()) ? 'font-mono text-primary' : 'text-foreground/90'}`}>{String(val || 'N/A')}</span>}
+              <div key={key} className="flex flex-col gap-2 min-w-0">
+                <span className="text-[10px] text-muted-foreground uppercase font-black tracking-[0.2em]">{key.replace(/_/g, ' ')}</span>
+                <div className="w-full">
+                   {typeof val === 'object' ? <RecursiveRenderer data={val} /> : <span className={`text-[14px] md:text-[15px] font-bold leading-tight break-words inline-block text-primary`}>{String(val || 'Not Available')}</span>}
                 </div>
               </div>
             ))}
@@ -487,20 +417,29 @@ const SubModuleLaunch = () => {
     };
 
     return (
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-8 relative p-1 md:p-2">
-        {/* The Scanning line effect container */}
+      <div className="relative p-1 md:p-2">
         <div className="absolute inset-0 scanline-active opacity-10 pointer-events-none" />
         
-        <DossierGroup title="Identity Profile" icon={Fingerprint} items={identity} delay="0ms" />
-        <DossierGroup title="Contact Vectors" icon={Phone} items={contact} delay="100ms" />
-        <DossierGroup title="Geospatial Data" icon={MapPin} items={location} delay="200ms" />
-        <DossierGroup title="Extended Intelligence" icon={Database} items={others} delay="300ms" />
+        {/* TWIN PILLAR LAYOUT (Left: Identity/Location, Right: Contact/Intelligence) */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 md:gap-8 items-start">
+            {/* Left Pillar */}
+            <div className="space-y-6 md:space-y-8">
+              <DossierGroup title="Identity Profile" icon={Fingerprint} items={identity} delay="0ms" />
+              <DossierGroup title="Geospatial Data" icon={MapPin} items={location} delay="100ms" />
+            </div>
+
+            {/* Right Pillar */}
+            <div className="space-y-6 md:space-y-8">
+              <DossierGroup title="Contact Vectors" icon={Phone} items={contact} delay="200ms" />
+              <DossierGroup title="Extracted Intelligence" icon={Database} items={others} delay="300ms" />
+            </div>
+        </div>
       </div>
     );
   };
 
   return (
-    <div className="space-y-4 md:space-y-6 w-full max-w-4xl mx-auto px-2 md:px-4 py-4 md:py-8">
+    <div className="space-y-4 md:space-y-6 w-full max-w-6xl mx-auto px-2 md:px-4 py-4 md:py-8">
       {/* Friend's sleek shell header */}
       <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div className="space-y-1 w-full md:w-auto">
@@ -590,22 +529,22 @@ const SubModuleLaunch = () => {
         </div>
       ) : (
         <div className="space-y-4 md:space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
-          <div className="bg-[#0a0a0f] rounded-3xl border border-white/5 shadow-2xl overflow-hidden">
-            <div className="bg-primary/5 px-4 md:px-8 py-4 md:py-5 border-b border-white/10 flex flex-col md:flex-row items-start md:items-center justify-between gap-3 md:gap-0">
-              <div className="flex flex-col">
-                <div className="flex items-center gap-2">
-                  <Globe className="w-3 md:w-4 h-3 md:h-4 text-primary animate-pulse" />
-                  <span className="text-xs md:text-sm font-black text-white tracking-widest uppercase">Intelligence Dossier Extracted</span>
+          <div className="bg-[#050505] rounded-3xl border border-white/5 shadow-2xl overflow-hidden p-8 md:p-10">
+            <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 mb-10">
+              <div className="space-y-2">
+                <div className="flex items-center gap-3">
+                  <Globe className="w-5 h-5 text-primary" />
+                  <span className="text-lg md:text-xl font-bold text-white tracking-widest uppercase">Intelligence Dossier Extracted</span>
                 </div>
-                <span className="text-[8px] md:text-[9px] text-muted-foreground uppercase font-black tracking-widest mt-0.5">Reference Target: {query}</span>
+                <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-[0.3em]">Reference Target: {query}</p>
               </div>
-              <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-green-500/10 border border-green-500/20">
-                 <div className="w-1.5 h-1.5 rounded-full bg-green-500" />
-                 <span className="text-[8px] md:text-[9px] text-green-500 font-black uppercase tracking-widest font-mono">NEURAL_LINK_NOMINAL</span>
+              <div className="px-4 py-1.5 rounded-full bg-green-500/10 border border-green-500/20 flex items-center gap-2">
+                 <div className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse" />
+                 <span className="text-[10px] text-green-400 font-bold uppercase tracking-widest">NEURAL_LINK_NOMINAL</span>
               </div>
             </div>
 
-            <div className="p-3 md:p-6">
+            <div className="pb-10">
                {/* OUR STRUCTURED DOSSIER GRID */}
                {renderDossier()}
             </div>

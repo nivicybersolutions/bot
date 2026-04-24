@@ -8,7 +8,7 @@ import nodemailer from 'nodemailer';
 
 // Load .env.local if not in production
 const __dirname = dirname(fileURLToPath(import.meta.url));
-dotenv.config({ path: resolve(__dirname, '..', '.env.local') });
+dotenv.config({ path: resolve(__dirname, '..', '.env') });
 
 const app = express();
 app.use(cors());

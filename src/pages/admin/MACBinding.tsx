@@ -22,7 +22,7 @@ const MACBinding = () => {
           user_id,
           requested_at,
           status,
-          verified_profiles:user_id (
+          profiles:user_id (
             full_name,
             email,
             role
@@ -112,11 +112,11 @@ const MACBinding = () => {
                       <User className="w-6 h-6 text-muted-foreground group-hover:text-indigo-400" />
                    </div>
                    <div>
-                      <h3 className="text-sm font-black text-white uppercase tracking-tight">{req.verified_profiles?.full_name || 'IDENT_UNKNOWN'}</h3>
+                      <h3 className="text-sm font-black text-white uppercase tracking-tight">{req.profiles?.full_name || 'IDENT_UNKNOWN'}</h3>
                       <div className="flex items-center gap-3 mt-1">
-                         <span className="text-[10px] font-black text-primary uppercase tracking-widest">{req.verified_profiles?.email}</span>
+                         <span className="text-[10px] font-black text-primary uppercase tracking-widest">{req.profiles?.email}</span>
                          <div className="w-1 h-1 rounded-full bg-white/20" />
-                         <span className="text-[9px] font-bold text-zinc-500 uppercase tracking-widest">{req.verified_profiles?.role}</span>
+                         <span className="text-[9px] font-bold text-zinc-500 uppercase tracking-widest">{req.profiles?.role}</span>
                       </div>
                    </div>
                 </div>
