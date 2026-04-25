@@ -465,7 +465,7 @@ app.post('/api/payments/verify-payment', async (req, res) => {
       user_id: userId,
       amount: planPrice,
       credits_added: creditsAdded,
-      type: plan.tag || plan.label || plan.type,
+      plan_name: plan.tag || plan.label || plan.type,
       status: 'completed',
       razorpay_payment_id,
       razorpay_order_id

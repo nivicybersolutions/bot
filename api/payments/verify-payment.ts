@@ -97,7 +97,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       user_id: userId,
       amount: plan.price,
       credits_added: creditsAdded,
-      type: plan.tag || plan.label || plan.type,
+      plan_name: plan.tag || plan.label || plan.type,
       status: 'completed',
       razorpay_payment_id: razorpay_payment_id,
       razorpay_order_id: razorpay_order_id
