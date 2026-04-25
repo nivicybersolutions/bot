@@ -33,14 +33,16 @@
     <!-- Restricting network calls to approved intelligence domains only. -->
     <!-- CSP handled via vite.config.ts headers for development stability. 
          NOTE: production CSP must be set on the hosting platform and MUST include 
-         https://cdnjs.cloudflare.com in script-src to permit html2pdf.js. -->
+         https://cdnjs.cloudflare.com and https://checkout.razorpay.com in script-src. -->
     <script 
       src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js" 
       integrity="sha512-GsLlZN/3F2ErC5ifS5QtgpiJtWd43JWSuIgh7mbzZ8zBps+dvLusV+eNQATqgA/HdeKFVgA5v3S/cIrLF7QnIg==" 
       crossorigin="anonymous" 
       defer>
     </script>
-    <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+    <!-- NOTE: Razorpay checkout.js does not provide a stable SRI hash because it is dynamically updated.
+         crossorigin and defer are applied to minimize risk. -->
+    <script src="https://checkout.razorpay.com/v1/checkout.js" crossorigin="anonymous" defer></script>
   </head>
   <body class="bg-[#050505] text-white selection:bg-primary/30 selection:text-white">
     <div id="root"></div>

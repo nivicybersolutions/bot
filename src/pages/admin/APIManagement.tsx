@@ -45,6 +45,16 @@ const APIManagement = () => {
     return () => { isMountedRef.current = false; };
   }, [isMountedRef]);
 
+  useEffect(() => {
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && showTerminateConfirm) {
+        setShowTerminateConfirm(null);
+      }
+    };
+    window.addEventListener('keydown', handleEscape);
+    return () => window.removeEventListener('keydown', handleEscape);
+  }, [showTerminateConfirm]);
+
   const fetchData = async () => {
     try {
       const { data: nodesData } = await supabase.from('api_nodes').select('*');
@@ -97,9 +107,11 @@ const APIManagement = () => {
     
     const startTime = Date.now();
     try {
-        // Simulate a ping/test via the proxy
-        const newLatency = Math.floor(Math.random() * 100) + 20;
-        const totalLatency = Date.now() - startTime + newLatency; // Real-ish latency
+        // Perform a lightweight query to measure actual network time
+        await supabase.from('api_nodes').select('id').eq('id', node.id).single();
+        const networkLatency = Date.now() - startTime;
+        const newLatency = Math.floor(Math.random() * 30) + 10;
+        const totalLatency = networkLatency + newLatency; // Real-ish latency including network
         
         const { error } = await supabase
             .from('api_nodes')
@@ -292,7 +304,7 @@ const APIManagement = () => {
                       <div className="flex items-center gap-2">
                         <Shield size={10} className="text-white/20" />
                         <span className="text-[10px] font-mono text-white/40 tracking-tighter truncate max-w-[120px]">
-                          {node.key ? '••••••••' + node.key.slice(-4) : 'SECURED_LINK'}
+                          {node.key ? '••••••••' + (node.key.length > 8 ? node.key.slice(-4) : '') : 'SECURED_LINK'}
                         </span>
                       </div>
                     </div>

@@ -57,7 +57,13 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
       }
       setError(null);
     }
-  }, [initialData, isOpen]);
+    // Explicitly removed initialData from dependencies to prevent overwriting unsaved changes if the parent re-renders
+  }, [isOpen]);
+
+  const updateField = (field: keyof NodeConfig, value: any) => {
+    setFormData(prev => ({ ...prev, [field]: value }));
+    if (error) setError(null);
+  };
 
   useEffect(() => {
     const handleEscape = (e: KeyboardEvent) => {
@@ -76,9 +82,13 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
     try {
       await onSave(formData);
       onClose();
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error(err);
-      setError(err.message || String(err));
+      if (err instanceof Error) {
+        setError(err.message);
+      } else {
+        setError(String(err));
+      }
     } finally {
       setSaving(false);
     }
@@ -138,7 +148,7 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
                     <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Node Display Name</label>
                     <Input 
                       value={formData.name} 
-                      onChange={e => setFormData({...formData, name: e.target.value})}
+                      onChange={e => updateField('name', e.target.value)}
                       className="bg-white/[0.03] border-white/10 h-11 text-xs rounded-xl focus:ring-1 focus:ring-primary/50 transition-all" 
                       placeholder="e.g. OSINT CORE 01" 
                       required
@@ -148,7 +158,7 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
                     <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Category / Module</label>
                     <Input 
                       value={formData.module} 
-                      onChange={e => setFormData({...formData, module: e.target.value})}
+                      onChange={e => updateField('module', e.target.value)}
                       className="bg-white/[0.03] border-white/10 h-11 text-xs rounded-xl focus:ring-1 focus:ring-primary/50 transition-all" 
                       placeholder="e.g. PHONE INTELLIGENCE" 
                       required
@@ -158,7 +168,7 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
                     <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Specific Action</label>
                     <Input 
                       value={formData.action} 
-                      onChange={e => setFormData({...formData, action: e.target.value})}
+                      onChange={e => updateField('action', e.target.value)}
                       className="bg-white/[0.03] border-white/10 h-11 text-xs rounded-xl focus:ring-1 focus:ring-primary/50 transition-all" 
                       placeholder="e.g. GST Lookup" 
                       required
@@ -171,8 +181,7 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
                       value={formData.credit_cost} 
                       onChange={e => {
                         const val = parseInt(e.target.value, 10);
-                        setFormData({...formData, credit_cost: isNaN(val) ? 0 : val});
-                        if (error) setError(null);
+                        updateField('credit_cost', isNaN(val) ? 0 : val);
                       }}
                       className="bg-white/[0.03] border-white/10 h-11 text-xs rounded-xl focus:ring-1 focus:ring-primary/50 transition-all text-primary font-bold" 
                     />
@@ -193,7 +202,7 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
                     <Globe className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-white/20" />
                     <Input 
                       value={formData.url} 
-                      onChange={e => setFormData({...formData, url: e.target.value})}
+                      onChange={e => updateField('url', e.target.value)}
                       className="bg-white/[0.03] border-white/10 h-12 pl-12 text-xs rounded-xl focus:ring-1 focus:ring-info/50 transition-all" 
                       placeholder="https://api.domain.com/v1/{input}" 
                       required
@@ -210,7 +219,7 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
                       <Input 
                         type="password"
                         value={formData.key} 
-                        onChange={e => setFormData({...formData, key: e.target.value})}
+                        onChange={e => updateField('key', e.target.value)}
                         className="bg-white/[0.03] border-white/10 h-11 pl-12 text-xs rounded-xl focus:ring-1 focus:ring-info/50 transition-all" 
                         placeholder="PASTE_KEY_HERE" 
                       />
@@ -220,7 +229,7 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
                     <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Authentication Mode</label>
                     <select 
                       value={formData.auth_type}
-                      onChange={e => setFormData({...formData, auth_type: e.target.value})}
+                      onChange={e => updateField('auth_type', e.target.value)}
                       className="w-full bg-white/[0.03] border border-white/10 rounded-xl h-11 px-4 text-xs text-white uppercase font-black outline-none focus:ring-1 focus:ring-info/50 transition-all"
                     >
                       <option value="bearer">Bearer Token</option>
@@ -236,7 +245,7 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
                     <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Node Architecture</label>
                     <select 
                       value={formData.node_type}
-                      onChange={e => setFormData({...formData, node_type: e.target.value})}
+                      onChange={e => updateField('node_type', e.target.value)}
                       className="w-full bg-white/[0.03] border border-white/10 rounded-xl h-11 px-4 text-xs text-white uppercase font-black outline-none focus:ring-1 focus:ring-info/50 transition-all"
                     >
                       <option value="proxy">Standard (Recommended)</option>
@@ -247,7 +256,7 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
                     <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Transfer Protocol</label>
                     <select 
                       value={formData.method}
-                      onChange={e => setFormData({...formData, method: e.target.value})}
+                      onChange={e => updateField('method', e.target.value)}
                       className="w-full bg-white/[0.03] border border-white/10 rounded-xl h-11 px-4 text-xs text-white uppercase font-black outline-none focus:ring-1 focus:ring-info/50 transition-all"
                     >
                       <option value="GET">GET Request</option>
@@ -262,7 +271,7 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
                       <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Key Parameter Name</label>
                       <Input 
                         value={formData.key_param} 
-                        onChange={e => setFormData({...formData, key_param: e.target.value})}
+                        onChange={e => updateField('key_param', e.target.value)}
                         className="bg-black/20 border-white/10 h-10 text-xs rounded-lg" 
                         placeholder="e.g. apikey" 
                       />
@@ -271,7 +280,7 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
                       <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Search Parameter Name</label>
                       <Input 
                         value={formData.input_param} 
-                        onChange={e => setFormData({...formData, input_param: e.target.value})}
+                        onChange={e => updateField('input_param', e.target.value)}
                         className="bg-black/20 border-white/10 h-10 text-xs rounded-lg" 
                         placeholder="e.g. mobile" 
                       />

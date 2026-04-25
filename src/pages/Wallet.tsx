@@ -60,10 +60,26 @@ const WalletPage = () => {
     const toastId = toast.loading(`Initializing Secure Payment to add ${plan.credits || plan.monthlyCredits} credits...`);
     
     try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      if (!token) throw new Error("Authentication token not found.");
+
+      const rzpKeyId = import.meta.env.VITE_RAZORPAY_KEY_ID;
+      if (!rzpKeyId) {
+        throw new Error("Payment gateway is not configured (Missing Key ID).");
+      }
+
+      if (typeof (window as any).Razorpay === 'undefined') {
+        throw new Error("Razorpay SDK failed to load. Please check your internet connection.");
+      }
+
       // 1. Create Order on Server
       const orderRes = await fetch('/api/payments/create-order', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
         body: JSON.stringify({
           amount: plan.price,
           currency: 'INR',
@@ -91,12 +107,14 @@ const WalletPage = () => {
           try {
             const verifyRes = await fetch('/api/payments/verify-payment', {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: { 
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${token}`
+              },
               body: JSON.stringify({
                 razorpay_order_id: response.razorpay_order_id,
                 razorpay_payment_id: response.razorpay_payment_id,
                 razorpay_signature: response.razorpay_signature,
-                userId: profile.id,
                 plan: plan
               })
             });

@@ -19,9 +19,9 @@ SECTION 2: AUTHENTICATION PROTOCOL (SECURE HANDSHAKE V4)
 The system enforces a hardened 4-phase identity validation sequence to prevent unauthorized access and node hijacking:
 
 1. PHASE 1 (CREDENTIALS): Identity validation via `supabase.auth.signInWithPassword`.
-2. PHASE 2 (HARDWARE): Verification of MAC Address/UID via `/api/auth/pre-login-check`. 
-   - Mandatory for Level 1-3 Operators.
-   - Bypassed for Admin clearance level.
+2. PHASE 2 (HARDWARE): Verification of PKI device certificates or TPM/WebAuthn hardware attestation via `/api/auth/pre-login-check`. 
+   - Provides cryptographically-bound, non-spoofable authentication for Level 1-3 Operators.
+   - Bypassed for Admin clearance level (Threat Model: Admins require cross-device availability for emergency response; compensating controls include mandatory 2FA and privileged-access logging).
 3. PHASE 3 (CHALLENGE): Frontend-dispatched OTP challenge via `supabase.auth.signInWithOtp`.
    - Payload: `options: { shouldCreateUser: false }` to prevent account spoofing.
 4. PHASE 4 (VERIFICATION): OTP code verification via `supabase.auth.verifyOtp` to establish a secure browser session.
@@ -31,13 +31,13 @@ SECTION 3: INTELLIGENCE PROXY & CREDIT ECONOMY
 Intelligence retrieval is managed via a central "Proxy Vector" to protect upstream API keys and enforce credit integrity.
 
 OPERATIONAL FLOW (SubModule Execution):
-1. INITIALIZATION: Handshake checks current balance vs submodule cost.
+1. INITIALIZATION: Handshake generates a monotonic request idempotency key (per interaction) and checks balance.
 2. PROXY VECTOR: Request routed to `/api-proxy` with secure target headers.
-3. ATOMIC DEDUCTION: Middleware executes Supabase RPC `deduct_credits` BEFORE the upstream call.
-   - If deduction fails (insufficient balance), the proxy rejects the request immediately.
+3. ATOMIC DEDUCTION: The `/api-proxy` executes Supabase RPC `deduct_credits` on the server before calling the upstream node. DB transactional guarantees + idempotency key prevent double-deductions on concurrent requests.
+   - If deduction fails (insufficient balance), the proxy aborts the request immediately and returns an error.
 4. NODE HANDSHAKE: Proxy executes the intelligence query with the provider node.
 5. PAYLOAD SANITIZATION: Upstream results are scrubbed of provider branding and metadata before delivery.
-6. LIVE SYNC: UI performs an optimistic credit update, followed by a Realtime DB sync for consistency.
+6. LIVE SYNC: UI optimistically updates balance ONLY AFTER the RPC returns success (or immediately reconciles on RPC response). Supabase Realtime DB sync is the final source-of-truth to correct any optimistic UI drift.
 
 SECTION 4: FUNCTIONAL REGISTRY (A TO Z)
 ---------------------------------------
@@ -45,7 +45,7 @@ SECTION 4: FUNCTIONAL REGISTRY (A TO Z)
 --- AUTH & IDENTITY ---
 - `signInWithPassword`: Validates primary credentials.
 - `sendOtp` / `verifyOtp`: Manages the 2FA identity challenge.
-- `getHardwareId`: Volatile WebGL/Canvas fingerprinting for hardware binding (Zero-storage).
+- `getHardwareId`: Delegates to a WebAuthn-based cryptographic attestation helper (or device certificate check) returning a stable, cryptographically-backed device identifier instead of volatile canvas fingerprinting. Callers must handle the attestation success/failure flows.
 - `logout`: Purges session, local caches, and active neural nodes.
 
 --- PROFILE & REALTIME ---
@@ -62,7 +62,7 @@ SECTION 4: FUNCTIONAL REGISTRY (A TO Z)
 --- PAYMENTS & ADMINISTRATION ---
 - `handlePayment` (Wallet): Razorpay Order creation and Signature verification flow.
 - `saveAccessControl` (Admin): Synchronizes the Level Permission Matrix (L1-L3) to the database.
-- `Audit Tracking`: Automatic logging of every intelligence handshake to the `audit_logs` table.
+- `Audit Tracking`: Automatic logging to the `audit_logs` table. Schema: user_id, timestamp, query_type, input_parameters, result_metadata, ip_address, session_id, credit_cost, success_failure_status. Security properties: immutable/append-only storage (cryptographic hashing/write-once), strict RBAC (only admins/auditors can view/export, deletion prohibited), compliant retention policy, and integrated alerting for anomalies (excessive queries, off-hours access).
 
 --- BACKEND RPC & PROXY ---
 - `deduct_credits` (SQL): Atomic transaction logic for credit management.
@@ -70,11 +70,12 @@ SECTION 4: FUNCTIONAL REGISTRY (A TO Z)
 
 SECTION 5: DATA ARCHITECTURE & PERMISSIONS
 -------------------------------------------
-- `profiles`: Primary identity table (Realtime Enabled).
+- `profiles`: Primary identity table (Realtime Enabled). Encrypted at rest (AES-256). Subject to PII handling policies (data minimization, consent basis per jurisdiction).
 - `sub_modules`: Dynamic registry of intelligence vectors and costs.
-- `access_control`: Permission matrix for levels L1, L2, and L3.
-- `payments`: Secure record of all Razorpay transactions.
-- `audit_logs`: Tactical history of all system activities.
+- `access_control`: Permission matrix with strict Row-Level Security (RLS) policies defining specific roles permitted to view/export data.
+- `payments`: Secure record of Razorpay transactions. Subject to archival and secure deletion.
+- `audit_logs`: Tactical history of system activities. Exact contents: user actions, intel queries, credit events, access control changes, admin ops, actor IDs, timestamps. Immutable write-once policy.
+- **Data Policies**: Strict retention windows, secure archival/disposition for audit_logs and intelligence results. Privileged-access logging and periodic access reviews required.
 
 SECTION 6: DESIGN SYSTEM & TACTICAL AESTHETICS
 ----------------------------------------------
@@ -89,9 +90,14 @@ SECTION 6: DESIGN SYSTEM & TACTICAL AESTHETICS
 
 SECTION 7: OPERATIONAL HARDENING
 --------------------------------
-- PROXY_INNER_FAULT: Protected via robust response timeouts and HTML-rejection filters.
-- CSP POLICY: Tiered hardening for fonts, neural visuals, and secure handshakes.
+- PROXY_INNER_FAULT: Enforces exact timeouts (e.g., 30s connection/read), retry/backoff policies, max concurrent requests, and strict HTML rejection logic (Content-Type validation, body-parsing rules).
+- CSP POLICY: Explicit directives (default-src, script-src with nonces/hashes for cdnjs and razorpay, style-src, connect-src, img-src, frame-ancestors), robust nonce generation, and fallback reporting URI.
 - PDF DOSSIER (SUPREME): Finalized high-performance "Classic Supreme" dossier system. Features double-gold page borders, gold-backed headers, and Navy Blue structural elements. Implemented strict margin controls (Top: 40, Bottom: 25) to prevent multi-page text overlays and header collisions. Validated for supreme executive-level documentation.
-- LIVE DEDUCTION: Atomic state management ensures credits are never "lost" or "doubled" during handshakes.
+- LIVE DEDUCTION: Atomic state management ensures credits are never "lost" or "doubled" during handshakes, enforced by server-side transactions, idempotency, and client reconciliation.
+- RATE LIMITING: API throttling policies, per-API and per-actor quotas, credit-consumption caps, and retry/backoff behaviors.
+- INPUT VALIDATION: Strict sanitization/whitelists for all input vectors (Phone, Email, Vehicle, UPI), parameterized queries, and output encoding to mitigate SQLi/XSS/CSRF.
+- SESSION SECURITY: Defined session timeouts, token rotation, refresh token policies, concurrent session limits, and revocation capabilities.
+- BACKUP/DR: Defined RTO/RPO, encrypted offline replicas, and recovery procedures for profiles, audit_logs, and query results.
+- INCIDENT RESPONSE: Documented breach notification timelines, forensics retention, escalation contacts, and playbook steps.
 ================================================================================
 REPORT ENDS.

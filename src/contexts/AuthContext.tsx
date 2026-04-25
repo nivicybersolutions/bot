@@ -111,6 +111,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!user?.id) return;
 
+    let lastUpdateTime = 0;
+
     const channel = supabase
       .channel(`profile-updates-${user.id}`)
       .on(
@@ -123,8 +125,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         },
         (payload) => {
           console.log("[AUTH] Live Profile Update Received:", payload.new);
-          // Only update the fields that changed to maintain stability
-          setProfile(prev => prev ? { ...prev, ...payload.new } : (payload.new as DatabaseProfile));
+          // Throttle updates to prevent race conditions from rapid successive events
+          const now = Date.now();
+          if (now - lastUpdateTime > 300) {
+            lastUpdateTime = now;
+            setProfile(prev => prev ? { ...prev, ...payload.new } : (payload.new as DatabaseProfile));
+          }
         }
       )
       .subscribe();
@@ -140,7 +146,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const [{ data: adminData }, { data: profileData }, { data: accessData }] = await Promise.race([
         Promise.all([
           supabase.from("admins").select("*").eq("id", userId).maybeSingle(),
-          supabase.from("profiles").select("*, hardware_uid").eq("id", userId).maybeSingle(),
+          supabase.from("profiles").select("*").eq("id", userId).maybeSingle(),
           supabase.from("access_control").select("*")
         ]),
         new Promise<any[]>((_, reject) => setTimeout(() => reject(new Error("Timeout")), 4000))
@@ -327,7 +333,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
   const optimisticUpdateCredits = (newCredits: number) => {
-    if (profile) {
+    if (profile && typeof newCredits === 'number' && !isNaN(newCredits) && newCredits >= 0) {
       setProfile({ ...profile, credits: newCredits });
     }
   };

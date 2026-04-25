@@ -236,25 +236,29 @@ export default defineConfig({
                 if (primaryRes.ok) {
                     const text = await primaryRes.text();
                     try {
-                      // Attempt to extract JSON even if wrapped in HTML (common on free hosts)
-                      // Using a balanced matching approach for nested structures
-                      const startIdx = text.indexOf('{');
-                      const endIdx = text.lastIndexOf('}');
-                      const startArrIdx = text.indexOf('[');
-                      const endArrIdx = text.lastIndexOf(']');
-                      
-                      let jsonCandidate = text;
-                      if (startIdx !== -1 && endIdx !== -1 && (startArrIdx === -1 || startIdx < startArrIdx)) {
-                        jsonCandidate = text.substring(startIdx, endIdx + 1);
-                      } else if (startArrIdx !== -1 && endArrIdx !== -1) {
-                        jsonCandidate = text.substring(startArrIdx, endArrIdx + 1);
+                      finalData = JSON.parse(text);
+                    } catch (initialParseErr) {
+                      try {
+                        // Attempt to extract JSON even if wrapped in HTML (common on free hosts)
+                        // Using a balanced matching approach for nested structures
+                        const startIdx = text.indexOf('{');
+                        const endIdx = text.lastIndexOf('}');
+                        const startArrIdx = text.indexOf('[');
+                        const endArrIdx = text.lastIndexOf(']');
+                        
+                        let jsonCandidate = text;
+                        if (startIdx !== -1 && endIdx !== -1 && (startArrIdx === -1 || startIdx < startArrIdx)) {
+                          jsonCandidate = text.substring(startIdx, endIdx + 1);
+                        } else if (startArrIdx !== -1 && endArrIdx !== -1) {
+                          jsonCandidate = text.substring(startArrIdx, endArrIdx + 1);
+                        }
+                        
+                        finalData = JSON.parse(jsonCandidate);
+                      } catch (e) {
+                        console.error("[LOCAL_PROXY] JSON Parse Error on Primary");
+                        console.error("[LOCAL_PROXY] Body Preview:", text.substring(0, 300));
+                        primaryFailed = true;
                       }
-                      
-                      finalData = JSON.parse(jsonCandidate);
-                    } catch (e) {
-                      console.error("[LOCAL_PROXY] JSON Parse Error on Primary");
-                      console.error("[LOCAL_PROXY] Body Preview:", text.substring(0, 300));
-                      primaryFailed = true;
                     }
                   } else {
                     const errText = await primaryRes.text();
@@ -300,9 +304,24 @@ export default defineConfig({
                     const backupText = await backupRes.text();
                     try {
                       finalData = JSON.parse(backupText);
-                    } catch (e) {
-                      console.warn("[LOCAL_PROXY] Backup non-JSON response treated as No Data");
-                      finalData = null;
+                    } catch (initialParseErr) {
+                      try {
+                        const startIdx = backupText.indexOf('{');
+                        const endIdx = backupText.lastIndexOf('}');
+                        const startArrIdx = backupText.indexOf('[');
+                        const endArrIdx = backupText.lastIndexOf(']');
+                        
+                        let jsonCandidate = backupText;
+                        if (startIdx !== -1 && endIdx !== -1 && (startArrIdx === -1 || startIdx < startArrIdx)) {
+                          jsonCandidate = backupText.substring(startIdx, endIdx + 1);
+                        } else if (startArrIdx !== -1 && endArrIdx !== -1) {
+                          jsonCandidate = backupText.substring(startArrIdx, endArrIdx + 1);
+                        }
+                        finalData = JSON.parse(jsonCandidate);
+                      } catch (e) {
+                        console.warn("[LOCAL_PROXY] Backup non-JSON response treated as No Data");
+                        finalData = null;
+                      }
                     }
                     latency = Date.now() - startTime;
 

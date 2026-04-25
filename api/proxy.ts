@@ -1,8 +1,6 @@
 import { VercelRequest, VercelResponse } from '@vercel/node'
 import { createClient } from '@supabase/supabase-js'
 
-// supabase client will be initialized inside handler to catch missing env vars
-
 // Check if API response means "no data"
 const isNoData = (data: any, keywords: string[]) => {
   if (!data) return true
@@ -12,7 +10,6 @@ const isNoData = (data: any, keywords: string[]) => {
   if (Array.isArray(data) && data.length === 0) return true
   if (data?.data && Array.isArray(data.data) && data.data.length === 0) return true
   
-  // Remove overly broad keywords from the raw string search
   const safeKeywords = keywords.filter(k => 
     k.toLowerCase() !== 'error' && k.toLowerCase() !== 'failed'
   );
@@ -20,7 +17,6 @@ const isNoData = (data: any, keywords: string[]) => {
   return allKeywords.some(k => str.includes(k.toLowerCase()))
 }
 
-// Build final URL helper
 const buildFinalUrl = (
   nodeUrl: string | null,
   apiKey: string | null, 
@@ -49,13 +45,13 @@ const buildFinalUrl = (
     .replace('{api_key}', safeKey)
     .replace('{token}', safeKey);
 
-  // Auto-inject key if present but not in URL template
-  const hasKeyInUrl = resultUrl.toLowerCase().includes('key=') || 
+  // FIX: Inspect original nodeUrl instead of resultUrl to detect placeholders
+  const hasKeyInUrl = (nodeUrl || '').toLowerCase().includes('{key}') || 
+                     (nodeUrl || '').toLowerCase().includes('{api_key}') || 
+                     (nodeUrl || '').toLowerCase().includes('{token}') ||
+                     resultUrl.toLowerCase().includes('key=') || 
                      resultUrl.toLowerCase().includes('api_key=') || 
-                     resultUrl.toLowerCase().includes('token=') ||
-                     resultUrl.includes('{key}') ||
-                     resultUrl.includes('{api_key}') ||
-                     resultUrl.includes('{token}');
+                     resultUrl.toLowerCase().includes('token=');
                      
   if (apiKey && !hasKeyInUrl && nodeType !== 'key') {
     const separator = resultUrl.includes('?') ? '&' : '?';
@@ -65,34 +61,47 @@ const buildFinalUrl = (
   return resultUrl;
 }
 
-export default async function handler(
-  req: VercelRequest,
-  res: VercelResponse
-) {
+const resolveBody = (template: string | null, input: string, apiKey: string | null) => {
+  if (!template) return undefined;
+  const safeKey = apiKey ? encodeURIComponent(apiKey) : '';
+  return template
+    .replace('{term}', input)
+    .replace('{{input}}', input)
+    .replace('{input}', input)
+    .replace('{key}', safeKey)
+    .replace('{api_key}', safeKey)
+    .replace('{token}', safeKey);
+}
+
+const buildHeaders = (baseHeaders: any, authType: string | null, key: string | null) => {
+  return {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    'Accept': 'application/json, text/plain, */*',
+    ...(authType === 'bearer' && key ? { 'Authorization': `Bearer ${key}` } : {}),
+    ...(authType === 'apikey' && key ? { 'apikey': key } : {}),
+    ...(authType === 'x-api-key' && key ? { 'X-API-Key': key } : {}),
+    ...(baseHeaders && typeof baseHeaders === 'object' ? baseHeaders : {})
+  };
+}
+
+export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Access-Control-Allow-Origin', '*')
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
 
   if (req.method === 'OPTIONS') return res.status(200).end()
-  if (req.method !== 'POST') {
-    return res.status(405).json({ error: 'Method not allowed' })
-  }
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
 
   const startTime = Date.now()
   const { nodeId, input, userId, caseId } = req.body
 
-  if (!nodeId || !input) {
-    return res.status(400).json({ error: 'Missing nodeId or input' })
-  }
+  if (!nodeId || !input) return res.status(400).json({ error: 'Missing nodeId or input' })
 
   const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL
   const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
 
   if (!supabaseUrl || !supabaseServiceKey) {
-    return res.status(500).json({ 
-      error: 'Missing Supabase environment variables on Vercel.',
-      details: 'Please ensure SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are set in the Vercel dashboard.'
-    })
+    return res.status(500).json({ error: 'Supabase configuration error' })
   }
 
   const supabase = createClient(supabaseUrl, supabaseServiceKey)
@@ -109,87 +118,53 @@ export default async function handler(
       .eq('id', nodeId)
       .single()
 
-    if (error || !node) {
-      return res.status(404).json({ error: 'Node not found' })
-    }
+    if (error || !node) return res.status(404).json({ error: 'Node not found' })
 
     const keywords = node.no_data_keywords || ['not found', 'no data', 'invalid', 'no result', '[]', '{}']
     
-    // Primary call
+    // Primary Request Config
     const primaryUrl = buildFinalUrl(
       node.url, node.key, node.base_url,
       node.node_type, node.key_param || 'key', 
       node.input_param || 'term', input
     )
+    const primaryHeaders = buildHeaders(node.headers, node.auth_type, node.key);
+    const primaryBody = resolveBody(node.body_template, input, node.key);
     
     let finalData: any = null
     let shouldChargeCredits = true
     let latency = 0
     let primaryFailed = false
 
-    // Resolve Body if POST
-    let resolvedBody: string | undefined = undefined;
-    if (node.method && node.method !== 'GET' && node.method !== 'HEAD' && node.body_template) {
-      const safeKey = node.key ? encodeURIComponent(node.key) : '';
-      resolvedBody = node.body_template
-        .replace('{term}', input)
-        .replace('{{input}}', input)
-        .replace('{input}', input)
-        .replace('{key}', safeKey)
-        .replace('{api_key}', safeKey)
-        .replace('{token}', safeKey);
-    }
-
-    const commonHeaders = {
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-      'Accept': 'application/json, text/plain, */*',
-      ...(node.auth_type === 'bearer' && node.key ? { 'Authorization': `Bearer ${node.key}` } : {}),
-      ...(node.auth_type === 'apikey' && node.key ? { 'apikey': node.key } : {}),
-      ...(node.auth_type === 'x-api-key' && node.key ? { 'X-API-Key': node.key } : {}),
-      ...(node.headers && typeof node.headers === 'object' ? node.headers : {})
-    };
-
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 30000); // 30s timeout
+    const timeout = setTimeout(() => controller.abort(), 30000);
 
     try {
       const primaryRes = await fetch(primaryUrl, { 
         method: node.method || 'GET',
-        headers: {
-          'Content-Type': 'application/json',
-          ...commonHeaders
-        },
-        body: resolvedBody,
+        headers: { 'Content-Type': 'application/json', ...primaryHeaders },
+        body: primaryBody,
         signal: controller.signal
       })
       clearTimeout(timeout);
 
-      const contentType = primaryRes.headers.get('content-type') || '';
-      
       if (primaryRes.ok) {
+        const contentType = primaryRes.headers.get('content-type') || '';
         if (contentType.includes('application/json')) {
           finalData = await primaryRes.json()
         } else {
           const textData = await primaryRes.text();
-          try {
-            finalData = JSON.parse(textData);
-          } catch {
-            console.error(`[PROXY] Failed to parse response as JSON for nodeId ${nodeId}. Body starts with: ${textData.substring(0, 100)}`);
-            primaryFailed = true;
-          }
+          try { finalData = JSON.parse(textData); } catch { primaryFailed = true; }
         }
       } else {
-        const errText = await primaryRes.text().catch(() => 'No body');
-        console.error(`[PROXY] Primary API Error ${primaryRes.status} for nodeId ${nodeId}:`, errText.substring(0, 200));
         primaryFailed = true;
       }
       
       latency = Date.now() - startTime
 
+      // Failover to Backup
       if (primaryFailed || isNoData(finalData, keywords)) {
-        // Try backup if available
         if (node.backup_key || node.backup_url) {
-          console.log(`[PROXY] Primary returned no data. Attempting backup for nodeId: ${nodeId}`);
           const backupUrl = buildFinalUrl(
             node.backup_url || node.url,
             node.backup_key || node.key,
@@ -199,155 +174,96 @@ export default async function handler(
             node.input_param || 'term',
             input
           )
+          
+          // FIX: Rebuild backup-specific headers and body
+          const backupHeaders = buildHeaders(node.headers, node.auth_type, node.backup_key || node.key);
+          const backupBody = resolveBody(node.body_template, input, node.backup_key || node.key);
+
           const backupController = new AbortController();
           const backupTimeout = setTimeout(() => backupController.abort(), 30000);
           
           const backupRes = await fetch(backupUrl, { 
             method: node.method || 'GET',
-            headers: {
-              'Content-Type': 'application/json',
-              ...commonHeaders
-            },
-            body: resolvedBody,
+            headers: { 'Content-Type': 'application/json', ...backupHeaders },
+            body: backupBody,
             signal: backupController.signal
           })
           clearTimeout(backupTimeout);
           
-          const backupContentType = backupRes.headers.get('content-type') || '';
           let backupData;
-
           if (backupRes.ok) {
-            if (backupContentType.includes('application/json')) {
+            const bType = backupRes.headers.get('content-type') || '';
+            if (bType.includes('application/json')) {
               backupData = await backupRes.json();
             } else {
-              const bText = await backupRes.text();
-              try {
-                backupData = JSON.parse(bText);
-              } catch {
-                backupData = { error: 'Backup returned non-JSON' };
-              }
+              try { backupData = JSON.parse(await backupRes.text()); } catch { backupData = { error: 'Invalid JSON' }; }
             }
           } else {
-            const bErrText = await backupRes.text().catch(() => 'No body');
-            console.error(`[PROXY] Backup API Error ${backupRes.status} for nodeId ${nodeId}:`, bErrText.substring(0, 200));
-            backupData = { error: `Backup failed with status ${backupRes.status}` };
+            backupData = { error: 'Backup failed' };
           }
 
           latency = Date.now() - startTime
-
           if (isNoData(backupData, keywords)) {
             shouldChargeCredits = false
-            try {
-              await supabase.from('search_history').insert({
-                user_id: userId,
-                module: node.module,
-                action: node.action,
-                query: input,
-                case_id: caseId || null,
-                cost: 0,
-                status: 'failed',
-                node_id: nodeId,
-                latency: latency,
-                result_summary: { preview: 'No data found (Both primary & backup)', fields: 0 }
-              })
-            } catch (e) { console.error('[PROXY] History log failed', e); }
-            return res.status(200).json({ noData: true, message: 'No intelligence found for this target.', creditsCharged: 0 })
+            await supabase.from('search_history').insert({
+              user_id: userId, module: node.module, action: node.action, query: input,
+              case_id: caseId || null, cost: 0, status: 'failed', node_id: nodeId,
+              latency: latency, result_summary: { preview: 'No data (Primary & Backup)', fields: 0 }
+            })
+            return res.status(200).json({ noData: true, message: 'No intelligence found.', creditsCharged: 0 })
           }
           finalData = backupData
         } else {
           shouldChargeCredits = false
-          try {
-            await supabase.from('search_history').insert({
-              user_id: userId,
-              module: node.module,
-              action: node.action,
-              query: input,
-              case_id: caseId || null,
-              cost: 0,
-              status: 'failed',
-              node_id: nodeId,
-              latency: latency,
-              result_summary: { preview: 'No data found', fields: 0 }
-            })
-          } catch (e) { console.error('[PROXY] History log failed', e); }
-          return res.status(200).json({ noData: true, message: 'No intelligence found for this target.', creditsCharged: 0 })
-        }
-      }
-
-      let creditWarning: string | null = null;
-      // Deduct credits only if real data returned
-      if (shouldChargeCredits && userId && node.credit_cost > 0) {
-        try {
-          const { error: deductError } = await supabase.rpc('deduct_credits', {
-            p_user_id: userId,
-            p_amount: node.credit_cost
+          await supabase.from('search_history').insert({
+            user_id: userId, module: node.module, action: node.action, query: input,
+            case_id: caseId || null, cost: 0, status: 'failed', node_id: nodeId,
+            latency: latency, result_summary: { preview: 'No data found', fields: 0 }
           })
-          if (deductError) throw deductError;
-        } catch (e) { 
-          console.error('[PROXY] Credit deduction failed', e);
-          creditWarning = "Credit deduction failed. Please check balance.";
-          // In a real app, you'd enqueue a reconciliation job here
+          return res.status(200).json({ noData: true, message: 'No intelligence found.', creditsCharged: 0 })
         }
       }
 
-      // Final log
-      try {
-        await supabase.from('search_history').insert({
-          user_id: userId,
-          module: node.module,
-          action: node.action,
-          query: input,
-          case_id: caseId || null,
-          cost: shouldChargeCredits ? (node.credit_cost || 0) : 0,
-          status: 'success',
-          node_id: nodeId,
-          latency: latency,
-          result_summary: {
-            preview: JSON.stringify(finalData).substring(0, 300),
-            fields: Object.keys(finalData?.data?.[0] || finalData || {}).length
-          }
+      // FIX: Atomic Credit Deduction with Hard Fail
+      if (shouldChargeCredits && userId && node.credit_cost > 0) {
+        const { error: deductError } = await supabase.rpc('deduct_credits', {
+          p_user_id: userId,
+          p_amount: node.credit_cost
         })
-      } catch (e) { console.error('[PROXY] Final history log failed', e); }
+        if (deductError) {
+          console.error('[PROXY] Credit deduction failed:', deductError);
+          return res.status(402).json({ error: 'Insufficient credits or deduction failed. Request aborted.' });
+        }
+      }
+
+      // Final History Log
+      await supabase.from('search_history').insert({
+        user_id: userId, module: node.module, action: node.action, query: input,
+        case_id: caseId || null, cost: shouldChargeCredits ? (node.credit_cost || 0) : 0,
+        status: 'success', node_id: nodeId, latency: latency,
+        result_summary: {
+          preview: JSON.stringify(finalData).substring(0, 300),
+          fields: Object.keys(finalData?.data?.[0] || finalData || {}).length
+        }
+      })
 
       return res.status(200).json({ 
         data: finalData, 
         latency, 
         nodeName: node.name, 
-        creditsCharged: shouldChargeCredits ? node.credit_cost : 0,
-        warning: creditWarning
+        creditsCharged: shouldChargeCredits ? node.credit_cost : 0 
       })
 
     } catch (apiErr: any) {
       latency = Date.now() - startTime
-      console.error(`[PROXY] Global Fetch Exception for nodeId ${nodeId}:`, apiErr.message);
-      
-      try {
-        await supabase.from('search_history').insert({
-          user_id: userId,
-          module: node.module,
-          action: node.action,
-          query: input,
-          case_id: caseId || null,
-          cost: 0,
-          status: 'failed',
-          node_id: nodeId,
-          latency: latency,
-          result_summary: { preview: `Error: ${apiErr.message}`, fields: 0 }
-        })
-      } catch (e) { console.error('[PROXY] Error history log failed', e); }
-      
-      // Return a more user-friendly error instead of raw technical fault
-      return res.status(500).json({ 
-        error: 'Internal error contacting intelligence node', 
-        nodeId: nodeId 
+      await supabase.from('search_history').insert({
+        user_id: userId, module: node.module, action: node.action, query: input,
+        case_id: caseId || null, cost: 0, status: 'failed', node_id: nodeId,
+        latency: latency, result_summary: { preview: `Fetch Error: ${apiErr.message}`, fields: 0 }
       })
+      return res.status(500).json({ error: 'Failed to contact intelligence node' })
     }
-
   } catch (err: any) {
-    console.error('[PROXY] Outer Catch Fault:', err);
     return res.status(500).json({ error: 'Internal server error' })
   }
 }
-
-
-
