@@ -112,7 +112,6 @@ const DynamicIcon = ({ name, className }: { name: string; className?: string }) 
   return <IconComponent className={className} />;
 };
 
-
 const LevelAccessControl = () => {
   const { level } = useParams<{ level: string }>();
   const navigate = useNavigate();
@@ -217,8 +216,13 @@ const LevelAccessControl = () => {
       if (error) throw error;
       
       // If the admin is updating their own level, refresh immediately
-      if (profile && normalizedLevel === ('L' + profile.level)) {
-        await refreshProfile();
+      const profileLevel = profile?.level ? (String(profile.level).startsWith('L') ? profile.level : `L${profile.level}`) : null;
+      if (profile && normalizedLevel === profileLevel) {
+        try {
+          await refreshProfile();
+        } catch (err) {
+          console.error("[ACCESS] Post-save profile refresh failed", err);
+        }
       }
       
       toast.success(`Access Matrix for ${normalizedLevel} Synchronized to DB`);

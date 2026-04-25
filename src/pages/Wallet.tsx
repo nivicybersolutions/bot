@@ -51,53 +51,87 @@ const WalletPage = () => {
   }, [profile?.id]);
 
   const handlePayment = async (plan: any) => {
+    if (!profile?.id) {
+      toast.error("Please login to continue");
+      return;
+    }
+
     setIsProcessing(true);
     const toastId = toast.loading(`Initializing Secure Payment to add ${plan.credits || plan.monthlyCredits} credits...`);
     
     try {
-      // RAZERPAY BRIDGE PLACEHOLDER
-      // In production, we trigger window.Razorpay here.
-      // For now, we simulate a successful transaction after 2 seconds.
-      setTimeout(async () => {
-        try {
-          // If Top-up
-          if (plan.credits) {
-             const { error } = await supabase.rpc('add_credits', { 
-               p_user_id: profile?.id, 
-               p_amount: plan.credits 
-             });
-             if (error) throw error;
-          } 
-          // If Subscription
-          else if (plan.monthlyCredits) {
-             const { error } = await supabase.rpc('activate_subscription', { 
-               p_user_id: profile?.id, 
-               p_level: plan.level,
-               p_bonus_credits: plan.monthlyCredits
-             });
-             if (error) throw error;
+      // 1. Create Order on Server
+      const orderRes = await fetch('/api/payments/create-order', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          amount: plan.price,
+          currency: 'INR',
+          receipt: `rcpt_${profile.id.substring(0, 8)}_${Date.now()}`
+        })
+      });
+
+      if (!orderRes.ok) {
+        const errorData = await orderRes.json();
+        throw new Error(errorData.error || "Order Creation Failed");
+      }
+
+      const order = await orderRes.json();
+
+      // 2. Initialize Razorpay Checkout
+      const options = {
+        key: import.meta.env.VITE_RAZORPAY_KEY_ID,
+        amount: order.amount,
+        currency: order.currency,
+        name: "Cyber Chitragupta",
+        description: `Purchase of ${plan.credits || plan.monthlyCredits} CC - ${plan.tag || plan.label}`,
+        order_id: order.id,
+        handler: async (response: any) => {
+          const verifyToastId = toast.loading("Verifying Payment Protocol...", { id: toastId });
+          try {
+            const verifyRes = await fetch('/api/payments/verify-payment', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+                userId: profile.id,
+                plan: plan
+              })
+            });
+
+            if (!verifyRes.ok) throw new Error("Payment Verification Failed");
+
+            await fetchProfile(profile.id);
+            toast.success("Intelligence Credits Synchronized.", { id: verifyToastId });
+            setIsProcessing(false);
+          } catch (err: any) {
+            toast.error("Handshake Verification Fault: " + err.message, { id: verifyToastId });
+            setIsProcessing(false);
           }
-
-          // Log payment record
-          await supabase.from('payments').insert({
-            user_id: profile?.id,
-            amount: plan.price,
-            credits_added: plan.credits || plan.monthlyCredits,
-            plan_name: plan.tag || plan.label,
-            status: 'completed'
-          });
-
-          await fetchProfile(profile?.id || "");
-          toast.success("Transaction Synchronized. Wallet Updated.", { id: toastId });
-          setIsProcessing(false);
-        } catch (err: any) {
-          toast.error("Internal Transaction Error (RPC)", { id: toastId });
-          setIsProcessing(false);
+        },
+        prefill: {
+          name: profile.full_name,
+          email: profile.email,
+          contact: profile.phone
+        },
+        theme: {
+          color: "#00FFA3"
+        },
+        modal: {
+          ondismiss: () => {
+            setIsProcessing(false);
+            toast.dismiss(toastId);
+          }
         }
-      }, 2000);
+      };
+
+      const rzp = new (window as any).Razorpay(options);
+      rzp.open();
 
     } catch (err: any) {
-      toast.error("Payment Handshake Failed.", { id: toastId });
+      toast.error("Payment Handshake Failed: " + err.message, { id: toastId });
       setIsProcessing(false);
     }
   };

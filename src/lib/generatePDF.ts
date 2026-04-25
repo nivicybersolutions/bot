@@ -1,0 +1,248 @@
+import jsPDF from 'jspdf'
+import autoTable from 'jspdf-autotable'
+
+interface Profile {
+  full_name?: string;
+  role?: string;
+  department?: string;
+  email?: string;
+  phone?: string;
+  hardware_uid?: string;
+}
+
+// CLASSIC EXECUTIVE PALETTE
+const NAVY = [2, 28, 68] as [number, number, number]      
+const GOLD = [184, 134, 11] as [number, number, number]     
+const IVORY = [252, 251, 245] as [number, number, number]   
+const TEXT_MAIN = [15, 20, 35] as [number, number, number]   
+const TEXT_MUTED = [100, 105, 120] as [number, number, number] 
+
+const flattenObject = (obj: any, prefix = ''): [string, string][] => {
+  if (obj === null || obj === undefined) return []
+  if (Array.isArray(obj)) {
+    return obj.flatMap((item, index) => flattenObject(item, prefix ? `${prefix}[${index}]` : `[${index}]`))
+  }
+  if (typeof obj === 'object') {
+    return Object.entries(obj).flatMap(([key, value]) => {
+      const fullKey = prefix ? `${prefix} - ${key}` : key
+      if (Array.isArray(value)) return (value as any[]).flatMap((item, index) => flattenObject(item, `${fullKey}[${index}]`))
+      if (value && typeof value === 'object') return flattenObject(value, fullKey)
+      return [[fullKey.toUpperCase().replace(/_/g, ' '), (value === null || value === undefined || value === '') ? 'N/A' : String(value)]] as [string, string][]
+    })
+  }
+  return [[prefix.toUpperCase().replace(/_/g, ' '), String(obj)]]
+}
+
+const addClassicElements = (doc: jsPDF, pageW: number, pageH: number, logoBase64: string, user: any, skipBackground = false) => {
+  // 1. PREMIUM BACKGROUND
+  if (!skipBackground) {
+    doc.setFillColor(...IVORY)
+    doc.rect(0, 0, pageW, pageH, 'F')
+  }
+
+  // 2. DOUBLE GOLD PAGE BORDER (Classic Touch)
+  doc.setDrawColor(...GOLD)
+  doc.setLineWidth(0.4)
+  doc.rect(5, 5, pageW - 10, pageH - 10, 'S')
+  doc.setLineWidth(0.15)
+  doc.rect(6.2, 6.2, pageW - 12.4, pageH - 12.4, 'S')
+
+  // 3. ROYAL WATERMARK
+  if (logoBase64) {
+    doc.saveGraphicsState()
+    doc.setGState(new (doc as any).GState({ opacity: 0.025 }))
+    try {
+      doc.addImage(logoBase64, 'PNG', pageW/2 - 45, pageH/2 - 45, 90, 90)
+    } catch (e) { console.warn(e) }
+    doc.restoreGraphicsState()
+  }
+
+  // 4. EXECUTIVE HEADER
+  doc.setFillColor(...NAVY)
+  doc.rect(5, 5, pageW - 10, 30, 'F')
+  
+  // GOLD ACCENT
+  doc.setFillColor(...GOLD)
+  doc.rect(5, 34.5, pageW - 10, 0.8, 'F')
+
+  if (logoBase64) {
+    try { doc.addImage(logoBase64, 'PNG', 12, 8, 24, 24) } catch (e) { console.warn(e) }
+  }
+
+  // TITLE
+  doc.setFont('times', 'bold')
+  doc.setFontSize(18)
+  doc.setTextColor(255, 255, 255)
+  doc.text('CYBER CHITRAGUPTA', pageW/2 + 10, 16, { align: 'center' })
+  
+  doc.setFont('helvetica', 'normal')
+  doc.setFontSize(8.5)
+  doc.setTextColor(...GOLD)
+  doc.text('CLASSIC INTELLIGENCE DOSSIER  |  SUPREME EXECUTIVE PROTOCOL', pageW/2 + 10, 23, { align: 'center' })
+
+  // TOP SECRET SEAL
+  doc.setDrawColor(...GOLD)
+  doc.setLineWidth(0.5)
+  doc.roundedRect(pageW - 48, 10, 38, 12, 1, 1, 'S')
+  doc.setFontSize(9)
+  doc.setTextColor(...GOLD)
+  doc.setFont('helvetica', 'bold')
+  doc.text('TOP SECRET', pageW - 29, 17.5, { align: 'center' })
+
+  // 5. FOOTER (Hard Margin Fix)
+  doc.setFillColor(248, 247, 242)
+  doc.rect(5, pageH - 18, pageW - 10, 13, 'F')
+  doc.setDrawColor(...NAVY)
+  doc.setLineWidth(0.6)
+  doc.line(5, pageH - 18, pageW - 5, pageH - 18)
+
+  doc.setFontSize(7)
+  doc.setTextColor(...NAVY)
+  doc.setFont('times', 'bold')
+  doc.text('CYBER CHITRAGUPTA AUTHENTICATED INTELLIGENCE  |  CERTIFIED SECURE', pageW/2, pageH - 12.5, { align: 'center' })
+  
+  doc.setFontSize(6)
+  doc.setTextColor(...TEXT_MUTED)
+  doc.setFont('helvetica', 'normal')
+  doc.text(
+    `EXTRACTED: ${new Date().toLocaleString()}  |  OPERATOR: ${user?.full_name?.toUpperCase() ?? 'CLASSIFIED'}  |  SIGNATURE: ${user?.hardware_uid?.substring(0, 8) ?? 'UNBOUND'}`,
+    pageW/2, pageH - 8, { align: 'center' }
+  )
+}
+
+export async function generatePDF({ result, query, module, subModule, user, logoBase64 }: {
+  result: any; query: string; module: string; subModule: string; user: Profile; logoBase64: string;
+}) {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
+  const pageW = doc.internal.pageSize.getWidth()
+  const pageH = doc.internal.pageSize.getHeight()
+
+  addClassicElements(doc, pageW, pageH, logoBase64, user)
+
+  let y = 42
+
+  // ── SECTION: OFFICER AUTHENTICATION ──
+  doc.setFillColor(...GOLD)
+  doc.rect(12, y, pageW - 24, 7, 'F')
+  doc.setFontSize(8.5)
+  doc.setTextColor(255, 255, 255)
+  doc.setFont('times', 'bold')
+  doc.text('I. AUTHORIZING OFFICER IDENTIFICATION', 17, y + 5)
+  
+  doc.setFillColor(255, 255, 255)
+  doc.rect(12, y + 7, pageW - 24, 45, 'F')
+  doc.setDrawColor(...GOLD)
+  doc.setLineWidth(0.3)
+  doc.rect(12, y + 7, pageW - 24, 45, 'S')
+
+  const officerData = [
+    ['AUTHORIZING AGENT', user.full_name ?? 'CLASSIFIED'],
+    ['CLEARANCE ROLE', (user.role ?? 'LEVEL_ALPHA').toUpperCase()],
+    ['DEPARTMENT UNIT', user.department ?? 'SYSTEMS_INTEL'],
+    ['SECURE EMAIL', user.email ?? 'ENCRYPTED_NODE'],
+    ['HARDWARE SIGNATURE', user.hardware_uid ? user.hardware_uid.substring(0, 16) + '...' : 'UNBOUND'],
+    ['SESSION TIMESTAMP', new Date().toLocaleString()],
+  ]
+
+  let oy = y + 14
+  officerData.forEach(([label, value]) => {
+    doc.setFontSize(7)
+    doc.setTextColor(...TEXT_MUTED)
+    doc.setFont('helvetica', 'normal')
+    doc.text(label, 18, oy)
+    doc.setTextColor(...NAVY)
+    doc.setFont('helvetica', 'bold')
+    doc.text(String(value), 85, oy)
+    oy += 5.5
+  })
+
+  y += 58
+
+  // ── SECTION: TARGET PROFILE ──
+  doc.setFillColor(...NAVY)
+  doc.rect(12, y, pageW - 24, 7, 'F')
+  doc.setFontSize(8.5)
+  doc.setTextColor(255, 255, 255)
+  doc.setFont('times', 'bold')
+  doc.text('II. TARGET INTELLIGENCE PARAMETERS', 17, y + 5)
+  
+  doc.setFillColor(255, 255, 255)
+  doc.rect(12, y + 7, pageW - 24, 30, 'F')
+  doc.setDrawColor(...NAVY)
+  doc.rect(12, y + 7, pageW - 24, 30, 'S')
+
+  const targetData = [
+    ['INTEL QUERY', query],
+    ['DOMAIN MODULE', module.toUpperCase()],
+    ['ACTIVE PROTOCOL', subModule.toUpperCase()],
+    ['EXTRACTION STATUS', 'VERIFIED_SUCCESS'],
+  ]
+
+  let ty = y + 14
+  targetData.forEach(([label, value]) => {
+    doc.setFontSize(7)
+    doc.setTextColor(...TEXT_MUTED)
+    doc.setFont('helvetica', 'normal')
+    doc.text(label, 18, ty)
+    doc.setTextColor(...TEXT_MAIN)
+    doc.setFont('helvetica', 'bold')
+    doc.text(String(value), 85, ty)
+    ty += 5.5
+  })
+
+  y += 42
+
+  // ── SECTION: INTELLIGENCE FINDINGS ──
+  const rows = flattenObject(result)
+
+  autoTable(doc, {
+    startY: y,
+    head: [['PARAMETER NODE', 'EXTRACTION CONTENT']],
+    body: rows,
+    theme: 'grid',
+    // FIX OVERLAY: Set explicit margins
+    margin: { top: 40, bottom: 25, left: 12, right: 12 },
+    styles: {
+      fontSize: 8,
+      cellPadding: 3.5,
+      textColor: [...TEXT_MAIN],
+      fillColor: [255, 255, 255],
+      lineColor: [210, 210, 200],
+      lineWidth: 0.1,
+      font: 'helvetica'
+    },
+    headStyles: {
+      fillColor: [...NAVY],
+      textColor: [255, 255, 255],
+      fontStyle: 'bold',
+      fontSize: 8.5
+    },
+    alternateRowStyles: {
+      fillColor: [252, 251, 248]
+    },
+    columnStyles: {
+      0: { cellWidth: 75, textColor: [...NAVY], fontStyle: 'bold' },
+      1: { cellWidth: 'auto', textColor: [...TEXT_MAIN] }
+    },
+    didDrawPage: (data) => { 
+      addClassicElements(doc, pageW, pageH, logoBase64, user, true) 
+      // PAGE NUMBER (Classic Gold)
+      doc.setFontSize(7)
+      doc.setTextColor(...GOLD)
+      doc.setFont('times', 'bold')
+      doc.text(`SUPREME SUMMARY - PAGE ${doc.getNumberOfPages()}`, pageW - 12, pageH - 8, { align: 'right' })
+    }
+  })
+
+  const dateStr = new Date().toISOString().split('T')[0].replace(/-/g, '')
+  const filename = `CC_SUPREME_DOSSIER_${module.toUpperCase()}_${query}_${dateStr}.pdf`
+  
+  const pdfOutput = doc.output('datauristring')
+  const link = document.createElement('a')
+  link.setAttribute('href', pdfOutput)
+  link.setAttribute('download', filename)
+  link.setAttribute('target', '_self')
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+}

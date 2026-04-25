@@ -1,62 +1,84 @@
 import { useState, useEffect } from "react";
-import { X, Save, Shield, Globe, Key, Database, Zap, Cpu, Server } from "lucide-react";
+import { X, Save, Globe, Key, Database, Zap } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 
+export interface NodeConfig {
+  id?: string;
+  name: string;
+  url: string;
+  key: string;
+  method: string;
+  module: string;
+  action: string;
+  node_type: string;
+  auth_type: string;
+  credit_cost: number;
+  key_param: string;
+  input_param: string;
+  headers?: Record<string, string>;
+  body_template?: string;
+  base_url?: string;
+}
+
 interface NodeModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (nodeData: any) => Promise<void>;
-  initialData?: any;
+  onSave: (nodeData: NodeConfig) => Promise<void>;
+  initialData?: Partial<NodeConfig>;
 }
 
-export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalProps) => {
-  const [formData, setFormData] = useState<any>({
-    name: "",
-    url: "",
-    key: "",
-    method: "GET",
-    module: "",
-    action: "",
-    node_type: "proxy",
-    auth_type: "bearer",
-    credit_cost: 5,
-    key_param: "key",
-    input_param: "term",
-    ...initialData
-  });
+const DEFAULT_NODE_FORM: NodeConfig = {
+  name: "",
+  url: "",
+  key: "",
+  method: "GET",
+  module: "",
+  action: "",
+  node_type: "proxy",
+  auth_type: "bearer",
+  credit_cost: 5,
+  key_param: "key",
+  input_param: "term"
+};
 
+export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalProps) => {
+  const [formData, setFormData] = useState<NodeConfig>(DEFAULT_NODE_FORM);
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (initialData) {
-      setFormData({ ...initialData });
-    } else {
-      setFormData({
-        name: "",
-        url: "",
-        key: "",
-        method: "GET",
-        module: "",
-        action: "",
-        node_type: "proxy",
-        auth_type: "bearer",
-        credit_cost: 5,
-        key_param: "key",
-        input_param: "term"
-      });
+    if (isOpen) {
+      if (initialData) {
+        setFormData({ ...DEFAULT_NODE_FORM, ...initialData });
+      } else {
+        setFormData(DEFAULT_NODE_FORM);
+      }
+      setError(null);
     }
   }, [initialData, isOpen]);
+
+  useEffect(() => {
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    if (isOpen) {
+      window.addEventListener('keydown', handleEscape);
+    }
+    return () => window.removeEventListener('keydown', handleEscape);
+  }, [isOpen, onClose]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
+    setError(null);
     try {
       await onSave(formData);
       onClose();
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
+      setError(err.message || String(err));
     } finally {
       setSaving(false);
     }
@@ -77,6 +99,9 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
             initial={{ opacity: 0, scale: 0.95, y: 20 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 20 }}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="nodeModalTitle"
             className="relative w-full max-w-2xl bg-[#0d0d12] border border-white/10 rounded-[2.5rem] shadow-2xl overflow-hidden"
           >
             <div className="p-8 border-b border-white/5 flex items-center justify-between bg-white/[0.02]">
@@ -85,7 +110,7 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
                   <Zap className="w-6 h-6 text-primary" />
                 </div>
                 <div>
-                  <h2 className="text-xl font-black text-white uppercase tracking-tight">
+                  <h2 id="nodeModalTitle" className="text-xl font-black text-white uppercase tracking-tight">
                     {initialData ? 'Synchronize Vector' : 'Establish New Handshake'}
                   </h2>
                   <p className="text-[10px] text-muted-foreground uppercase font-black tracking-[0.3em] opacity-40">Intelligence Node Configuration</p>
@@ -96,7 +121,12 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="p-8 space-y-8 max-h-[75vh] overflow-y-auto no-scrollbar">
+            <form id="node-modal-form" onSubmit={handleSubmit} className="p-8 space-y-8 max-h-[75vh] overflow-y-auto no-scrollbar">
+              {error && (
+                <div className="p-4 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 text-xs font-bold uppercase tracking-widest animate-in fade-in slide-in-from-top-1">
+                  Handshake Failed: {error}
+                </div>
+              )}
               {/* SECTION 1: IDENTITY */}
               <div className="space-y-4">
                 <div className="flex items-center gap-3 mb-2">
@@ -139,7 +169,11 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
                     <Input 
                       type="number"
                       value={formData.credit_cost} 
-                      onChange={e => setFormData({...formData, credit_cost: parseInt(e.target.value)})}
+                      onChange={e => {
+                        const val = parseInt(e.target.value, 10);
+                        setFormData({...formData, credit_cost: isNaN(val) ? 0 : val});
+                        if (error) setError(null);
+                      }}
                       className="bg-white/[0.03] border-white/10 h-11 text-xs rounded-xl focus:ring-1 focus:ring-primary/50 transition-all text-primary font-bold" 
                     />
                   </div>
@@ -252,7 +286,8 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
                 Abort
               </Button>
               <Button 
-                onClick={handleSubmit} 
+                form="node-modal-form"
+                type="submit"
                 disabled={saving}
                 className="bg-primary text-black rounded-2xl px-10 h-12 text-[10px] font-black uppercase tracking-[0.2em] shadow-xl shadow-primary/20"
               >

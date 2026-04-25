@@ -21,6 +21,7 @@ export interface DatabaseProfile {
   created_at: string;
   ncs_id?: string;
   id_proof_url?: string;
+  hardware_uid?: string;
 }
 
 interface AuthContextType {
@@ -36,6 +37,7 @@ interface AuthContextType {
   fetchProfile: (userId: string) => Promise<DatabaseProfile | null>;
   updateProfile: (updates: Partial<DatabaseProfile>) => Promise<{ error: Error | null }>;
   refreshProfile: () => Promise<void>;
+  optimisticUpdateCredits: (newCredits: number) => void;
 }
 
 const AuthContext = createContext<AuthContextType>({} as AuthContextType);
@@ -80,7 +82,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (isMounted) setIsLoading(false);
     }, 6000);
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
+    const { data: { subscription: authSubscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
       try {
         if (session?.user) {
           setUser(session.user);
@@ -98,10 +100,39 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
 
     return () => {
-      subscription.unsubscribe();
+      authSubscription.unsubscribe();
       clearTimeout(failSafeTimer);
     };
   }, []);
+
+  // ─── REALTIME PROFILE SUBSCRIPTION ─────────────────────────────
+  // This effect ensures that any changes to the profile (like credit deductions)
+  // are reflected in the UI immediately without a manual refresh.
+  useEffect(() => {
+    if (!user?.id) return;
+
+    const channel = supabase
+      .channel(`profile-updates-${user.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'profiles',
+          filter: `id=eq.${user.id}`
+        },
+        (payload) => {
+          console.log("[AUTH] Live Profile Update Received:", payload.new);
+          // Only update the fields that changed to maintain stability
+          setProfile(prev => prev ? { ...prev, ...payload.new } : (payload.new as DatabaseProfile));
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [user?.id]);
 
   const fetchProfile = async (userId: string) => {
     try {
@@ -109,7 +140,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const [{ data: adminData }, { data: profileData }, { data: accessData }] = await Promise.race([
         Promise.all([
           supabase.from("admins").select("*").eq("id", userId).maybeSingle(),
-          supabase.from("profiles").select("*").eq("id", userId).maybeSingle(),
+          supabase.from("profiles").select("*, hardware_uid").eq("id", userId).maybeSingle(),
           supabase.from("access_control").select("*")
         ]),
         new Promise<any[]>((_, reject) => setTimeout(() => reject(new Error("Timeout")), 4000))
@@ -122,12 +153,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         finalProfile = {
           id: adminData.id,
           full_name: adminData.full_name || "Master Admin",
-          phone: adminData.phone || "",
+          phone: adminData.phone || profileData?.phone || "",
           role: "digital_forensic" as UserRole,
           level: 3 as UserLevel,
           status: "active" as UserStatus,
           is_admin: true,
-          credits: 1000000,
+          credits: profileData?.credits ?? 1000000,
+          hardware_uid: profileData?.hardware_uid || "",
           created_at: adminData.created_at
         };
         const p = accessData?.find((r: any) => r.level === 'L3');
@@ -268,7 +300,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (error) throw error;
       
       // Refresh local profile state
-      await fetchProfile(user.id);
+      try {
+        await fetchProfile(user.id);
+      } catch (profileErr: any) {
+        console.error("[AUTH] Profile refresh failed during update:", profileErr.message);
+        // We don't throw here to avoid failing the update operation if it succeeded in DB
+      }
       
       return { error: null };
     } catch (error: any) {
@@ -278,7 +315,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
   const refreshProfile = async () => {
     if (user) {
-      await fetchProfile(user.id);
+      try {
+        await fetchProfile(user.id);
+      } catch (err: any) {
+        console.error("[AUTH] Profile refresh handshake failed:", err.message);
+        if (err.message?.includes('NODE_MISMATCH') || err.message?.includes('HARDWARE_BLOCKED')) {
+          toast.error("Hardware Protocol Violation. Session Terminated.");
+          await logout();
+        }
+      }
+    }
+  };
+  const optimisticUpdateCredits = (newCredits: number) => {
+    if (profile) {
+      setProfile({ ...profile, credits: newCredits });
     }
   };
 
@@ -335,7 +385,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, profile, permissions, isLoading, signInWithPassword, signUp, sendOtp, verifyOtp, logout, fetchProfile, updateProfile, refreshProfile }}>
+    <AuthContext.Provider value={{ user, profile, permissions, isLoading, signInWithPassword, signUp, sendOtp, verifyOtp, logout, fetchProfile, updateProfile, refreshProfile, optimisticUpdateCredits }}>
       {children}
     </AuthContext.Provider>
   );

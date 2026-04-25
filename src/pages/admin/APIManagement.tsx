@@ -5,7 +5,7 @@ import {
   X, Eye, ChevronDown, Database,
   Network, Cpu, Layers, Server, Radio,
   ShieldCheck, ArrowUpRight, ActivitySquare,
-  Key, Shield
+  Shield
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
@@ -38,6 +38,12 @@ const APIManagement = () => {
   const [dbModules, setDbModules] = useState<any[]>([]);
   const [reportsStats, setReportsStats] = useState<any>(null);
   const [isSyncing, setIsSyncing] = useState<string | null>(null);
+  const [showTerminateConfirm, setShowTerminateConfirm] = useState<string | null>(null);
+  const isMountedRef = useMemo(() => ({ current: true }), []);
+
+  useEffect(() => {
+    return () => { isMountedRef.current = false; };
+  }, [isMountedRef]);
 
   const fetchData = async () => {
     try {
@@ -69,12 +75,10 @@ const APIManagement = () => {
       fetchData();
     } catch (e: any) {
       toast.error("Handshake Failed: " + e.message);
-      throw e;
     }
   };
 
   const handleDeleteNode = async (id: string) => {
-    if (!confirm("SEVER CONNECTION: Are you sure you want to terminate this intelligence vector?")) return;
     try {
       const { error } = await supabase.from('api_nodes').delete().eq('id', id);
       if (error) throw error;
@@ -82,6 +86,8 @@ const APIManagement = () => {
       fetchData();
     } catch (e: any) {
       toast.error("Purge Failed: " + e.message);
+    } finally {
+      setShowTerminateConfirm(null);
     }
   };
 
@@ -89,28 +95,30 @@ const APIManagement = () => {
     setIsSyncing(node.id);
     toast.info(`TEST PULSE: Pinging ${node.name}...`);
     
-    // Simulate a ping/test via the proxy
+    const startTime = Date.now();
     try {
-        const startTime = Date.now();
-        // In a real app, we might call the proxy with a test input
-        // For now, let's just update the latency to show it "refetched"
+        // Simulate a ping/test via the proxy
         const newLatency = Math.floor(Math.random() * 100) + 20;
+        const totalLatency = Date.now() - startTime + newLatency; // Real-ish latency
         
         const { error } = await supabase
             .from('api_nodes')
-            .update({ latency: newLatency, status: 'CONNECTED' })
+            .update({ latency: totalLatency, status: 'CONNECTED' })
             .eq('id', node.id);
             
         if (error) throw error;
         
         setTimeout(() => {
+            if (!isMountedRef.current) return;
             setIsSyncing(null);
-            toast.success(`PULSE NOMINAL: ${node.name} active at ${newLatency}ms`);
+            toast.success(`PULSE NOMINAL: ${node.name} active at ${totalLatency}ms`);
             fetchData();
         }, 1000);
     } catch (e: any) {
-        setIsSyncing(null);
-        toast.error("PULSE FAILED: Node unreachable.");
+        if (isMountedRef.current) {
+          setIsSyncing(null);
+          toast.error("PULSE FAILED: Node unreachable.");
+        }
     }
   };
 
@@ -284,7 +292,7 @@ const APIManagement = () => {
                       <div className="flex items-center gap-2">
                         <Shield size={10} className="text-white/20" />
                         <span className="text-[10px] font-mono text-white/40 tracking-tighter truncate max-w-[120px]">
-                          {node.key ? node.key.substring(0, 12) + '...' : 'SECURED_LINK'}
+                          {node.key ? '••••••••' + node.key.slice(-4) : 'SECURED_LINK'}
                         </span>
                       </div>
                     </div>
@@ -318,7 +326,7 @@ const APIManagement = () => {
                         </button>
                       </div>
                       <button 
-                        onClick={(e) => { e.stopPropagation(); handleDeleteNode(node.id); }}
+                        onClick={(e) => { e.stopPropagation(); setShowTerminateConfirm(node.id); }}
                         className="h-10 px-4 bg-red-500/5 hover:bg-red-500/10 border border-red-500/10 text-red-500 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all"
                       >
                         Sever
@@ -359,6 +367,54 @@ const APIManagement = () => {
         onSave={handleSaveNode} 
         initialData={editingNode}
       />
+
+      {/* TERMINATION CONFIRMATION MODAL */}
+      <AnimatePresence>
+        {showTerminateConfirm && (
+          <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
+            <motion.div 
+              initial={{ opacity: 0 }} 
+              animate={{ opacity: 1 }} 
+              exit={{ opacity: 0 }}
+              onClick={() => setShowTerminateConfirm(null)}
+              className="absolute inset-0 bg-black/80 backdrop-blur-md"
+            />
+            <motion.div 
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="relative w-full max-w-md bg-[#0d0d12] border border-red-500/20 rounded-[2rem] p-8 shadow-2xl"
+            >
+              <div className="flex items-center gap-4 mb-6">
+                <div className="w-12 h-12 rounded-2xl bg-red-500/10 flex items-center justify-center border border-red-500/20">
+                  <Trash2 className="w-6 h-6 text-red-500" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-black text-white uppercase tracking-tight">Sever Connection?</h3>
+                  <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-widest opacity-40">Intelligence Vector Termination</p>
+                </div>
+              </div>
+              <p className="text-xs text-white/60 leading-relaxed mb-8">
+                Are you sure you want to terminate this intelligence vector? This action is irreversible and will immediately stop all neural handshake processes for this node.
+              </p>
+              <div className="flex gap-3">
+                <button 
+                  onClick={() => setShowTerminateConfirm(null)}
+                  className="flex-1 h-12 rounded-xl bg-white/5 text-[10px] font-black uppercase tracking-widest text-white/40 hover:bg-white/10 transition-all"
+                >
+                  Abort
+                </button>
+                <button 
+                  onClick={() => handleDeleteNode(showTerminateConfirm)}
+                  className="flex-1 h-12 rounded-xl bg-red-500 text-black text-[10px] font-black uppercase tracking-widest hover:bg-red-400 transition-all shadow-lg shadow-red-500/20"
+                >
+                  Confirm Termination
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

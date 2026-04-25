@@ -39,7 +39,7 @@ const buildFinalUrl = (
     return `${baseUrl}${sep}${keyParam}=${safeKey}&${inputParam}=${safeInput}`
   }
   
-  return (nodeUrl || '')
+  const resultUrl = (nodeUrl || '')
     .replace('{term}', safeInput)
     .replace('{{input}}', safeInput)
     .replace('{input}', safeInput)
@@ -47,7 +47,22 @@ const buildFinalUrl = (
     .replace('{query}', safeInput)
     .replace('{key}', safeKey)
     .replace('{api_key}', safeKey)
-    .replace('{token}', safeKey)
+    .replace('{token}', safeKey);
+
+  // Auto-inject key if present but not in URL template
+  const hasKeyInUrl = resultUrl.toLowerCase().includes('key=') || 
+                     resultUrl.toLowerCase().includes('api_key=') || 
+                     resultUrl.toLowerCase().includes('token=') ||
+                     resultUrl.includes('{key}') ||
+                     resultUrl.includes('{api_key}') ||
+                     resultUrl.includes('{token}');
+                     
+  if (apiKey && !hasKeyInUrl && nodeType !== 'key') {
+    const separator = resultUrl.includes('?') ? '&' : '?';
+    return `${resultUrl}${separator}${keyParam}=${safeKey}`;
+  }
+
+  return resultUrl;
 }
 
 export default async function handler(
@@ -115,10 +130,14 @@ export default async function handler(
     // Resolve Body if POST
     let resolvedBody: string | undefined = undefined;
     if (node.method && node.method !== 'GET' && node.method !== 'HEAD' && node.body_template) {
+      const safeKey = node.key ? encodeURIComponent(node.key) : '';
       resolvedBody = node.body_template
         .replace('{term}', input)
         .replace('{{input}}', input)
-        .replace('{input}', input);
+        .replace('{input}', input)
+        .replace('{key}', safeKey)
+        .replace('{api_key}', safeKey)
+        .replace('{token}', safeKey);
     }
 
     const commonHeaders = {
@@ -130,6 +149,9 @@ export default async function handler(
       ...(node.headers && typeof node.headers === 'object' ? node.headers : {})
     };
 
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 30000); // 30s timeout
+
     try {
       const primaryRes = await fetch(primaryUrl, { 
         method: node.method || 'GET',
@@ -137,8 +159,10 @@ export default async function handler(
           'Content-Type': 'application/json',
           ...commonHeaders
         },
-        body: resolvedBody
+        body: resolvedBody,
+        signal: controller.signal
       })
+      clearTimeout(timeout);
 
       const contentType = primaryRes.headers.get('content-type') || '';
       
@@ -175,14 +199,19 @@ export default async function handler(
             node.input_param || 'term',
             input
           )
+          const backupController = new AbortController();
+          const backupTimeout = setTimeout(() => backupController.abort(), 30000);
+          
           const backupRes = await fetch(backupUrl, { 
             method: node.method || 'GET',
             headers: {
               'Content-Type': 'application/json',
               ...commonHeaders
             },
-            body: resolvedBody
+            body: resolvedBody,
+            signal: backupController.signal
           })
+          clearTimeout(backupTimeout);
           
           const backupContentType = backupRes.headers.get('content-type') || '';
           let backupData;
@@ -245,14 +274,20 @@ export default async function handler(
         }
       }
 
+      let creditWarning: string | null = null;
       // Deduct credits only if real data returned
       if (shouldChargeCredits && userId && node.credit_cost > 0) {
         try {
-          await supabase.rpc('deduct_credits', {
+          const { error: deductError } = await supabase.rpc('deduct_credits', {
             p_user_id: userId,
             p_amount: node.credit_cost
           })
-        } catch (e) { console.error('[PROXY] Credit deduction failed', e); }
+          if (deductError) throw deductError;
+        } catch (e) { 
+          console.error('[PROXY] Credit deduction failed', e);
+          creditWarning = "Credit deduction failed. Please check balance.";
+          // In a real app, you'd enqueue a reconciliation job here
+        }
       }
 
       // Final log
@@ -274,7 +309,13 @@ export default async function handler(
         })
       } catch (e) { console.error('[PROXY] Final history log failed', e); }
 
-      return res.status(200).json({ data: finalData, latency, nodeName: node.name, creditsCharged: shouldChargeCredits ? node.credit_cost : 0 })
+      return res.status(200).json({ 
+        data: finalData, 
+        latency, 
+        nodeName: node.name, 
+        creditsCharged: shouldChargeCredits ? node.credit_cost : 0,
+        warning: creditWarning
+      })
 
     } catch (apiErr: any) {
       latency = Date.now() - startTime
@@ -297,15 +338,14 @@ export default async function handler(
       
       // Return a more user-friendly error instead of raw technical fault
       return res.status(500).json({ 
-        error: 'Intelligence Handshake Fault', 
-        details: apiErr.message,
+        error: 'Internal error contacting intelligence node', 
         nodeId: nodeId 
       })
     }
 
   } catch (err: any) {
-    console.error('[PROXY] Outer Catch Fault:', err.message);
-    return res.status(500).json({ error: err.message })
+    console.error('[PROXY] Outer Catch Fault:', err);
+    return res.status(500).json({ error: 'Internal server error' })
   }
 }
 

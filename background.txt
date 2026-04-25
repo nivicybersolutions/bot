@@ -1,106 +1,97 @@
-SECTION 1: PROJECT OVERVIEW
+================================================================================
+CYBER CHITRAGUPTA: ARCHITECTURAL BLUEPRINT & OPERATIONAL MANUAL (v4.5)
+================================================================================
 
-Cyber Chitragupta is a high-performance OSINT Intelligence Platform designed for law enforcement and digital forensic units. It provides a tactical hub for gathering metadata from cross-domain vectors through a cinematic, cyberpunk-themed interface.
+SECTION 1: PROJECT MISSION & CORE IDENTITY
+------------------------------------------
+Cyber Chitragupta is a high-performance OSINT Intelligence Platform designed for Law Enforcement Agencies (LEA) and Digital Forensic units. It serves as a tactical hub for real-time metadata extraction from cross-domain vectors (Phone, Email, Vehicle, Corporate, UPI, etc.) through a premium, cinematic "Tactical Mainframe" interface.
 
-TECH STACK:
-- Core: React 18, TypeScript, Vite
-- Design System: Custom Premium Glassmorphism (Tailwind CSS)
-- Visuals: Three.js Neural Network (LightRays), Framer Motion
-- Infrastructure: Supabase (PostgreSQL), Vite/Express Proxy Middleware
-- Identity: Multi-Stage Secure Handshake (Frontend OTP Dispatch)
+CORE STACK:
+- UI Layer: React 18 + TypeScript + Vite
+- Aesthetics: Custom Glassmorphism 2.0 (Tailwind CSS + Framer Motion)
+- Neural Effects: Three.js Neural Network (LightRays) + CSS FloatGlow
+- Infrastructure: Supabase (PostgreSQL) + Edge Functions
+- Proxy Layer: Vite/Express Tactical Proxy (Middleware-based)
+- Sync Engine: Supabase Realtime (Postgres Changes)
 
-SECTION 2: CURRENT AUTHENTICATION ARCHITECTURE (CONFIRMED WORKING)
+SECTION 2: AUTHENTICATION PROTOCOL (SECURE HANDSHAKE V4)
+--------------------------------------------------------
+The system enforces a hardened 4-phase identity validation sequence to prevent unauthorized access and node hijacking:
 
-The "Secure Handshake V4" protocol is STABILIZED and fully operational:
 1. PHASE 1 (CREDENTIALS): Identity validation via `supabase.auth.signInWithPassword`.
-2. PHASE 2 (HARDWARE): Call to proxy `/api/auth/pre-login-check` to verify MAC/UID and lockout status. Mandatory for Agents (L1-L3), bypassed for Admins.
-3. PHASE 3 (CHALLENGE): Direct frontend dispatch of OTP via `supabase.auth.signInWithOtp` using the specialized payload: `options: { shouldCreateUser: false, data: {} }`.
-4. PHASE 4 (VERIFICATION): Frontend validation via `supabase.auth.verifyOtp` to establish session.
+2. PHASE 2 (HARDWARE): Verification of MAC Address/UID via `/api/auth/pre-login-check`. 
+   - Mandatory for Level 1-3 Operators.
+   - Bypassed for Admin clearance level.
+3. PHASE 3 (CHALLENGE): Frontend-dispatched OTP challenge via `supabase.auth.signInWithOtp`.
+   - Payload: `options: { shouldCreateUser: false }` to prevent account spoofing.
+4. PHASE 4 (VERIFICATION): OTP code verification via `supabase.auth.verifyOtp` to establish a secure browser session.
 
-FIXED CRITICALS:
-- RESOLVED: POST /v1/otp 500 Internal Server Error (Fixed via exact OTP payload structure).
-- RESOLVED: Google Fonts CSP Rendering Block (Fixed via global `style-src` and `font-src data:` updates in index.html, server/index.js, and vite.config.ts).
+SECTION 3: INTELLIGENCE PROXY & CREDIT ECONOMY
+----------------------------------------------
+Intelligence retrieval is managed via a central "Proxy Vector" to protect upstream API keys and enforce credit integrity.
 
-SECTION 3: RECENT OPERATIONAL UPDATES (ACTIVE STATUS)
+OPERATIONAL FLOW (SubModule Execution):
+1. INITIALIZATION: Handshake checks current balance vs submodule cost.
+2. PROXY VECTOR: Request routed to `/api-proxy` with secure target headers.
+3. ATOMIC DEDUCTION: Middleware executes Supabase RPC `deduct_credits` BEFORE the upstream call.
+   - If deduction fails (insufficient balance), the proxy rejects the request immediately.
+4. NODE HANDSHAKE: Proxy executes the intelligence query with the provider node.
+5. PAYLOAD SANITIZATION: Upstream results are scrubbed of provider branding and metadata before delivery.
+6. LIVE SYNC: UI performs an optimistic credit update, followed by a Realtime DB sync for consistency.
 
-- FRONTEND OTP DISPATCH: Optimized the login flow to handle Supabase Auth challenges directly in the browser, eliminating proxy mismatch errors.
-- TACTICAL CSP HARDENING: Implemented a multi-layer Content Security Policy that protects data integrity while allowing high-fidelity typography and neural visualizations.
-- API MANAGEMENT HUD: Finalized a premium 30/70 split operational hub with independent scrolling panels and tactical telemetry bars.
-- RECOVERY & SYNC: Fixed hardware recovery matrix and database sync triggers to support atomic identity binding.
+SECTION 4: FUNCTIONAL REGISTRY (A TO Z)
+---------------------------------------
 
-SECTION 4: FUNCTIONAL REGISTRY
+--- AUTH & IDENTITY ---
+- `signInWithPassword`: Validates primary credentials.
+- `sendOtp` / `verifyOtp`: Manages the 2FA identity challenge.
+- `getHardwareId`: Volatile WebGL/Canvas fingerprinting for hardware binding (Zero-storage).
+- `logout`: Purges session, local caches, and active neural nodes.
 
-- **Function**: `handleLoginSubmit`
-  - **System Action**: Validates primary credentials, enforces hardware node checks, and issues an OTP challenge via proxy.
-  - **Purpose**: To initiate the multi-stage "Secure Handshake" protocol for identity verification.
+--- PROFILE & REALTIME ---
+- `fetchProfile`: Syncs identity, hardware binding, and credit balance.
+- `refreshProfile`: Manual override to synchronize local state with DB.
+- `optimisticUpdateCredits`: Immediate UI feedback for credit charges.
+- `profile-updates-channel`: Supabase Realtime listener for live balance updates across all open tabs.
 
-- **Function**: `handleOtpSubmit`
-  - **System Action**: Verifies the issued 6-digit challenge code via `supabase.auth.verifyOtp`.
-  - **Purpose**: To finalize identity validation and grant access to the tactical mainframe.
+--- INTELLIGENCE OPERATIONS ---
+- `handleLaunch` (SubModuleLaunch): Central orchestrator for API requests, latency tracking, and result rendering.
+- `generatePDF`: High-fidelity dossier generator with watermarks, agent timestamps, and source attribution.
+- `hasAccess`: Granular clearance check for dynamic module visibility.
 
-- **Function**: `handleRegisterSubmit`
-  - **System Action**: Transmits identity dossier and hardware signatures to the administrative clearance queue.
-  - **Purpose**: To register new personnel and initiate the background verification process.
+--- PAYMENTS & ADMINISTRATION ---
+- `handlePayment` (Wallet): Razorpay Order creation and Signature verification flow.
+- `saveAccessControl` (Admin): Synchronizes the Level Permission Matrix (L1-L3) to the database.
+- `Audit Tracking`: Automatic logging of every intelligence handshake to the `audit_logs` table.
 
-- **Function**: `fetchProfile`
-  - **System Action**: Synchronizes identity data and enforces hardware binding protocols (MAC/UID verification).
-  - **Purpose**: To maintain session integrity and prevent unauthorized hardware node access.
+--- BACKEND RPC & PROXY ---
+- `deduct_credits` (SQL): Atomic transaction logic for credit management.
+- `handleSubModuleRequest` (Middleware): Node routing, template replacement, and response sanitization.
 
-- **Function**: `signInWithPassword`
-  - **System Action**: Primary credential validation against the Supabase Auth database.
-  - **Purpose**: Stage 1 of the authentication lifecycle.
+SECTION 5: DATA ARCHITECTURE & PERMISSIONS
+-------------------------------------------
+- `profiles`: Primary identity table (Realtime Enabled).
+- `sub_modules`: Dynamic registry of intelligence vectors and costs.
+- `access_control`: Permission matrix for levels L1, L2, and L3.
+- `payments`: Secure record of all Razorpay transactions.
+- `audit_logs`: Tactical history of all system activities.
 
-- **Function**: `signUp`
-  - **System Action**: Dispatches new identity records via a specialized Node.js proxy to bypass trigger instabilities.
-  - **Purpose**: Reliable registration of intelligence personnel in production environments.
+SECTION 6: DESIGN SYSTEM & TACTICAL AESTHETICS
+----------------------------------------------
+- THEME: "Midnight Matrix" — Ultra-dark monochromatic base (#000000 to #0A0A0A).
+- GLOW: "Moonlight Mint" (#B0E4CC) primary accents.
+- TEXTURES: Backdrop blur (60px), Saturation (200%), Micro-thin borders (0.06 opacity).
+- VISUALS: 
+  - `dossier-scan`: CSS-driven scanline effect.
+  - `perspective-1000`: Mouse-tracked parallax interactions.
+  - `tech-border`: Corner-accented military geometry.
+- TYPOGRAPHY: Outfit (Geometric Display), Inter (Data Interface), JetBrains Mono (Terminal).
 
-- **Function**: `getHardwareId`
-  - **System Action**: Generates a unique, non-volatile hardware signature using WebGL and Canvas fingerprinting.
-  - **Purpose**: Invisible identity-to-hardware binding for enhanced security (No storage used).
-
-- **Function**: `fetchPermissions`
-  - **System Action**: Syncs level-based clearance permissions from the central matrix.
-  - **Purpose**: To dynamically enable/disable tactical modules based on user access levels.
-
-- **Function**: `hasAccess`
-  - **System Action**: Real-time permission check for specific intelligence modules.
-  - **Purpose**: To enforce granular access control within the dashboard interface.
-
-- **Function**: `fetchData` (API Management)
-  - **System Action**: Aggregates telemetry from all active intelligence nodes and neural vectors.
-  - **Purpose**: To provide real-time operational status of API bridges and system latency.
-
-- **Function**: `cn`
-  - **System Action**: Logic-based merging of Tailwind CSS utility classes.
-  - **Purpose**: Optimized UI component styling and responsive layout handling.
-
-- **Function**: `logout`
-  - **System Action**: Purges the active session and clears all sensitive profile data from the local node.
-  - **Purpose**: Secure disposal of the current intelligence session.
-
-SECTION 5: DESIGN SYSTEM & AESTHETICS
-
-- **Design Philosophy**: "Cinematic Tactical Excellence" — A high-fidelity, cyberpunk-inspired interface designed to mimic professional intelligence mainframes while maintaining extreme performance and modern usability.
-
-- **Color Architecture (Midnight Matrix)**:
-  - **Base**: Ultra-dark monochromatic palette (`#000000` to `#0A0A0A`) for maximum visual depth and focus.
-  - **Primary**: `Moonlight Mint` (#B0E4CC) used as a high-contrast glow color for interactive elements and identity highlights.
-  - **Accent**: Subtle `Slate Teal` and `Neural Emerald` variants for secondary feedback and status indicators.
-
-- **Glassmorphism 2.0**:
-  - **Panels**: Defined by `backdrop-filter: blur(60px)` and extreme saturation (200%), creating a weighted, premium glass texture.
-  - **Borders**: Micro-thin `1px` borders with low opacity (`rgba(255, 255, 255, 0.06)`) to define geometry without visual noise.
-
-- **Tactical Visual Effects**:
-  - **Scanlines**: Dynamic CSS-driven scanlines (`dossier-scan`) that simulate real-time dossiers and identity terminal processing.
-  - **Neural Background**: A multi-layered background system utilizing Three.js and CSS radial animations (`floatGlow`) to give the interface a "living" presence.
-  - **Tech Borders**: Corner-accented borders (`tech-border`) that reinforce the military-grade intelligence aesthetic.
-
-- **Typography**:
-  - **Primary**: `Outfit` — A modern geometric sans-serif that provides high readability with a sophisticated, technical feel.
-  - **Secondary**: `Inter` — For data-heavy tables and functional labels.
-  - **Monospace**: `JetBrains Mono` — Used for terminal outputs, hardware IDs, and authorization keys.
-
-- **Motion System**:
-  - **Transitions**: Heavy use of Framer Motion for orchestral page entrances and modal transitions.
-  - **Micro-interactions**: Parallax mouse-tracking effects (`perspective-1000`) that respond to user movement, making the interface feel physically present.
+SECTION 7: OPERATIONAL HARDENING
+--------------------------------
+- PROXY_INNER_FAULT: Protected via robust response timeouts and HTML-rejection filters.
+- CSP POLICY: Tiered hardening for fonts, neural visuals, and secure handshakes.
+- PDF DOSSIER (SUPREME): Finalized high-performance "Classic Supreme" dossier system. Features double-gold page borders, gold-backed headers, and Navy Blue structural elements. Implemented strict margin controls (Top: 40, Bottom: 25) to prevent multi-page text overlays and header collisions. Validated for supreme executive-level documentation.
+- LIVE DEDUCTION: Atomic state management ensures credits are never "lost" or "doubled" during handshakes.
+================================================================================
+REPORT ENDS.

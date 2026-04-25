@@ -183,7 +183,12 @@ export default defineConfig({
                   finalUrl = finalUrl.replace(/([^:])\/\//g, '$1/');
 
                   // Auto-inject key if present but not in URL template
-                  if (node.key && !finalUrl.includes('key=') && !finalUrl.includes('{key}')) {
+                  const hasKeyInUrl = finalUrl.toLowerCase().includes('key=') || 
+                                     finalUrl.toLowerCase().includes('api_key=') || 
+                                     finalUrl.toLowerCase().includes('token=') ||
+                                     finalUrl.includes('{key}');
+                                     
+                  if (node.key && !hasKeyInUrl) {
                     const separator = finalUrl.includes('?') ? '&' : '?';
                     finalUrl += `${separator}${node.key_param || 'key'}=${encodeURIComponent(node.key)}`;
                   }
@@ -201,7 +206,7 @@ export default defineConfig({
                 const commonHeaders = {
                   'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
                   'Accept': 'application/json, text/plain, */*',
-                  'Referer': 'https://osint-info.great-site.net/',
+                  'Referer': process.env.DEFAULT_REFERER || 'https://osint-info.great-site.net/',
                 };
 
                 const fetchOptions: any = { 
@@ -232,8 +237,20 @@ export default defineConfig({
                     const text = await primaryRes.text();
                     try {
                       // Attempt to extract JSON even if wrapped in HTML (common on free hosts)
-                      const jsonMatch = text.match(/(\{[\s\S]*\}|\[[\s\S]*\])/);
-                      finalData = JSON.parse(jsonMatch ? jsonMatch[0] : text);
+                      // Using a balanced matching approach for nested structures
+                      const startIdx = text.indexOf('{');
+                      const endIdx = text.lastIndexOf('}');
+                      const startArrIdx = text.indexOf('[');
+                      const endArrIdx = text.lastIndexOf(']');
+                      
+                      let jsonCandidate = text;
+                      if (startIdx !== -1 && endIdx !== -1 && (startArrIdx === -1 || startIdx < startArrIdx)) {
+                        jsonCandidate = text.substring(startIdx, endIdx + 1);
+                      } else if (startArrIdx !== -1 && endArrIdx !== -1) {
+                        jsonCandidate = text.substring(startArrIdx, endArrIdx + 1);
+                      }
+                      
+                      finalData = JSON.parse(jsonCandidate);
                     } catch (e) {
                       console.error("[LOCAL_PROXY] JSON Parse Error on Primary");
                       console.error("[LOCAL_PROXY] Body Preview:", text.substring(0, 300));
@@ -284,7 +301,8 @@ export default defineConfig({
                     try {
                       finalData = JSON.parse(backupText);
                     } catch (e) {
-                      finalData = { error: 'Backup returned non-JSON' };
+                      console.warn("[LOCAL_PROXY] Backup non-JSON response treated as No Data");
+                      finalData = null;
                     }
                     latency = Date.now() - startTime;
 
@@ -328,8 +346,15 @@ export default defineConfig({
                   return;
                 }
 
+                let creditWarning: string | null = null;
                 if (shouldChargeCredits && userId && node.credit_cost > 0) {
-                  await supabase.rpc('deduct_credits', { p_user_id: userId, p_amount: node.credit_cost });
+                  try {
+                    const { error: deductError } = await supabase.rpc('deduct_credits', { p_user_id: userId, p_amount: node.credit_cost });
+                    if (deductError) throw deductError;
+                  } catch (e) {
+                    console.error("[LOCAL_PROXY] Credit deduction failed", e);
+                    creditWarning = "Credit deduction failed. Please check balance.";
+                  }
                 }
 
                 await supabase.from('search_history').insert({
@@ -341,7 +366,12 @@ export default defineConfig({
 
                 res.statusCode = 200;
                 res.setHeader('Content-Type', 'application/json');
-                res.end(JSON.stringify({ data: finalData, nodeName: node.name, creditsCharged: shouldChargeCredits ? node.credit_cost : 0 }));
+                res.end(JSON.stringify({ 
+                  data: finalData, 
+                  nodeName: node.name, 
+                  creditsCharged: shouldChargeCredits ? node.credit_cost : 0,
+                  warning: creditWarning
+                }));
               } catch (innerErr: any) {
                 console.error("[PROXY_INNER_FAULT]", innerErr.message);
                 await supabase.from('search_history').insert({
@@ -395,12 +425,11 @@ export default defineConfig({
                    let userId = authData?.user?.id;
 
                    if (!userId) {
-                       // Maybe user already exists in Auth but not in Profiles/Admins
-                       const { data: listData } = await supabase.auth.admin.listUsers();
-                       const existing = (listData?.users || []).find((u: any) => u.email === email);
-                       if (!existing) throw new Error("Could not create or find Auth user.");
-                       userId = existing.id;
-                    }
+                        // Maybe user already exists in Auth but not in Profiles/Admins
+                        const { data: userData } = await supabase.auth.admin.getUserByEmail(email);
+                        if (!userData?.user) throw new Error("Could not create or find Auth user.");
+                        userId = userData.user.id;
+                     }
                     const targetId = userId;
 
                    // 2. Profile Handshake
@@ -1140,6 +1169,97 @@ export default defineConfig({
               res.end(JSON.stringify({ error: err.message || 'Database Fault', details: err }));
             }
           });
+
+          // ─── RAZORPAY INTEGRATION ──────────────────────────────────────────
+          server.middlewares.use('/api/payments/create-order', async (req: any, res: any) => {
+            if (req.method !== 'POST') { res.statusCode = 405; res.end(); return; }
+            
+            try {
+              const chunks: Uint8Array[] = [];
+              req.on('data', chunk => { chunks.push(chunk); });
+              req.on('end', async () => {
+                try {
+                  const { amount, currency = 'INR', receipt } = JSON.parse(Buffer.concat(chunks).toString());
+                  
+                  // Initialize Razorpay locally
+                  const Razorpay = (await import('razorpay')).default;
+                  const instance = new Razorpay({
+                    key_id: process.env.RAZORPAY_KEY_ID || '',
+                    key_secret: process.env.RAZORPAY_KEY_SECRET || '',
+                  });
+
+                  const order = await instance.orders.create({
+                    amount: Math.round(amount * 100),
+                    currency,
+                    receipt: receipt || `rcpt_${Date.now()}`
+                  });
+
+                  res.setHeader('Content-Type', 'application/json');
+                  res.end(JSON.stringify(order));
+                } catch (e: any) {
+                  res.statusCode = 500;
+                  res.end(JSON.stringify({ error: e.message }));
+                }
+              });
+            } catch (err: any) {
+              res.statusCode = 500;
+              res.end(JSON.stringify({ error: err.message }));
+            }
+          });
+
+          server.middlewares.use('/api/payments/verify-payment', async (req: any, res: any) => {
+            if (req.method !== 'POST') { res.statusCode = 405; res.end(); return; }
+            
+            try {
+              const chunks: Uint8Array[] = [];
+              req.on('data', chunk => { chunks.push(chunk); });
+              req.on('end', async () => {
+                try {
+                  const { razorpay_order_id, razorpay_payment_id, razorpay_signature, userId, plan } = JSON.parse(Buffer.concat(chunks).toString());
+                  
+                  const crypto = await import('crypto');
+                  const secret = process.env.RAZORPAY_KEY_SECRET || '';
+                  const generated_signature = crypto
+                    .createHmac('sha256', secret)
+                    .update(razorpay_order_id + '|' + razorpay_payment_id)
+                    .digest('hex');
+
+                  if (generated_signature !== razorpay_signature) {
+                    res.statusCode = 400;
+                    res.end(JSON.stringify({ error: 'Invalid signature' }));
+                    return;
+                  }
+
+                  // Add credits via RPC
+                  if (plan.credits) {
+                    await supabase.rpc('add_credits', { p_user_id: userId, p_amount: plan.credits });
+                  } else if (plan.monthlyCredits) {
+                    await supabase.rpc('activate_subscription', { p_user_id: userId, p_level: plan.level, p_bonus_credits: plan.monthlyCredits });
+                  }
+
+                  // Log payment
+                  await supabase.from('payments').insert({
+                    user_id: userId,
+                    amount: plan.price,
+                    credits_added: plan.credits || plan.monthlyCredits,
+                    plan_name: plan.tag || plan.label,
+                    status: 'completed',
+                    razorpay_payment_id,
+                    razorpay_order_id
+                  });
+
+                  res.setHeader('Content-Type', 'application/json');
+                  res.end(JSON.stringify({ success: true }));
+                } catch (e: any) {
+                  res.statusCode = 500;
+                  res.end(JSON.stringify({ error: e.message }));
+                }
+              });
+            } catch (err: any) {
+              res.statusCode = 500;
+              res.end(JSON.stringify({ error: err.message }));
+            }
+          });
         });
       }
     }
@@ -1164,8 +1284,9 @@ export default defineConfig({
       overlay: false,
     },
     headers: {
-      'Content-Security-Policy':
-        "default-src 'self'; connect-src 'self' https://* wss://* http://* ws://*; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: https://* https://placehold.co https://images.unsplash.com; font-src 'self' data: https://fonts.gstatic.com; frame-src 'self' https://docs.google.com"
+      'Content-Security-Policy': process.env.NODE_ENV === 'production' 
+        ? "default-src 'self'; connect-src 'self' https://* wss://*; script-src 'self' 'unsafe-inline' https://*; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: https://*; font-src 'self' data: https://fonts.gstatic.com; frame-src 'self' https://docs.google.com"
+        : "default-src 'self'; connect-src 'self' https://* wss://* http://* ws://*; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: https://* https://placehold.co https://images.unsplash.com; font-src 'self' data: https://fonts.gstatic.com; frame-src 'self' https://docs.google.com"
     }
   },
   resolve: {

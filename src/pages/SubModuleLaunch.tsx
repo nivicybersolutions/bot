@@ -8,13 +8,14 @@ import {
 import { moduleEndpoints, moduleCosts } from "@/config/api-registry";
 import { toast } from "sonner";
 import logo from "@/assets/logo.png";
+import { generatePDF } from "@/lib/generatePDF";
 
 import { supabase } from "@/lib/supabase";
 
 const SubModuleLaunch = () => {
   const { category, moduleId } = useParams();
   const navigate = useNavigate();
-  const { profile } = useAuth();
+  const { user, profile, refreshProfile, optimisticUpdateCredits } = useAuth();
   const level = profile?.level ?? 1;
   const userBalance = profile?.credits ?? 100;
 
@@ -23,114 +24,46 @@ const SubModuleLaunch = () => {
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<any>(null);
   const [errorDisplay, setErrorDisplay] = useState<{title: string, msg: string} | null>(null);
+  const [base64Logo, setBase64Logo] = useState<string | null>(null);
 
-  const exportToPDF = () => {
-    if (!result?.data) return;
-    const resultData = result.data;
-    const agentName = profile?.full_name || "CLASSIFIED AGENT";
-    const agentId = profile?.id?.slice(0, 8).toUpperCase() || "NODE-ALPHA";
-    const timestamp = new Date().toLocaleString();
-    
-    toast.info("Generating Neural Dossier Export...");
-
-    const fields = Object.entries(resultData)
-      .map(([key, value]) => `
-        <div style="margin-bottom: 12px; padding: 15px 20px; border: 1px solid #e0e0e0; border-radius: 10px; background: #fff; page-break-inside: avoid;">
-          <div style="color: #666; font-size: 9px; letter-spacing: 1.5px; font-weight: 800; margin-bottom: 6px; text-transform: uppercase;">${key.replace(/_/g, ' ').toUpperCase()}</div>
-          <div style="color: #000; font-size: 14px; font-weight: 700; line-height: 1.4;">${typeof value === 'object' ? JSON.stringify(value, null, 2) : (String(value) || 'N/A')}</div>
-        </div>
-      `).join('')
-
-    const content = `
-      <div style="padding: 50px; font-family: 'Courier New', Courier, monospace; position: relative; background: #fff; color: #000; min-height: 1000px;">
-        <img src="${logo}" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(-30deg); width: 80%; opacity: 0.05; pointer-events: none; z-index: 0;" />
-        
-        <div style="position: relative; z-index: 1;">
-          <div style="border-bottom: 3px solid #000; padding-bottom: 25px; margin-bottom: 40px; display: flex; justify-content: space-between; align-items: flex-end;">
-            <div style="flex: 1">
-              <p style="font-size: 28px; font-weight: 800; letter-spacing: -1px; margin: 0; text-transform: uppercase;">Intelligence Dossier</p>
-              <p style="font-size: 11px; font-weight: 700; color: #666; letter-spacing: 2px; margin-top: 5px; text-transform: uppercase;">Cyber Chitragupta // Neural Handshake Extract</p>
-            </div>
-            <div style="text-align: right">
-              <div style="font-size: 9px; font-weight: 800; color: #999; text-transform: uppercase;">Node Origin</div>
-              <div style="font-size: 12px; font-weight: 700; color: #222;">${moduleId?.toUpperCase()}</div>
-            </div>
-          </div>
-
-          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 40px; background: #f8f8f8; padding: 20px; border-radius: 12px; border: 1px solid #eee;">
-            <div style="display: flex; flex-direction: column; gap: 4px;">
-              <span style="font-size: 9px; font-weight: 800; color: #999; text-transform: uppercase;">Authorized Agent</span>
-              <span style="font-size: 12px; font-weight: 700;">${agentName} (${agentId})</span>
-            </div>
-            <div style="display: flex; flex-direction: column; gap: 4px;">
-              <span style="font-size: 9px; font-weight: 800; color: #999; text-transform: uppercase;">Generation Time</span>
-              <span style="font-size: 12px; font-weight: 700;">${timestamp}</span>
-            </div>
-            <div style="display: flex; flex-direction: column; gap: 4px;">
-              <span style="font-size: 9px; font-weight: 800; color: #999; text-transform: uppercase;">Reference Target</span>
-              <span style="font-size: 12px; font-weight: 700;">${query}</span>
-            </div>
-            <div style="display: flex; flex-direction: column; gap: 4px;">
-              <span style="font-size: 9px; font-weight: 800; color: #999; text-transform: uppercase;">Handshake Status</span>
-              <span style="font-size: 12px; font-weight: 700; color: #00aa00">VERIFIED_SECURE</span>
-            </div>
-          </div>
-          
-          <div>
-            ${fields}
-          </div>
-
-          <div style="margin-top: 100px; text-align: center; border-top: 1px solid #eee; padding-top: 20px;">
-            <p style="font-size: 10px; font-weight: 800; color: #ccc; letter-spacing: 3px; text-transform: uppercase;">Intel Verified • Internal Use Only • Digital Signature Attached</p>
-          </div>
-
-          <div style="position: absolute; bottom: 150px; right: 50px; border: 3px solid #ff4444; color: #ff4444; padding: 10px 20px; font-size: 18px; font-weight: 800; transform: rotate(-15deg); opacity: 0.4; text-transform: uppercase; border-radius: 4px;">
-            CLASSIFIED
-          </div>
-        </div>
-      </div>
-    `;
-
-    const element = document.createElement('div');
-    element.style.cssText = `
-      position: fixed;
-      top: 0;
-      left: 0;
-      width: 800px;
-      padding: 0;
-      margin: 0;
-      background: white;
-      color: black;
-      z-index: -9999;
-      opacity: 0.01;
-      pointer-events: none;
-    `;
-    element.innerHTML = content;
-    document.body.appendChild(element);
-    
-    const opt = {
-      margin: 0.5,
-      filename: `DOSSIER_${moduleId?.toUpperCase()}_${query.replace(/\s+/g, '_')}.pdf`,
-      image: { type: 'jpeg', quality: 0.98 },
-      html2canvas: { 
-        scale: 2, 
-        useCORS: true, 
-        allowTaint: true,
-        letterRendering: true,
-        backgroundColor: '#ffffff'
-      },
-      jsPDF: { unit: 'in', format: 'letter', orientation: 'portrait' }
+  // Convert logo to base64 for PDF generation to avoid CORS/loading issues
+  useMemo(() => {
+    const convertLogo = async () => {
+      try {
+        const response = await fetch(logo);
+        const blob = await response.blob();
+        const reader = new FileReader();
+        reader.onloadend = () => setBase64Logo(reader.result as string);
+        reader.readAsDataURL(blob);
+      } catch (e) {
+        console.warn("Logo conversion failed for PDF export:", e);
+      }
     };
+    convertLogo();
+  }, []);
 
-    // @ts-ignore
-    window.html2pdf().from(element).set(opt).toContainer().toCanvas().toImg().toPdf().save().then(() => {
-      document.body.removeChild(element);
-      toast.success("Dossier Transmission Complete (PDF Saved)");
-    }).catch((err: any) => {
+  const exportToPDF = async () => {
+    if (!result?.data || !profile) return;
+    
+    toast.info("Transmitting Intelligence Dossier...");
+    
+    try {
+      await generatePDF({
+        result: result.data,
+        query: result.query,
+        module: result.category,
+        subModule: resolvedAction,
+        user: {
+          ...profile,
+          email: profile?.email ?? user?.email ?? 'UNKNOWN'
+        },
+        logoBase64: base64Logo || ''
+      });
+      toast.success("Dossier Transmission Complete");
+    } catch (err) {
       console.error("PDF Export Fault:", err);
-      if (document.body.contains(element)) document.body.removeChild(element);
       toast.error("Handshake Export Failed: System Mismatch");
-    });
+    }
   };
 
   const [dbSubModule, setDbSubModule] = useState<any>(null);
@@ -271,10 +204,10 @@ const SubModuleLaunch = () => {
       // 4. Data Extraction & Intelligence Unpacking (Recursive)
       let executionData = executionDataRaw;
       const WRAPPERS = ['intel', 'data', 'result', 'records', 'details', 'item', 'info'];
-      const META_KEYS = [
-        'success', 'message', 'code', 'status', 'Powered_by', 'PoweredBy', 'service', 
+      const META_KEYS_SET = new Set([
+        'success', 'message', 'code', 'status', 'powered_by', 'poweredby', 'service', 
         'owner', 'support', 'credits', 'timestamp', 'latency', 'api_status', 'powered'
-      ];
+      ]);
       
       // NEW: Explicit Failure Detection for Node-Level Errors
       if (executionData && (executionData.status === 'failed' || executionData.status === 'error' || executionData.success === false)) {
@@ -292,7 +225,7 @@ const SubModuleLaunch = () => {
           for (const wrapper of WRAPPERS) {
             if (executionData[wrapper] && typeof executionData[wrapper] === 'object') {
               // Before diving in, check if this object is just a shell for the wrapper
-              const otherKeys = Object.keys(executionData).filter(k => k !== wrapper && !META_KEYS.includes(k));
+              const otherKeys = Object.keys(executionData).filter(k => k !== wrapper && !META_KEYS_SET.has(k.toLowerCase()));
               if (otherKeys.length === 0 || wrapper === 'data') {
                  executionData = executionData[wrapper];
                  unpacking = true;
@@ -318,7 +251,8 @@ const SubModuleLaunch = () => {
         // Final scrub of any remaining meta fields at the current level
         const meat: any = {};
         Object.entries(executionData).forEach(([k, v]) => {
-          const isMeta = META_KEYS.some(mk => k.toLowerCase() === mk.toLowerCase() || k.toLowerCase().includes('powered_by') || k.toLowerCase().includes('support'));
+          const key = k.toLowerCase();
+          const isMeta = META_KEYS_SET.has(key);
           if (!isMeta) meat[k] = v;
         });
         
@@ -330,19 +264,39 @@ const SubModuleLaunch = () => {
         finalDossier = meat;
       }
 
-      toast.success("Intelligence Retreived via Direct Vector");
+      if (proxyData.warning) {
+        toast.warning("CREDIT SYNC WARNING: " + proxyData.warning);
+      }
+      toast.success("Intelligence Retrieved via Direct Vector");
 
-      setResult({
-        status: "success",
-        query: query.trim(),
-        module: moduleId,
-        category: categoryDisplayName,
-        caseId: caseId || null,
-        data: finalDossier,
-        creditsUsed: proxyData.creditsCharged ?? actionCost,
-        latency: latency,
-        timestamp: new Date().toISOString(),
-      });
+        const creditsCharged = proxyData.creditsCharged ?? actionCost;
+        setResult({
+          status: "success",
+          query: query.trim(),
+          module: moduleId,
+          category: categoryDisplayName,
+          caseId: caseId || null,
+          data: finalDossier,
+          creditsUsed: creditsCharged,
+          latency: latency,
+          timestamp: new Date().toISOString(),
+        });
+
+        // LIVE FEEDBACK: Optimistically update credits for "WOW" effect
+        if (creditsCharged > 0 && profile) {
+          const newBalance = profile.credits - creditsCharged;
+          optimisticUpdateCredits(newBalance);
+          toast.success(`DEDUCTION COMPLETE: ${creditsCharged} CC`, {
+            description: `Intelligence Handshake successful. New Balance: ${newBalance.toLocaleString()} CC`,
+          });
+        }
+
+        // Secondary Sync: Refresh full profile from DB to ensure consistency
+        try {
+          await refreshProfile();
+        } catch (e) {
+          console.warn("Handshake profile refresh fault:", e);
+        }
     } catch (err: any) {
       setErrorDisplay({ title: "🔴 NEURAL BRIDGE ERROR", msg: err.message || "Establishing handshake failed." });
     } finally {
