@@ -40,10 +40,8 @@ export function RecentSearches() {
           .from('search_history')
           .select('*');
 
-        // ─── IDENTITY PRIVACY FILTER ───────────────────────────────
-        if (!profile?.is_admin) {
-          query = query.eq('user_id', user.id);
-        }
+        // ALWAYS filter to the current user's history
+        query = query.eq('user_id', user.id);
 
         const { data, error } = await query
           .order('created_at', { ascending: false })

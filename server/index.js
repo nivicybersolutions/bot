@@ -18,7 +18,7 @@ app.use(express.json());
 app.use((req, res, next) => {
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: https://*.supabase.co; font-src 'self' data: https://fonts.gstatic.com"
+    "default-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.razorpay.com; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://checkout.razorpay.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: https://*.supabase.co; font-src 'self' data: https://fonts.gstatic.com; frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com"
   );
   next();
 });
@@ -321,6 +321,111 @@ app.post('/api/admin/delete-user', async (req, res) => {
     console.error('[SERVER] Purge Global Fault:', err.message);
     return res.status(500).json({ error: 'Internal Matrix Error' });
   }
+});
+
+// ─── RAZORPAY PAYMENT ENDPOINTS ──────────────────────────────────────
+import Razorpay from 'razorpay';
+import crypto from 'crypto';
+
+app.post('/api/payments/create-order', async (req, res) => {
+  try {
+    console.log('[SERVER] Payment order request:', req.body);
+    const { amount, credits, userId, type } = req.body;
+    
+    if (!amount) {
+      return res.status(400).json({ success: false, error: 'Missing amount' });
+    }
+
+    if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET) {
+      return res.status(500).json({ success: false, error: 'Razorpay keys not configured' });
+    }
+
+    const razorpay = new Razorpay({
+      key_id: process.env.RAZORPAY_KEY_ID,
+      key_secret: process.env.RAZORPAY_KEY_SECRET
+    });
+
+    const order = await razorpay.orders.create({
+      amount: Math.round(amount * 100),
+      currency: 'INR',
+      notes: {
+        userId: String(userId || ''),
+        credits: String(credits || 0),
+        type: String(type || '')
+      }
+    });
+
+    console.log('[SERVER] Order created:', order.id);
+    return res.json(order);
+  } catch (error) {
+    console.error('[SERVER] Razorpay create-order error:', error);
+    return res.status(500).json({ success: false, error: error.message || 'Unknown error creating order' });
+  }
+});
+
+app.post('/api/payments/verify-payment', async (req, res) => {
+  try {
+    const { razorpay_order_id, razorpay_payment_id, razorpay_signature, plan } = req.body;
+    const authHeader = req.headers.authorization;
+    if (!authHeader) return res.status(401).json({ error: 'Unauthorized' });
+    const token = authHeader.split(' ')[1];
+    
+    const { data: { user }, error: authError } = await supabaseAdmin.auth.getUser(token);
+    if (authError || !user) return res.status(401).json({ error: 'Invalid session' });
+    const userId = user.id;
+
+    const expectedSignature = crypto
+      .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
+      .update(razorpay_order_id + '|' + razorpay_payment_id)
+      .digest('hex');
+
+    if (expectedSignature !== razorpay_signature) {
+      return res.status(400).json({ success: false, error: 'Invalid signature' });
+    }
+
+    const creditsAdded = plan.credits || plan.monthlyCredits || 0;
+
+    if (plan.credits) {
+      await supabaseAdmin.rpc('add_credits', { p_user_id: userId, p_amount: plan.credits });
+    } else if (plan.monthlyCredits) {
+      await supabaseAdmin.rpc('activate_subscription', { p_user_id: userId, p_level: plan.level, p_bonus_credits: plan.monthlyCredits });
+    }
+
+    await supabaseAdmin.from('payments').insert({
+      user_id: userId,
+      amount: plan.price,
+      credits_added: creditsAdded,
+      type: plan.tag || plan.label || plan.type,
+      status: 'completed',
+      razorpay_payment_id: razorpay_payment_id,
+      razorpay_order_id: razorpay_order_id
+    });
+
+    await supabaseAdmin.from('credit_transactions').insert({
+      user_id: userId,
+      amount: creditsAdded,
+      type: 'credit',
+      description: `Recharge: ${creditsAdded} credits via Razorpay (${plan.tag || plan.label || plan.type})`,
+      created_at: new Date().toISOString()
+    });
+
+    return res.json({ success: true });
+  } catch (error) {
+    console.error('[SERVER] Payment verify error:', error);
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.get('/api/health', (req, res) => {
+  res.json({ 
+    status: 'ONLINE',
+    razorpay: !!process.env.RAZORPAY_KEY_ID ? 'CONFIGURED' : 'MISSING'
+  });
+});
+
+const PORT = process.env.PORT || 3001;
+app.listen(PORT, () => {
+  console.log(`[SERVER] Running on port ${PORT}`);
 });
 
 export default app;

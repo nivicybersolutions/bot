@@ -44,12 +44,8 @@ const SearchHistory = () => {
         .from('search_history')
         .select('*');
 
-      // ─── IDENTITY PRIVACY FILTER ───────────────────────────────
-      // If Not Admin: Only see personal history.
-      // If Admin: See everything in the central matrix.
-      if (!profile?.is_admin) {
-        query = query.eq('user_id', user.id);
-      }
+      // ALWAYS filter to the current user's history
+      query = query.eq('user_id', user.id);
 
       const { data, error } = await query
         .order('created_at', { ascending: false })

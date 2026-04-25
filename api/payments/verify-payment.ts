@@ -97,7 +97,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       user_id: userId,
       amount: plan.price,
       credits_added: creditsAdded,
-      plan_name: plan.tag || plan.label,
+      type: plan.tag || plan.label || plan.type,
       status: 'completed',
       razorpay_payment_id: razorpay_payment_id,
       razorpay_order_id: razorpay_order_id
@@ -116,6 +116,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       
       throw new Error('Failed to record payment record');
     }
+
+    // Also log to credit_transactions
+    await supabase.from('credit_transactions').insert({
+      user_id: userId,
+      amount: creditsAdded,
+      type: 'credit',
+      description: `Recharge: ${creditsAdded} credits via Razorpay (${plan.tag || plan.label || plan.type})`,
+      created_at: new Date().toISOString()
+    });
 
     return res.status(200).json({ success: true });
   } catch (error: any) {

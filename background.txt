@@ -60,7 +60,8 @@ SECTION 4: FUNCTIONAL REGISTRY (A TO Z)
 - `hasAccess`: Granular clearance check for dynamic module visibility.
 
 --- PAYMENTS & ADMINISTRATION ---
-- `handlePayment` (Wallet): Razorpay Order creation and Signature verification flow.
+- `handlePayment` (Wallet): Secure Razorpay checkout implementation supporting One-time, Subscription, and Quick Add. Serverless frontend calls are proxied via Vite (`vite.config.ts`) directly to a separate Express backend (`server/index.js`) running on port 3001.
+- `payment_verification` (Express Backend): Verifies `razorpay_signature` via `crypto.timingSafeEqual`, executes RPCs `add_credits` or `activate_subscription`, and logs immutably to `payments` and `credit_transactions` tables.
 - `saveAccessControl` (Admin): Synchronizes the Level Permission Matrix (L1-L3) to the database.
 - `Audit Tracking`: Automatic logging to the `audit_logs` table. Schema: user_id, timestamp, query_type, input_parameters, result_metadata, ip_address, session_id, credit_cost, success_failure_status. Security properties: immutable/append-only storage (cryptographic hashing/write-once), strict RBAC (only admins/auditors can view/export, deletion prohibited), compliant retention policy, and integrated alerting for anomalies (excessive queries, off-hours access).
 
@@ -99,5 +100,6 @@ SECTION 7: OPERATIONAL HARDENING
 - SESSION SECURITY: Defined session timeouts, token rotation, refresh token policies, concurrent session limits, and revocation capabilities.
 - BACKUP/DR: Defined RTO/RPO, encrypted offline replicas, and recovery procedures for profiles, audit_logs, and query results.
 - INCIDENT RESPONSE: Documented breach notification timelines, forensics retention, escalation contacts, and playbook steps.
+- RLS / DATA PRIVACY FIX: Critical security bug fixed where history logs were visible across users. Enforced strict Row-Level Security (RLS) on `search_history` and `audit_logs` ensuring standard users can only view their own records, while Admins maintain global visibility. Also hardcoded client-side filters in `SearchHistory` and `RecentSearches` to ensure secure context fetching.
 ================================================================================
 REPORT ENDS.

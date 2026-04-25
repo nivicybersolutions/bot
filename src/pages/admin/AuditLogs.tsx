@@ -13,23 +13,19 @@ const AuditLogs = () => {
   useEffect(() => {
     const fetchLogs = async () => {
       try {
-        const res = await fetch('/api/admin/system-logs');
-        
-        if (!res.ok) {
-          const errBody = await res.text();
-          setError(`API returned ${res.status}: ${errBody}`);
+        const { data, error } = await supabase
+          .from('search_history')
+          .select('*, profiles(full_name, email, role)')
+          .order('created_at', { ascending: false })
+          .limit(500);
+
+        if (error) {
+          setError(error.message);
           return;
         }
 
-        const json = await res.json();
-        
-        if (json.error) {
-          setError(json.details || json.error);
-          return;
-        }
-
-        if (json.data) {
-          const transformed = json.data.map((log: any) => ({
+        if (data) {
+          const transformed = data.map((log: any) => ({
             action: "Search Query",
             user: log.profiles?.full_name || "Unknown Agent",
             role: log.profiles?.role || "Operational Unit",

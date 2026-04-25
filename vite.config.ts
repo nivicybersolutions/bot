@@ -1189,96 +1189,7 @@ export default defineConfig({
             }
           });
 
-          // ─── RAZORPAY INTEGRATION ──────────────────────────────────────────
-          server.middlewares.use('/api/payments/create-order', async (req: any, res: any) => {
-            if (req.method !== 'POST') { res.statusCode = 405; res.end(); return; }
-            
-            try {
-              const chunks: Uint8Array[] = [];
-              req.on('data', chunk => { chunks.push(chunk); });
-              req.on('end', async () => {
-                try {
-                  const { amount, currency = 'INR', receipt } = JSON.parse(Buffer.concat(chunks).toString());
-                  
-                  // Initialize Razorpay locally
-                  const Razorpay = (await import('razorpay')).default;
-                  const instance = new Razorpay({
-                    key_id: process.env.RAZORPAY_KEY_ID || '',
-                    key_secret: process.env.RAZORPAY_KEY_SECRET || '',
-                  });
-
-                  const order = await instance.orders.create({
-                    amount: Math.round(amount * 100),
-                    currency,
-                    receipt: receipt || `rcpt_${Date.now()}`
-                  });
-
-                  res.setHeader('Content-Type', 'application/json');
-                  res.end(JSON.stringify(order));
-                } catch (e: any) {
-                  res.statusCode = 500;
-                  res.end(JSON.stringify({ error: e.message }));
-                }
-              });
-            } catch (err: any) {
-              res.statusCode = 500;
-              res.end(JSON.stringify({ error: err.message }));
-            }
-          });
-
-          server.middlewares.use('/api/payments/verify-payment', async (req: any, res: any) => {
-            if (req.method !== 'POST') { res.statusCode = 405; res.end(); return; }
-            
-            try {
-              const chunks: Uint8Array[] = [];
-              req.on('data', chunk => { chunks.push(chunk); });
-              req.on('end', async () => {
-                try {
-                  const { razorpay_order_id, razorpay_payment_id, razorpay_signature, userId, plan } = JSON.parse(Buffer.concat(chunks).toString());
-                  
-                  const crypto = await import('crypto');
-                  const secret = process.env.RAZORPAY_KEY_SECRET || '';
-                  const generated_signature = crypto
-                    .createHmac('sha256', secret)
-                    .update(razorpay_order_id + '|' + razorpay_payment_id)
-                    .digest('hex');
-
-                  if (generated_signature !== razorpay_signature) {
-                    res.statusCode = 400;
-                    res.end(JSON.stringify({ error: 'Invalid signature' }));
-                    return;
-                  }
-
-                  // Add credits via RPC
-                  if (plan.credits) {
-                    await supabase.rpc('add_credits', { p_user_id: userId, p_amount: plan.credits });
-                  } else if (plan.monthlyCredits) {
-                    await supabase.rpc('activate_subscription', { p_user_id: userId, p_level: plan.level, p_bonus_credits: plan.monthlyCredits });
-                  }
-
-                  // Log payment
-                  await supabase.from('payments').insert({
-                    user_id: userId,
-                    amount: plan.price,
-                    credits_added: plan.credits || plan.monthlyCredits,
-                    plan_name: plan.tag || plan.label,
-                    status: 'completed',
-                    razorpay_payment_id,
-                    razorpay_order_id
-                  });
-
-                  res.setHeader('Content-Type', 'application/json');
-                  res.end(JSON.stringify({ success: true }));
-                } catch (e: any) {
-                  res.statusCode = 500;
-                  res.end(JSON.stringify({ error: e.message }));
-                }
-              });
-            } catch (err: any) {
-              res.statusCode = 500;
-              res.end(JSON.stringify({ error: err.message }));
-            }
-          });
+          // Payment routes are now proxied to the separate Express server on port 3001
         });
       }
     }
@@ -1299,13 +1210,20 @@ export default defineConfig({
   server: {
     host: true,
     port: 5173,
+    proxy: {
+      '/api': {
+        target: 'http://localhost:3001',
+        changeOrigin: true,
+        secure: false,
+      }
+    },
     hmr: {
       overlay: false,
     },
     headers: {
       'Content-Security-Policy': process.env.NODE_ENV === 'production' 
-        ? "default-src 'self'; connect-src 'self' https://* wss://*; script-src 'self' 'unsafe-inline' https://*; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: https://*; font-src 'self' data: https://fonts.gstatic.com; frame-src 'self' https://docs.google.com"
-        : "default-src 'self'; connect-src 'self' https://* wss://* http://* ws://*; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: https://* https://placehold.co https://images.unsplash.com; font-src 'self' data: https://fonts.gstatic.com; frame-src 'self' https://docs.google.com"
+        ? "default-src 'self'; connect-src 'self' https://* wss://*; script-src 'self' 'unsafe-inline' https://*; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: https://*; font-src 'self' data: https://fonts.gstatic.com; frame-src 'self' https://docs.google.com https://api.razorpay.com https://checkout.razorpay.com https://rzp.io"
+        : "default-src 'self'; connect-src 'self' https://* wss://* http://* ws://*; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: https://* https://placehold.co https://images.unsplash.com; font-src 'self' data: https://fonts.gstatic.com; frame-src 'self' https://docs.google.com https://api.razorpay.com https://checkout.razorpay.com https://rzp.io"
     }
   },
   resolve: {

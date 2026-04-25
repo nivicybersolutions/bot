@@ -23,6 +23,8 @@ const WalletPage = () => {
   const [isProcessing, setIsProcessing] = useState(false);
   const [paymentHistory, setPaymentHistory] = useState<any[]>([]);
   const [fetchingHistory, setFetchingHistory] = useState(true);
+  const [showQuickAdd, setShowQuickAdd] = useState(false);
+  const [quickAddAmount, setQuickAddAmount] = useState<string>('');
 
   useEffect(() => {
     const fetchHistory = async () => {
@@ -78,21 +80,34 @@ const WalletPage = () => {
         method: 'POST',
         headers: { 
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
+          'Authorization': `Bearer ${token}`,
+          'Accept': 'application/json'
         },
         body: JSON.stringify({
           amount: plan.price,
+          credits: plan.credits || plan.monthlyCredits,
+          userId: profile.id,
+          type: plan.type || plan.tag || plan.label,
           currency: 'INR',
           receipt: `rcpt_${profile.id.substring(0, 8)}_${Date.now()}`
         })
       });
 
       if (!orderRes.ok) {
-        const errorData = await orderRes.json();
-        throw new Error(errorData.error || "Order Creation Failed");
+        const text = await orderRes.text();
+        console.error('Server response:', text);
+        throw new Error(`Server error ${orderRes.status}: ${text}`);
+      }
+      
+      const contentType = orderRes.headers.get('content-type');
+      if (!contentType || !contentType.includes('application/json')) {
+        const text = await orderRes.text();
+        console.error('Non-JSON response:', text);
+        throw new Error('Server returned non-JSON response');
       }
 
-      const order = await orderRes.json();
+      const data = await orderRes.json();
+      const order = data.order || data; // handle both {success:true, order} and raw order
 
       // 2. Initialize Razorpay Checkout
       const options = {
@@ -152,6 +167,30 @@ const WalletPage = () => {
       toast.error("Payment Handshake Failed: " + err.message, { id: toastId });
       setIsProcessing(false);
     }
+  };
+
+  const calculateCredits = (amount: number): number => {
+    if (amount < 10) return 0;
+    return Math.floor(amount * 0.8);
+  };
+
+  const handleQuickAdd = () => {
+    const amount = Number(quickAddAmount);
+    if (isNaN(amount) || amount < 10) {
+      toast.error("Minimum recharge is ₹10");
+      return;
+    }
+    const credits = calculateCredits(amount);
+    
+    const plan = {
+      price: amount,
+      credits: credits,
+      type: 'Quick Add'
+    };
+    
+    setShowQuickAdd(false);
+    setQuickAddAmount('');
+    handlePayment(plan);
   };
   
   const canSubscribe = profile?.level && profile.level >= 2;
@@ -213,9 +252,36 @@ const WalletPage = () => {
               <p className="text-[9px] text-muted-foreground uppercase font-bold tracking-wider">Access Tier</p>
               <p className="text-sm font-black text-foreground">LEVEL {profile?.level || 1}</p>
             </div>
-            <button className="bg-primary text-primary-foreground px-6 py-3 rounded-2xl text-xs font-black uppercase tracking-wider hover:opacity-90 active:scale-95 transition-all shadow-[0_10px_30px_rgba(0,255,163,0.3)]">
-              Quick Add
-            </button>
+            {showQuickAdd ? (
+              <div className="flex items-center gap-2">
+                <input 
+                  type="number"
+                  value={quickAddAmount}
+                  onChange={(e) => setQuickAddAmount(e.target.value)}
+                  placeholder="Amount (Min ₹10)"
+                  className="bg-secondary/50 border border-border rounded-2xl px-4 py-3 text-xs font-bold uppercase placeholder:text-muted-foreground placeholder:font-normal focus:outline-none focus:border-primary transition-all w-36"
+                />
+                <button 
+                  onClick={handleQuickAdd}
+                  className="bg-primary text-primary-foreground px-4 py-3 rounded-2xl text-xs font-black uppercase tracking-wider hover:opacity-90 active:scale-95 transition-all shadow-[0_10px_30px_rgba(0,255,163,0.3)]"
+                >
+                  Pay
+                </button>
+                <button 
+                  onClick={() => setShowQuickAdd(false)}
+                  className="bg-secondary/50 text-muted-foreground px-4 py-3 rounded-2xl text-xs font-black uppercase tracking-wider hover:text-foreground active:scale-95 transition-all"
+                >
+                  X
+                </button>
+              </div>
+            ) : (
+              <button 
+                onClick={() => setShowQuickAdd(true)}
+                className="bg-primary text-primary-foreground px-6 py-3 rounded-2xl text-xs font-black uppercase tracking-wider hover:opacity-90 active:scale-95 transition-all shadow-[0_10px_30px_rgba(0,255,163,0.3)]"
+              >
+                Quick Add
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -357,7 +423,7 @@ const WalletPage = () => {
                         <ArrowDown className="w-4 h-4 text-success" />
                       </div>
                       <div>
-                        <p className="text-xs text-foreground font-medium group-hover:text-primary transition-colors">{t.plan_name}</p>
+                        <p className="text-xs text-foreground font-medium group-hover:text-primary transition-colors">{t.type}</p>
                         <p className="text-[10px] text-muted-foreground">{new Date(t.created_at).toLocaleDateString()}</p>
                       </div>
                     </div>
