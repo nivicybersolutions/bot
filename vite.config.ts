@@ -1188,8 +1188,6 @@ export default defineConfig({
               res.end(JSON.stringify({ error: err.message || 'Database Fault', details: err }));
             }
           });
-
-          // Payment routes are now proxied to the separate Express server on port 3001
         });
       }
     }
@@ -1220,11 +1218,11 @@ export default defineConfig({
     hmr: {
       overlay: false,
     },
-    headers: {
-      'Content-Security-Policy': process.env.NODE_ENV === 'production' 
-        ? "default-src 'self'; connect-src 'self' https://* wss://*; script-src 'self' 'unsafe-inline' https://*; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: https://*; font-src 'self' data: https://fonts.gstatic.com; frame-src 'self' https://docs.google.com https://api.razorpay.com https://checkout.razorpay.com https://rzp.io"
-        : "default-src 'self'; connect-src 'self' https://* wss://* http://* ws://*; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: https://* https://placehold.co https://images.unsplash.com; font-src 'self' data: https://fonts.gstatic.com; frame-src 'self' https://docs.google.com https://api.razorpay.com https://checkout.razorpay.com https://rzp.io"
-    }
+    headers: process.env.NODE_ENV === 'production' 
+      ? {
+          'Content-Security-Policy': "default-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.razorpay.com https://api.razorpay.com; script-src 'self' 'unsafe-inline' https://checkout.razorpay.com https://*.razorpay.com https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: https://*; font-src 'self' data: https://fonts.gstatic.com; frame-src 'self' https://docs.google.com https://api.razorpay.com https://checkout.razorpay.com https://*.razorpay.com"
+        }
+      : {} // No CSP in development — allows Razorpay checkout iframe and all dev tools
   },
   resolve: {
     alias: {

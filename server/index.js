@@ -5,6 +5,8 @@ import dotenv from 'dotenv';
 import { resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import nodemailer from 'nodemailer';
+import Razorpay from 'razorpay';
+import crypto from 'crypto';
 
 // Load .env.local if not in production
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -18,7 +20,7 @@ app.use(express.json());
 app.use((req, res, next) => {
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.razorpay.com; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://checkout.razorpay.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: https://*.supabase.co; font-src 'self' data: https://fonts.gstatic.com; frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com"
+    "default-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: https://*.supabase.co; font-src 'self' data: https://fonts.gstatic.com"
   );
   next();
 });
@@ -324,17 +326,35 @@ app.post('/api/admin/delete-user', async (req, res) => {
 });
 
 // ─── RAZORPAY PAYMENT ENDPOINTS ──────────────────────────────────────
-import Razorpay from 'razorpay';
-import crypto from 'crypto';
 
 app.post('/api/payments/create-order', async (req, res) => {
   try {
-    console.log('[SERVER] Payment order request:', req.body);
-    const { amount, credits, userId, type } = req.body;
-    
-    if (!amount) {
-      return res.status(400).json({ success: false, error: 'Missing amount' });
+    // 1. Authenticate caller
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return res.status(401).json({ success: false, error: 'Unauthorized' });
     }
+    const token = authHeader.split(' ')[1];
+    const { data: { user }, error: authError } = await supabaseAdmin.auth.getUser(token);
+    if (authError || !user) {
+      return res.status(401).json({ success: false, error: 'Invalid session' });
+    }
+
+    const { amount, credits, type } = req.body;
+
+    // 2. Log only safe fields (redact userId)
+    console.log('[SERVER] Payment order request:', { amount, credits, type, user: user.id.substring(0, 8) + '...' });
+
+    // 3. Validate inputs
+    const parsedAmount = Number(amount);
+    if (!isFinite(parsedAmount) || parsedAmount <= 0) {
+      return res.status(400).json({ success: false, error: 'Invalid amount: must be a positive number' });
+    }
+    const parsedCredits = parseInt(String(credits || 0), 10);
+    if (isNaN(parsedCredits) || parsedCredits < 0) {
+      return res.status(400).json({ success: false, error: 'Invalid credits: must be a non-negative integer' });
+    }
+    const sanitizedType = String(type || 'recharge').substring(0, 50);
 
     if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET) {
       return res.status(500).json({ success: false, error: 'Razorpay keys not configured' });
@@ -346,19 +366,19 @@ app.post('/api/payments/create-order', async (req, res) => {
     });
 
     const order = await razorpay.orders.create({
-      amount: Math.round(amount * 100),
+      amount: Math.round(parsedAmount * 100),
       currency: 'INR',
       notes: {
-        userId: String(userId || ''),
-        credits: String(credits || 0),
-        type: String(type || '')
+        userId: user.id,
+        credits: String(parsedCredits),
+        type: sanitizedType
       }
     });
 
     console.log('[SERVER] Order created:', order.id);
     return res.json(order);
   } catch (error) {
-    console.error('[SERVER] Razorpay create-order error:', error);
+    console.error('[SERVER] Razorpay create-order error:', error.message);
     return res.status(500).json({ success: false, error: error.message || 'Unknown error creating order' });
   }
 });
@@ -366,52 +386,127 @@ app.post('/api/payments/create-order', async (req, res) => {
 app.post('/api/payments/verify-payment', async (req, res) => {
   try {
     const { razorpay_order_id, razorpay_payment_id, razorpay_signature, plan } = req.body;
+
+    // 1. Authenticate
     const authHeader = req.headers.authorization;
-    if (!authHeader) return res.status(401).json({ error: 'Unauthorized' });
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
     const token = authHeader.split(' ')[1];
-    
     const { data: { user }, error: authError } = await supabaseAdmin.auth.getUser(token);
     if (authError || !user) return res.status(401).json({ error: 'Invalid session' });
     const userId = user.id;
 
+    // 2. Validate razorpay fields
+    if (typeof razorpay_order_id !== 'string' || !razorpay_order_id ||
+        typeof razorpay_payment_id !== 'string' || !razorpay_payment_id ||
+        typeof razorpay_signature !== 'string' || !razorpay_signature) {
+      return res.status(400).json({ error: 'Missing Razorpay payment fields' });
+    }
+
+    // 3. Validate plan object
+    if (!plan || typeof plan !== 'object') {
+      return res.status(400).json({ error: 'Invalid plan: must be an object' });
+    }
+    const planPrice = Number(plan.price);
+    const planCredits = Number(plan.credits || 0);
+    const planMonthlyCredits = Number(plan.monthlyCredits || 0);
+    if (!isFinite(planPrice) || planPrice <= 0) {
+      return res.status(400).json({ error: 'Invalid plan: price must be a positive number' });
+    }
+    if (!planCredits && !planMonthlyCredits) {
+      return res.status(400).json({ error: 'Invalid plan: must specify credits or monthlyCredits' });
+    }
+
+    // 4. Signature Verification (timing-safe)
     const expectedSignature = crypto
       .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
       .update(razorpay_order_id + '|' + razorpay_payment_id)
       .digest('hex');
 
-    if (expectedSignature !== razorpay_signature) {
+    const expectedBuf = Buffer.from(expectedSignature, 'hex');
+    const actualBuf = Buffer.from(razorpay_signature, 'hex');
+
+    if (expectedBuf.length !== actualBuf.length || !crypto.timingSafeEqual(expectedBuf, actualBuf)) {
+      console.error('[SERVER] SIGNATURE VERIFICATION FAILED for payment:', razorpay_payment_id.substring(0, 12) + '...');
       return res.status(400).json({ success: false, error: 'Invalid signature' });
     }
 
-    const creditsAdded = plan.credits || plan.monthlyCredits || 0;
+    // 5. Idempotency: check if already processed
+    const { data: existingPayment } = await supabaseAdmin
+      .from('payments')
+      .select('status')
+      .eq('razorpay_payment_id', razorpay_payment_id)
+      .maybeSingle();
 
-    if (plan.credits) {
-      await supabaseAdmin.rpc('add_credits', { p_user_id: userId, p_amount: plan.credits });
-    } else if (plan.monthlyCredits) {
-      await supabaseAdmin.rpc('activate_subscription', { p_user_id: userId, p_level: plan.level, p_bonus_credits: plan.monthlyCredits });
+    if (existingPayment?.status === 'completed') {
+      return res.status(200).json({ success: true, message: 'Already processed' });
     }
 
-    await supabaseAdmin.from('payments').insert({
+    // 6. Execute credit/subscription RPC
+    const creditsAdded = planCredits || planMonthlyCredits;
+
+    if (planCredits > 0) {
+      const { error: rpcError } = await supabaseAdmin.rpc('add_credits', { p_user_id: userId, p_amount: planCredits });
+      if (rpcError) {
+        console.error('[SERVER] add_credits RPC failed:', { userId: userId.substring(0, 8), error: rpcError.message });
+        return res.status(500).json({ success: false, error: 'Credit allocation failed' });
+      }
+    } else if (planMonthlyCredits > 0) {
+      const { error: rpcError } = await supabaseAdmin.rpc('activate_subscription', { p_user_id: userId, p_level: plan.level, p_bonus_credits: planMonthlyCredits });
+      if (rpcError) {
+        console.error('[SERVER] activate_subscription RPC failed:', { userId: userId.substring(0, 8), error: rpcError.message });
+        return res.status(500).json({ success: false, error: 'Subscription activation failed' });
+      }
+    }
+
+    // 7. Log payment record
+    const { error: insertError } = await supabaseAdmin.from('payments').insert({
       user_id: userId,
-      amount: plan.price,
+      amount: planPrice,
       credits_added: creditsAdded,
       type: plan.tag || plan.label || plan.type,
       status: 'completed',
-      razorpay_payment_id: razorpay_payment_id,
-      razorpay_order_id: razorpay_order_id
+      razorpay_payment_id,
+      razorpay_order_id
     });
 
-    await supabaseAdmin.from('credit_transactions').insert({
-      user_id: userId,
-      amount: creditsAdded,
-      type: 'credit',
-      description: `Recharge: ${creditsAdded} credits via Razorpay (${plan.tag || plan.label || plan.type})`,
-      created_at: new Date().toISOString()
-    });
+    if (insertError) {
+      console.error('[SERVER] Payment insert failed, rolling back credits:', { userId: userId.substring(0, 8), error: insertError.message });
+      // Compensating rollback
+      if (planCredits > 0) {
+        await supabaseAdmin.rpc('deduct_credits', { p_user_id: userId, p_amount: planCredits });
+      }
+      return res.status(500).json({ success: false, error: 'Failed to record payment' });
+    }
+
+    // 8. Log credit transaction (only when credits > 0)
+    if (creditsAdded > 0) {
+      const txDescription = planMonthlyCredits > 0
+        ? `Subscription activation: ${creditsAdded} credits (${plan.label || plan.tag || 'subscription'})`
+        : `Recharge: ${creditsAdded} credits via Razorpay (${plan.tag || plan.label || plan.type})`;
+
+      const { error: txError } = await supabaseAdmin.from('credit_transactions').insert({
+        user_id: userId,
+        amount: creditsAdded,
+        type: 'credit',
+        description: txDescription
+      });
+
+      if (txError) {
+        console.error('[SERVER] credit_transactions insert failed, rolling back:', { userId: userId.substring(0, 8), error: txError.message });
+        // Rollback: delete the payment record and reverse credits
+        await supabaseAdmin.from('payments').delete().eq('razorpay_payment_id', razorpay_payment_id);
+        if (planCredits > 0) {
+          await supabaseAdmin.rpc('deduct_credits', { p_user_id: userId, p_amount: planCredits });
+        }
+        return res.status(500).json({ success: false, error: 'Failed to record credit transaction' });
+      }
+    }
 
     return res.json({ success: true });
   } catch (error) {
-    console.error('[SERVER] Payment verify error:', error);
+    console.error('[SERVER] Payment verify error:', error.message);
     return res.status(500).json({ success: false, error: error.message });
   }
 });

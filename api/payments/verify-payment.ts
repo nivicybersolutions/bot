@@ -117,14 +117,29 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       throw new Error('Failed to record payment record');
     }
 
-    // Also log to credit_transactions
-    await supabase.from('credit_transactions').insert({
-      user_id: userId,
-      amount: creditsAdded,
-      type: 'credit',
-      description: `Recharge: ${creditsAdded} credits via Razorpay (${plan.tag || plan.label || plan.type})`,
-      created_at: new Date().toISOString()
-    });
+    // Also log to credit_transactions (only when credits were actually added)
+    if (creditsAdded > 0) {
+      const txDescription = plan.monthlyCredits
+        ? `Subscription activation: ${creditsAdded} credits (${plan.label || plan.tag || 'subscription'})`
+        : `Recharge: ${creditsAdded} credits via Razorpay (${plan.tag || plan.label || plan.type})`;
+
+      const { error: txError } = await supabase.from('credit_transactions').insert({
+        user_id: userId,
+        amount: creditsAdded,
+        type: 'credit',
+        description: txDescription
+      });
+
+      if (txError) {
+        console.error('credit_transactions insert failed, rolling back:', txError, { userId, razorpay_payment_id });
+        // Rollback: delete payment record and reverse credits
+        await supabase.from('payments').delete().eq('razorpay_payment_id', razorpay_payment_id);
+        if (plan.credits) {
+          await supabase.rpc('deduct_credits', { p_user_id: userId, p_amount: plan.credits });
+        }
+        throw new Error('Failed to record credit transaction');
+      }
+    }
 
     return res.status(200).json({ success: true });
   } catch (error: any) {

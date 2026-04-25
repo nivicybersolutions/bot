@@ -86,10 +86,9 @@ const WalletPage = () => {
         body: JSON.stringify({
           amount: plan.price,
           credits: plan.credits || plan.monthlyCredits,
-          userId: profile.id,
           type: plan.type || plan.tag || plan.label,
           currency: 'INR',
-          receipt: `rcpt_${profile.id.substring(0, 8)}_${Date.now()}`
+          receipt: `rcpt_${Date.now()}`
         })
       });
 
@@ -171,7 +170,7 @@ const WalletPage = () => {
 
   const calculateCredits = (amount: number): number => {
     if (amount < 10) return 0;
-    return Math.floor(amount * 0.8);
+    return Math.floor(amount * 8);
   };
 
   const handleQuickAdd = () => {
@@ -256,8 +255,13 @@ const WalletPage = () => {
               <div className="flex items-center gap-2">
                 <input 
                   type="number"
+                  min={10}
                   value={quickAddAmount}
-                  onChange={(e) => setQuickAddAmount(e.target.value)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    // Allow empty for clearing, otherwise store raw string for display
+                    setQuickAddAmount(val);
+                  }}
                   placeholder="Amount (Min ₹10)"
                   className="bg-secondary/50 border border-border rounded-2xl px-4 py-3 text-xs font-bold uppercase placeholder:text-muted-foreground placeholder:font-normal focus:outline-none focus:border-primary transition-all w-36"
                 />
@@ -423,7 +427,7 @@ const WalletPage = () => {
                         <ArrowDown className="w-4 h-4 text-success" />
                       </div>
                       <div>
-                        <p className="text-xs text-foreground font-medium group-hover:text-primary transition-colors">{t.type}</p>
+                        <p className="text-xs text-foreground font-medium group-hover:text-primary transition-colors">{t.type || t.plan_name || 'Unknown'}</p>
                         <p className="text-[10px] text-muted-foreground">{new Date(t.created_at).toLocaleDateString()}</p>
                       </div>
                     </div>

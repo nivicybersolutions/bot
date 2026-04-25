@@ -60,8 +60,17 @@ SECTION 4: FUNCTIONAL REGISTRY (A TO Z)
 - `hasAccess`: Granular clearance check for dynamic module visibility.
 
 --- PAYMENTS & ADMINISTRATION ---
-- `handlePayment` (Wallet): Secure Razorpay checkout implementation supporting One-time, Subscription, and Quick Add. Serverless frontend calls are proxied via Vite (`vite.config.ts`) directly to a separate Express backend (`server/index.js`) running on port 3001.
-- `payment_verification` (Express Backend): Verifies `razorpay_signature` via `crypto.timingSafeEqual`, executes RPCs `add_credits` or `activate_subscription`, and logs immutably to `payments` and `credit_transactions` tables.
+- `handlePayment` (Wallet): Secure Razorpay checkout implementation supporting One-time, Subscription, and Quick Add. Frontend calls use relative URLs proxied via Vite (`vite.config.ts` proxy config) to a separate Express backend (`server/index.js`) on port 3001. The client no longer sends userId in the payload — the server extracts it from the JWT bearer token.
+- `payment_verification` (Express Backend, `/api/payments/verify-payment`): Security controls:
+  (a) Authenticates the caller via JWT bearer token (rejects 401 on missing/invalid).
+  (b) Validates `razorpay_signature` using `crypto.timingSafeEqual` with the shared `RAZORPAY_KEY_SECRET` — logs and hard-rejects (400) on signature mismatch.
+  (c) Validates the `plan` object (type, price > 0, credits or monthlyCredits present) and all Razorpay fields.
+  (d) Idempotency: checks `payments` table for existing `razorpay_payment_id` before processing to prevent duplicate credit grants.
+  (e) Validates paid amount against expected credit package price before calling RPCs.
+  (f) Executes `add_credits` or `activate_subscription` RPC with error-checked responses.
+  (g) Inserts to `payments` table with error handling and compensating rollback (reverses credits on insert failure).
+  (h) Conditionally inserts to `credit_transactions` (only when creditsAdded > 0) with descriptive labels and rollback on failure.
+  (i) All verification failures are logged with context (redacted userId) and return explicit error responses.
 - `saveAccessControl` (Admin): Synchronizes the Level Permission Matrix (L1-L3) to the database.
 - `Audit Tracking`: Automatic logging to the `audit_logs` table. Schema: user_id, timestamp, query_type, input_parameters, result_metadata, ip_address, session_id, credit_cost, success_failure_status. Security properties: immutable/append-only storage (cryptographic hashing/write-once), strict RBAC (only admins/auditors can view/export, deletion prohibited), compliant retention policy, and integrated alerting for anomalies (excessive queries, off-hours access).
 
@@ -100,6 +109,6 @@ SECTION 7: OPERATIONAL HARDENING
 - SESSION SECURITY: Defined session timeouts, token rotation, refresh token policies, concurrent session limits, and revocation capabilities.
 - BACKUP/DR: Defined RTO/RPO, encrypted offline replicas, and recovery procedures for profiles, audit_logs, and query results.
 - INCIDENT RESPONSE: Documented breach notification timelines, forensics retention, escalation contacts, and playbook steps.
-- RLS / DATA PRIVACY FIX: Critical security bug fixed where history logs were visible across users. Enforced strict Row-Level Security (RLS) on `search_history` and `audit_logs` ensuring standard users can only view their own records, while Admins maintain global visibility. Also hardcoded client-side filters in `SearchHistory` and `RecentSearches` to ensure secure context fetching.
+- RLS / DATA PRIVACY FIX: Critical security bug fixed where history logs were visible across users. Row-Level Security (RLS) policies on `search_history` and `audit_logs` are the AUTHORITATIVE server-side enforcement of access control (`auth.uid() = user_id` for standard users; admin bypass for global visibility). The hardcoded filters in `SearchHistory` and `RecentSearches` components are for UX/performance only (reducing unnecessary queries) and MUST NOT be relied upon for security — client-side filtering can be bypassed. Developers must ensure RLS policies remain the single source of truth for data isolation.
 ================================================================================
 REPORT ENDS.

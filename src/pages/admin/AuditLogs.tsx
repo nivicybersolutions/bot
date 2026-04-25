@@ -15,7 +15,7 @@ const AuditLogs = () => {
       try {
         const { data, error } = await supabase
           .from('search_history')
-          .select('*, profiles(full_name, email, role)')
+          .select('*, profiles(full_name, role)')
           .order('created_at', { ascending: false })
           .limit(500);
 
