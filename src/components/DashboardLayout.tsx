@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { LeftPanel } from "./LeftPanel";
 import { RightPanel } from "./RightPanel";
-import { Search, Menu, Bell, User, Shield, Wallet, FileText, Zap, ChevronRight, Loader2, Phone, Mail, Hash } from "lucide-react";
+import { Search, Menu, Bell, User, Shield, Wallet, FileText, Zap, ChevronRight, Loader2, Phone, Mail, Hash, Clock } from "lucide-react";
 import { useLocation, Outlet, useNavigate, Navigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { supabase } from "@/lib/supabase";
@@ -21,6 +21,15 @@ const NAV_ITEMS = [
   { name: "Themes", path: "/admin/themes", category: "Admin", icon: Shield },
   { name: "Wallet/Credits", path: "/wallet", category: "System", icon: Wallet },
   { name: "Profile Settings", path: "/profile", category: "System", icon: User },
+];
+
+const UTILITY_SEARCH = [
+  { keywords: ["recharge", "pay", "credit", "money", "wallet", "add"], name: "Add Credits / Wallet", path: "/wallet", icon: Wallet },
+  { keywords: ["profile", "settings", "password", "account", "logout"], name: "Account Settings", path: "/profile", icon: User },
+  { keywords: ["help", "support", "contact", "issue"], name: "Support Center", path: "/profile", icon: Phone },
+  { keywords: ["vehicle", "car", "bike", "rc", "plate"], name: "Vehicle Intelligence", path: "/vehicle-intel", icon: Hash },
+  { keywords: ["phone", "mobile", "call", "sim"], name: "Phone Intelligence", path: "/phone-intel", icon: Phone },
+  { keywords: ["email", "mail", "gmail", "outlook"], name: "Email Intelligence", path: "/email-intel", icon: Mail },
 ];
 
 export function DashboardLayout() {
@@ -82,7 +91,7 @@ export function DashboardLayout() {
 
   // Search State
   const [searchQuery, setSearchQuery] = useState("");
-  const [searchResults, setSearchResults] = useState<{ type: string; name: string; path?: string; id?: string; icon?: any }[]>([]);
+  const [searchResults, setSearchResults] = useState<{ type: string; name: string; path?: string; id?: string; icon?: any; subtitle?: string }[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const searchRef = useRef<HTMLDivElement>(null);
 
@@ -124,32 +133,133 @@ export function DashboardLayout() {
         results.push({ type: "Directive", name: `Trace Email: ${query}`, path: "/email-intel", icon: Mail });
       }
 
-      // B. Static Nav Search
+      // Helper for fuzzy matching (Subsequence matching for "similar keystrokes")
+      const isFuzzyMatch = (target: string, search: string) => {
+        const t = target.toLowerCase();
+        const s = search.toLowerCase().trim();
+        if (s.length < 2) return t.includes(s);
+        if (t.includes(s)) return true;
+        
+        // Character subsequence check
+        let i = 0; let j = 0;
+        while (i < s.length && j < t.length) {
+          if (s[i] === t[j]) i++;
+          j++;
+        }
+        return i === s.length;
+      };
+
+      // B. Utility & Keyword Matches
+      const utilityMatches = UTILITY_SEARCH.filter(item => 
+        item.keywords.some(kw => isFuzzyMatch(kw, query)) || 
+        isFuzzyMatch(item.name, query)
+      ).map(item => ({ 
+        type: "Action", 
+        name: item.name, 
+        path: item.path, 
+        icon: item.icon,
+        subtitle: "System Directive"
+      }));
+
+      // C. Navigation Menu Matches
       const navMatches = NAV_ITEMS.filter(item => {
         if ("id" in item && !hasAccess(item.id as string)) return false;
-        return item.name.toLowerCase().includes(query) || 
-               item.category.toLowerCase().includes(query)
-      }).map(item => ({ type: "Engine", name: item.name, path: item.path, icon: item.icon }));
+        return isFuzzyMatch(item.name, query) || isFuzzyMatch(item.category, query);
+      }).map(item => ({ 
+        type: "Module", 
+        name: item.name, 
+        path: item.path, 
+        icon: item.icon,
+        subtitle: item.category
+      }));
 
-      // C. Database Subject Query
+      // D. Database Queries (Parallel)
       try {
-        const { data: userMatches } = await supabase
-          .from('profiles')
-          .select('id, full_name')
-          .or(`full_name.ilike.%${query}%,id.ilike.%${query}%`)
-          .limit(3);
+        const queries: Promise<any>[] = [];
+        
+        // Search Profiles and Admins (Admins only for deep search)
+        if (profile?.is_admin) {
+          // Profiles
+          queries.push(
+            supabase
+              .from('profiles')
+              .select('id, full_name, email, role')
+              .or(`full_name.ilike.%${query}%,id.ilike.%${query}%,email.ilike.%${query}%`)
+              .limit(5)
+              .then(({ data }) => (data || []).map(u => ({
+                type: "Subject",
+                name: u.full_name,
+                subtitle: u.email || u.role,
+                id: u.id,
+                path: `/admin/users`,
+                icon: User
+              })), () => [])
+          );
 
-        const profiles = (userMatches || []).map(u => ({
-          type: "Subject",
-          name: u.full_name,
-          id: u.id,
-          path: `/admin/users`,
-          icon: User
-        }));
+          // Admins
+          queries.push(
+            supabase
+              .from('admins')
+              .select('id, full_name, role')
+              .or(`full_name.ilike.%${query}%,id.ilike.%${query}%`)
+              .limit(3)
+              .then(({ data }) => (data || []).map(u => ({
+                type: "Staff",
+                name: u.full_name,
+                subtitle: `Command Personnel • ${u.role}`,
+                id: u.id,
+                path: `/admin/users`,
+                icon: Shield
+              })), () => [])
+          );
+        }
 
-        setSearchResults([...results, ...navMatches, ...profiles]);
+        // History Search (Broadened for Admins to find "who" and "similar numbers")
+        let historyQuery = supabase
+          .from('search_history')
+          .select('id, query, module, created_at, profiles(full_name)')
+          .or(`query.ilike.%${query}%,module.ilike.%${query}%,ip_address.ilike.%${query}%,mac_address.ilike.%${query}%`)
+          .order('created_at', { ascending: false })
+          .limit(10);
+
+        if (!profile?.is_admin) {
+          historyQuery = historyQuery.eq('user_id', profile?.id);
+        }
+        
+        queries.push(
+          historyQuery.then(({ data }) => (data || []).map(h => {
+            const profileData = Array.isArray(h.profiles) ? h.profiles[0] : h.profiles;
+            return {
+              type: "History",
+              name: h.query,
+              subtitle: profile?.is_admin 
+                ? `By ${profileData?.full_name || 'Unknown Agent'} • ${h.module}`
+                : `Recent ${h.module} search`,
+              path: profile?.is_admin ? `/admin/audit` : `/search-history`,
+              icon: Clock
+            };
+          }), () => [])
+        );
+
+        const dbResults = await Promise.all(queries);
+        const flatDbResults = dbResults.flat();
+
+        const allResults = [...results, ...utilityMatches, ...navMatches, ...flatDbResults];
+        
+        // Add manual fallback if no matches or always for numbers
+        if (allResults.length === 0 || /^\d+$/.test(query)) {
+           allResults.push({
+             type: "Directive",
+             name: `Perform Global Database Scan for: ${query}`,
+             path: profile?.is_admin ? "/admin/audit" : "/search-history",
+             icon: Search,
+             subtitle: "Execute deep search on mainframe"
+           });
+        }
+
+        setSearchResults(allResults);
       } catch (err) {
-        setSearchResults([...results, ...navMatches]);
+        setSearchResults([...results, ...utilityMatches, ...navMatches]);
       } finally {
         setIsSearching(false);
       }
@@ -160,7 +270,7 @@ export function DashboardLayout() {
     }, 200);
 
     return () => clearTimeout(delayDebounceFn);
-  }, [searchQuery]);
+  }, [searchQuery, profile]);
 
   // Click outside listener for search dropdown
   useEffect(() => {
@@ -237,7 +347,7 @@ export function DashboardLayout() {
         </div>
 
         <div className="flex-1 flex flex-col min-w-0 h-full gap-3 md:gap-5 relative">
-          <header className={`glass-panel rounded-full flex items-center justify-between px-2 md:px-3 py-2 flex-shrink-0 border border-white/5 relative z-[100] ${isLoading ? 'opacity-90' : ''}`}>
+          <header className={`glass-panel rounded-full flex items-center justify-between px-2 md:px-3 py-2 flex-shrink-0 border border-white/5 relative z-[100] !overflow-visible ${isLoading ? 'opacity-90' : ''}`}>
             {isLoading ? (
                <div className="flex items-center gap-2 w-full px-2">
                  <div className="flex gap-2"><div className="animate-pulse h-8 w-48 rounded-full bg-white/10" /></div>
@@ -248,7 +358,7 @@ export function DashboardLayout() {
                 <div className="flex items-center gap-2 pl-2 md:pl-3 py-1 flex-shrink-0">
                   <button onClick={() => setIsLeftOpen(true)} className="md:hidden p-2 rounded-full hover:bg-white/10 text-white flex-shrink-0"><Menu className="w-5 h-5" /></button>
                   <div className="flex items-center gap-2 md:gap-3 font-bold tracking-widest uppercase relative group">
-                     <span className="w-2 h-2 md:w-2.5 md:h-2.5 rounded-full bg-amber-500 shadow-[0_0_12px_rgba(245,158,11,0.6)] animate-pulse flex-shrink-0" title="System Online" />
+                     <span className="w-2 h-2 md:w-2.5 md:h-2.5 rounded-full bg-primary shadow-[0_0_12px_rgba(176,228,204,0.6)] animate-pulse flex-shrink-0" title="System Operational" />
                      <span className="text-xs md:text-[16px] text-white tracking-[0.2em] md:tracking-[0.25em] font-black font-mono whitespace-nowrap overflow-hidden text-ellipsis max-w-[140px] sm:max-w-none">CYBER CHITRAGUPTA</span>
                   </div>
                 </div>
@@ -291,12 +401,19 @@ export function DashboardLayout() {
                                   className="w-full flex items-center justify-between px-4 py-3 hover:bg-white/5 rounded-2xl transition-all group border border-transparent hover:border-white/5"
                                  >
                                    <div className="flex items-center gap-3">
-                                     <div className={`p-2 rounded-lg ${res.type === 'Directive' ? 'bg-success/10 text-success' : res.type === 'Engine' ? 'bg-primary/10 text-primary' : 'bg-orange-500/10 text-orange-400'}`}>
+                                     <div className={`p-2 rounded-lg ${
+                                        res.type === 'Directive' ? 'bg-success/10 text-success' : 
+                                        res.type === 'Subject' ? 'bg-orange-500/10 text-orange-400' :
+                                        res.type === 'History' ? 'bg-white/10 text-white/40' :
+                                        'bg-primary/10 text-primary'
+                                      }`}>
                                        {res.icon ? <res.icon className="w-3.5 h-3.5" /> : <Zap className="w-3.5 h-3.5" />}
                                      </div>
                                      <div className="text-left">
                                        <p className="text-xs font-bold text-foreground group-hover:text-primary transition-colors">{res.name}</p>
-                                       <p className="text-[8px] text-muted-foreground uppercase tracking-widest font-black mt-0.5">{res.type} {res.id && `• ${res.id.slice(0,8)}`}</p>
+                                       <p className="text-[8px] text-muted-foreground uppercase tracking-widest font-black mt-0.5">
+                                          {res.type} {res.subtitle && `• ${res.subtitle}`}
+                                        </p>
                                      </div>
                                    </div>
                                    <ChevronRight className="w-3 h-3 text-muted-foreground group-hover:translate-x-1 transition-transform" />
@@ -336,7 +453,7 @@ export function DashboardLayout() {
                     
                     <div className="flex flex-col items-end pr-3 border-l border-white/10 ml-2 h-8 justify-center min-w-[100px]">
                       <span className="text-[11px] font-mono font-bold text-white tracking-widest leading-none">{currentTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })}</span>
-                      <span className="text-[8px] font-bold text-amber-500/60 tracking-tighter uppercase mt-0.5">NODE_STATUS: ONLINE</span>
+                      <span className="text-[8px] font-bold text-primary/60 tracking-tighter uppercase mt-0.5">NODE_STATUS: OPERATIONAL</span>
                     </div>
                   </div>
                 </div>

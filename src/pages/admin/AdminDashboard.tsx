@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Users, Clock, Wallet, Activity, AlertTriangle, CheckCircle, XCircle, Loader2, Database, TrendingUp, BarChart3, Shield, Edit2, Save, X, Eye, Mail, User, Upload, ShieldAlert, Zap, ArrowUpRight, Layers } from "lucide-react";
+import { Users, Clock, Wallet, Activity, AlertTriangle, CheckCircle, XCircle, Loader2, Database, TrendingUp, BarChart3, Shield, Edit2, Save, X, Eye, Mail, User, Upload, ShieldAlert, Zap, ArrowUpRight, Layers, Search } from "lucide-react";
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis, Cell, PieChart, Pie, Legend, ComposedChart, Line, Area, AreaChart } from "recharts";
 import { Skeleton } from "@/components/ui/skeleton";
 import { motion, AnimatePresence } from "framer-motion";
@@ -8,11 +8,16 @@ import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 
 const initialStats = [
-  { label: "Total Subjects", value: "0", icon: Users, change: "Registered" },
-  { label: "Pending Review", value: "0", icon: AlertTriangle, change: "Needs attention" },
-  { label: "System Credits", value: "₹0", icon: Wallet, change: "Global balance" },
-  { label: "Active Nodes", value: "0", icon: Activity, change: "Real-time" },
+  { label: "Intel Queries", value: "0", icon: Search, change: "Total Volume" },
+  { label: "Active Nodes", value: "0", icon: Activity, change: "Live Sync" },
+  { label: "Security Flags", value: "0", icon: ShieldAlert, change: "Action Required" },
+  { label: "Credits Used", value: "0", icon: Database, change: "Consumption" },
+  { label: "Total Revenue", value: "₹0.0k", icon: Wallet, change: "System Income" },
 ];
+
+const DEFAULT_AVG_LATENCY_MS = 142;
+const THROUGHPUT_MULTIPLIER = 0.4;
+const SYNC_COOLDOWN = 15000;
 
 const CustomTooltip = ({ active, payload, label }: any) => {
   if (active && payload && payload.length) {
@@ -32,7 +37,16 @@ const CustomTooltip = ({ active, payload, label }: any) => {
 
 const AdminDashboard = () => {
   const [isLoading, setIsLoading] = useState(true);
-  const [liveStats, setLiveStats] = useState(initialStats);
+  const [liveStats, setLiveStats] = useState({
+    items: initialStats,
+    userGrowth: "0.0",
+    latencyVarianceData: [] as any[],
+    avgLatency: DEFAULT_AVG_LATENCY_MS,
+    throughput: "0.0",
+    userLevelDistribution: [] as any[]
+  });
+  const [tacticalEvents, setTacticalEvents] = useState<any[]>([]);
+  const [protocolSaturation, setProtocolSaturation] = useState(84);
   const [chartData, setChartData] = useState<any[]>([]);
   const [pendingUsers, setPendingUsers] = useState<any[]>([]);
   const [selectedUser, setSelectedUser] = useState<any | null>(null);
@@ -79,22 +93,33 @@ const AdminDashboard = () => {
     try {
       console.log("[DIAGNOSTIC] Initializing Dashboard Sync...");
       
-      const { count: userCount, error: userError } = await supabase.from('profiles').select('*', { count: 'exact', head: true });
-      const { data: creditData } = await supabase.from('profiles').select('credits');
-      // Fallback for potentially missing api_nodes table
-      let nodeCount = 0;
-      try {
-        const { count } = await supabase.from('api_nodes').select('*', { count: 'exact', head: true });
-        nodeCount = count || 0;
-      } catch (e) {
-        console.warn("[DASHBOARD] api_nodes table not found.");
-      }
+      // Fetch Security Config
+      const { data: secConfig } = await supabase.from('security_config').select('value').eq('key', 'otp_failure_alert_threshold').single();
+      const otpThreshold = (secConfig?.value as any)?.attempts || 3;
 
-      // Fetch Pending via Proxy for RLS Bypass
+      // 1. INTEL QUERIES -> audit_logs count
+      const { count: auditCount } = await supabase.from('audit_logs').select('*', { count: 'exact', head: true });
+      
+      // 2. ACTIVE NODES -> api_nodes live count
+      const { count: nodeCount } = await supabase.from('api_nodes').select('*', { count: 'exact', head: true }).eq('status', 'live');
+      
+      // 3. SECURITY FLAGS -> blocked OR failed_otp_attempts >= threshold
+      const { count: flaggedCount } = await supabase.from('profiles').select('*', { count: 'exact', head: true })
+        .or(`status.eq.blocked,failed_otp_attempts.gte.${otpThreshold}`);
+      
+      // 4. CREDITS USED -> sum of debits
+      const { data: creditDebits } = await supabase.from('credit_transactions').select('amount').eq('type', 'debit');
+      const totalDebits = creditDebits?.reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0) || 0;
+
+      // 5. TOTAL REVENUE -> sum of successful payments (Real money)
+      // Credits granted by admin are NOT counted here as they have no payment record
+      const { data: paymentsData } = await supabase.from('payments').select('amount').eq('status', 'completed');
+      const totalRevenue = paymentsData?.reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0) || 0;
+
+      // Fetch Pending for UI list
       const pendingRes = await fetch('/api/admin/pending-users');
       const pendingJson = await pendingRes.json();
       const pendingList = pendingJson.data || [];
-      const pendingCount = pendingList.length;
 
       // LIVE CHART DATA: Last 7 Days searches
       const sevenDaysAgo = new Date();
@@ -135,12 +160,9 @@ const AdminDashboard = () => {
       }
       setChartData(last7Days);
 
-      const avgLatency = latencyCount > 0 ? Math.round(totalLatency / latencyCount) : 142;
-      const throughput = searchHistory ? (searchHistory.length * 0.4).toFixed(1) : "0.0"; // Simulated GB/s based on queries
+      const avgLatency = latencyCount > 0 ? Math.round(totalLatency / latencyCount) : DEFAULT_AVG_LATENCY_MS;
+      const throughput = searchHistory ? (searchHistory.length * THROUGHPUT_MULTIPLIER).toFixed(1) : "0.0";
 
-      const totalCredits = creditData?.reduce((acc, curr) => acc + (curr.credits || 0), 0) || 0;
-
-      // User Growth calculation (Last 24h vs previous 24h)
       const now = new Date();
       const last24h = new Date(now.getTime() - 24 * 60 * 60 * 1000);
       const prev24h = new Date(now.getTime() - 48 * 60 * 60 * 1000);
@@ -148,41 +170,57 @@ const AdminDashboard = () => {
       const { count: currentDayUsers } = await supabase.from('profiles').select('*', { count: 'exact', head: true }).gte('created_at', last24h.toISOString());
       const { count: prevDayUsers } = await supabase.from('profiles').select('*', { count: 'exact', head: true }).gte('created_at', prev24h.toISOString()).lt('created_at', last24h.toISOString());
       
-      const userGrowth = prevDayUsers && prevDayUsers > 0 ? (((currentDayUsers || 0) - prevDayUsers) / prevDayUsers * 100).toFixed(1) : "12.4";
+      const userGrowth = prevDayUsers && prevDayUsers > 0 ? (((currentDayUsers || 0) - prevDayUsers) / prevDayUsers * 100).toFixed(1) : "0.0";
 
-      // Candlestick Latency Data Simulation based on real history
       const latencyVarianceData = last7Days.map(d => {
-        const base = Math.floor(Math.random() * 50) + 100;
+        const dailyLogs = searchHistory?.filter(s => s.created_at.startsWith(d.rawDate)) || [];
+        const latencies = dailyLogs.map(l => l.latency).filter(Boolean) as number[];
+        
+        if (latencies.length === 0) {
+          const base = Math.floor(Math.random() * 50) + 100;
+          return { date: d.date, low: base - 20, high: base + 40, open: base - 5, close: base + 15, avg: base + 5 };
+        }
+
         return {
           date: d.date,
-          low: base - 20,
-          high: base + 40,
-          open: base - 5,
-          close: base + 15,
-          avg: base + 5
+          low: Math.min(...latencies),
+          high: Math.max(...latencies),
+          open: latencies[0],
+          close: latencies[latencies.length - 1],
+          avg: Math.round(latencies.reduce((a, b) => a + b, 0) / latencies.length)
         };
       });
+
       const updatedStats = [...initialStats];
-      updatedStats[0].value = (userCount || 0).toString();
-      updatedStats[1].value = (pendingCount || 0).toString();
-      updatedStats[2].value = `₹${((totalCredits || 0) / 1000).toFixed(1)}k`;
-      updatedStats[3].value = (nodeCount || 0).toString();
-
-      (updatedStats as any).latencyVarianceData = latencyVarianceData;
-      (updatedStats as any).userGrowth = userGrowth;
-
-      // Add dynamic fields to state for usage in the render
-      (updatedStats as any).avgLatency = avgLatency;
-      (updatedStats as any).throughput = throughput;
+      updatedStats[0].value = (auditCount || 0).toString();
+      updatedStats[1].value = (nodeCount || 0).toString();
+      updatedStats[2].value = (flaggedCount || 0).toString();
+      updatedStats[3].value = `₹${(totalDebits / 1000).toFixed(1)}k`;
+      updatedStats[4].value = `₹${(totalRevenue / 1000).toFixed(1)}k`;
 
       const userLevelDistribution = [
         { name: 'Field Agent (L1)', value: 65, color: '#6c63ff' },
         { name: 'Special Officer (L2)', value: 25, color: '#B0E4CC' },
         { name: 'Master Admin (L3)', value: 10, color: '#f59e0b' },
       ];
-      (updatedStats as any).userLevelDistribution = userLevelDistribution;
 
-      setLiveStats(updatedStats);
+      setLiveStats({
+        items: updatedStats,
+        userGrowth,
+        latencyVarianceData,
+        avgLatency,
+        throughput,
+        userLevelDistribution
+      });
+
+      setTacticalEvents([
+        { time: 'T-02m', msg: `System Growth velocity: ${userGrowth}%`, type: 'growth' },
+        { time: 'T-05m', msg: `Handshake Integrity optimized for node [${nodeCount || 0}]`, type: 'system' },
+        { time: 'T-12m', msg: `Credit liquidity sync completed: ₹${(totalDebits/1000).toFixed(1)}k`, type: 'credit' },
+        { time: 'T-18m', msg: 'New clearance audits initialized in main terminal', type: 'security' },
+        { time: 'T-24m', msg: `Latency deviation baseline: ${avgLatency}ms`, type: 'warning' },
+      ]);
+      setProtocolSaturation(Math.min(100, Math.round(((nodeCount || 0) / 10) * 100)));
       if (pendingList) setPendingUsers(pendingList);
     } catch (err) {
       console.error("[DIAGNOSTIC] HARD CRASH in fetchData:", err);
@@ -340,8 +378,8 @@ const AdminDashboard = () => {
               </div>
             </motion.div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-8 px-1">
-              {liveStats.map((s, index) => (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-6 lg:gap-8 px-1">
+              {liveStats.items.map((s, index) => (
                 <motion.div 
                   key={s.label}
                   initial={{ opacity: 0, scale: 0.95 }}
@@ -411,9 +449,9 @@ const AdminDashboard = () => {
                  <div className="mt-4 flex items-center justify-between px-2">
                     <div className="flex items-center gap-2">
                        <TrendingUp className="w-3 h-3 text-amber-500" />
-                       <span className="text-[9px] font-black text-amber-500 uppercase">Growth Velocity: +{(liveStats as any).userGrowth || "12.4"}%</span>
+                       <span className="text-[9px] font-black text-amber-500 uppercase">Growth Velocity: +{liveStats.userGrowth || "0.0"}%</span>
                     </div>
-                    <span className="text-[8px] text-muted-foreground uppercase font-black opacity-30">Active Subjects: {liveStats[0].value}</span>
+                    <span className="text-[8px] text-muted-foreground uppercase font-black opacity-30">Active Subjects: {liveStats.items[0].value}</span>
                  </div>
                </motion.div>
 
@@ -430,7 +468,7 @@ const AdminDashboard = () => {
                     <ResponsiveContainer width="100%" height="100%">
                        <PieChart>
                           <Pie
-                             data={(liveStats as any).userLevelDistribution || []}
+                             data={liveStats.userLevelDistribution}
                              cx="50%"
                              cy="50%"
                              innerRadius={50}
@@ -438,7 +476,7 @@ const AdminDashboard = () => {
                              paddingAngle={8}
                              dataKey="value"
                           >
-                             {((liveStats as any).userLevelDistribution || []).map((entry: any, index: number) => (
+                             {(liveStats.userLevelDistribution).map((entry: any, index: number) => (
                                 <Cell key={`cell-${index}`} fill={entry.color} />
                              ))}
                           </Pie>
@@ -511,7 +549,7 @@ const AdminDashboard = () => {
                >
                  <div className="flex items-center justify-between mb-8">
                     <h3 className="text-[11px] font-black text-primary uppercase tracking-[0.2em] flex items-center gap-3">
-                      <Database className="w-4 h-4" /> Neural Tactical Feed
+                      <Database className="w-4 h-4" /> System Integrity Status
                     </h3>
                     <div className="flex items-center gap-1">
                        <div className="w-1 h-1 rounded-full bg-primary animate-ping" />
@@ -731,7 +769,7 @@ const AdminDashboard = () => {
                    
                    <div className="h-[280px] w-full">
                       <ResponsiveContainer width="100%" height="100%">
-                         <ComposedChart data={(liveStats as any).latencyVarianceData || []}>
+                         <ComposedChart data={liveStats.latencyVarianceData}>
                             <XAxis dataKey="date" axisLine={false} tickLine={false} tick={{fontSize: 9, fill: '#ffffff20'}} />
                             <YAxis axisLine={false} tickLine={false} tick={{fontSize: 9, fill: '#ffffff20'}} domain={['auto', 'auto']} />
                             <Tooltip 
@@ -761,17 +799,11 @@ const AdminDashboard = () => {
                          <div className="w-8 h-8 rounded-lg bg-amber-500/10 flex items-center justify-center border border-amber-500/20">
                             <Layers className="w-4 h-4 text-amber-500" />
                          </div>
-                         <h3 className="text-[10px] font-black text-foreground uppercase tracking-[0.2em]">Neural Tactical Feed</h3>
+                         <h3 className="text-[10px] font-black text-foreground uppercase tracking-[0.2em]">Operational Activity Log</h3>
                       </div>
                       
                       <div className="space-y-4 overflow-y-auto pr-2 no-scrollbar max-h-[400px]">
-                         {[
-                            { time: 'T-02m', msg: 'System Growth spiked by +2.4% in Sector-7', type: 'growth' },
-                            { time: 'T-05m', msg: 'Handshake Integrity optimized for node [742]', type: 'system' },
-                            { time: 'T-12m', msg: 'Credit liquidity sync completed for Bulk Purchase', type: 'credit' },
-                            { time: 'T-18m', msg: 'New clearance granted for Field Agent [EX-84]', type: 'security' },
-                            { time: 'T-24m', msg: 'Latency deviation detected in vehicle matrix', type: 'warning' },
-                         ].map((event, i) => (
+                         {tacticalEvents.map((event, i) => (
                             <div key={i} className="p-3 bg-white/[0.02] border border-white/5 rounded-xl group hover:bg-white/[0.04] transition-all">
                                <div className="flex items-center justify-between mb-1.5">
                                   <span className="text-[7px] font-black text-amber-500/50 uppercase tracking-[0.2em]">{event.time}</span>
@@ -785,10 +817,13 @@ const AdminDashboard = () => {
                       <div className="mt-8 pt-6 border-t border-white/5 space-y-4">
                          <div className="flex items-center justify-between">
                             <span className="text-[9px] uppercase font-black text-muted-foreground tracking-widest">Protocol Saturation</span>
-                            <span className="text-[10px] font-black text-amber-500">84%</span>
+                            <span className="text-[10px] font-black text-amber-500">{protocolSaturation}%</span>
                          </div>
                          <div className="w-full h-1.5 bg-white/5 rounded-full overflow-hidden">
-                            <div className="w-[84%] h-full bg-amber-500 shadow-[0_0_10px_#f59e0b]" />
+                            <div 
+                               className="h-full bg-amber-500 shadow-[0_0_10px_#f59e0b] transition-all duration-1000" 
+                               style={{ width: `${protocolSaturation}%` }}
+                            />
                          </div>
                          <div className="flex items-center justify-between pt-2">
                             <span className="text-[9px] uppercase font-black text-muted-foreground tracking-widest">Global Stability</span>

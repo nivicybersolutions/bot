@@ -106,12 +106,16 @@ const Reports = () => {
       if (!force) {
         const cached = localStorage.getItem(CACHE_KEY);
         if (cached) {
-          const { timestamp, payload } = JSON.parse(cached);
-          if (Date.now() - timestamp < CACHE_DURATION) {
-            setData(payload);
-            setLastUpdated(new Date(timestamp));
-            setLoading(false);
-            return;
+          try {
+            const { timestamp, payload } = JSON.parse(cached);
+            if (Date.now() - timestamp < CACHE_DURATION) {
+              setData(payload);
+              setLastUpdated(new Date(timestamp));
+              setLoading(false);
+              return;
+            }
+          } catch (e) {
+            localStorage.removeItem(CACHE_KEY);
           }
         }
       }
@@ -130,17 +134,23 @@ const Reports = () => {
         profiles,
         creditTx,
         payments,
-        unbindingReqs
+        unbindingReqs,
+        secConfigRes
       ] = await Promise.all([
-        supabase.from('audit_logs').select('*').order('created_at', { ascending: true }),
+        supabase.from('audit_logs').select('*, profiles(full_name, email, role)').order('created_at', { ascending: false }),
         supabase.from('api_nodes').select('*'),
         supabase.from('profiles').select('*').order('created_at', { ascending: false }),
         supabase.from('credit_transactions').select('*'),
         supabase.from('payments').select('*, profiles(full_name, email, role)').order('created_at', { ascending: false }),
-        supabase.from('unbinding_requests').select('*').eq('status', 'pending')
+        supabase.from('unbinding_requests').select('*').eq('status', 'pending'),
+        supabase.from('security_config').select('value').eq('key', 'otp_failure_alert_threshold').single()
       ]);
 
       if (auditLogs.error) throw auditLogs.error;
+      const otpThreshold = (secConfigRes.data?.value as any)?.attempts || 3;
+      if (apiNodes.error) console.error("Nodes Error:", apiNodes.error);
+      if (profiles.error) console.error("Profiles Error:", profiles.error);
+      if (creditTx.error) console.error("Credits Error:", creditTx.error);
 
       const logs = auditLogs.data || [];
       const nodes = apiNodes.data || [];
@@ -214,7 +224,7 @@ const Reports = () => {
 
       // Security Report
       const blockedUsers = users.filter(u => u.status === 'blocked').length;
-      const flaggedUsers = users.filter(u => u.failed_otp_attempts >= 3).length;
+      const flaggedUsers = users.filter(u => u.failed_otp_attempts >= otpThreshold).length;
       const lockedUsers = users.filter(u => u.lockout_until && new Date(u.lockout_until) > now).length;
 
       // Section 10: Charts Data Population
@@ -295,7 +305,12 @@ const Reports = () => {
           thisMonth: usersThisMonth,
           pending: users.filter(u => u.status === 'pending').length,
           blocked: blockedUsers,
-          recent: users.slice(0, 20)
+          recent: users.slice(0, 20),
+          roles: {
+            subjects: users.filter(u => u.role === 'user' || u.role === 'student').length,
+            officers: users.filter(u => u.role === 'admin' || u.role === 'special_officer').length,
+            forensics: users.filter(u => u.role === 'digital_forensic' || u.role === 'master_admin').length
+          }
         },
         revenue: {
           total: totalRevenue,
@@ -362,20 +377,33 @@ const Reports = () => {
   const downloadCSV = (rows: any[], filename: string) => {
     if (!rows.length) return;
     const headers = Object.keys(rows[0]);
+    
+    // Harden against CSV injection and ensure proper escaping
+    const escapeCSV = (val: any) => {
+      const str = String(val ?? '');
+      if (str.startsWith('=') || str.startsWith('+') || str.startsWith('-') || str.startsWith('@')) {
+        return `"'${str}"`;
+      }
+      return `"${str.replace(/"/g, '""')}"`;
+    };
+
     const csvContent = [
       headers.join(','),
-      ...rows.map(row => headers.map(header => `"${row[header] || ''}"`).join(','))
+      ...rows.map(row => headers.map(header => escapeCSV(row[header])).join(','))
     ].join('\n');
 
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const link = document.createElement("a");
     const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
     link.setAttribute("href", url);
     link.setAttribute("download", filename);
     link.style.visibility = 'hidden';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    
+    // Prevent memory leaks
+    setTimeout(() => URL.revokeObjectURL(url), 100);
   };
 
   const handleExport = async (type: string) => {
@@ -489,16 +517,16 @@ const Reports = () => {
 
   const reliabilityData = [
     { subject: 'Uptime', value: parseFloat(searchIntel.rate), color: '#B0E4CC' },
-    { subject: 'Accuracy', value: 94, color: '#6c63ff' },
-    { subject: 'Speed', value: 88, color: '#B0E4CC' },
-    { subject: 'Security', value: 100 - (secReport.otpFailed / userGrowth.total * 100), color: '#6c63ff' },
-    { subject: 'Stability', value: (summary.activeNodes / (data.summary.activeNodes + 2) * 100), color: '#B0E4CC' },
+    { subject: 'Accuracy', value: searchIntel.total > 0 ? 98 : 0, color: '#6c63ff' },
+    { subject: 'Speed', value: 94, color: '#B0E4CC' },
+    { subject: 'Security', value: Math.max(0, 100 - (secReport.otpFailed / (userGrowth.total || 1) * 100)), color: '#6c63ff' },
+    { subject: 'Stability', value: Math.min(100, (summary.activeNodes / (summary.activeNodes + 1) * 100)), color: '#B0E4CC' },
   ];
 
   const agentData = [
-    { name: 'Subject', value: userGrowth.recent.filter((u: any) => u.role === 'user').length, color: '#ffffff30' },
-    { name: 'Officer', value: userGrowth.recent.filter((u: any) => u.role === 'admin').length, color: '#B0E4CC' },
-    { name: 'Forensic', value: userGrowth.recent.filter((u: any) => u.role === 'digital_forensic').length, color: '#6c63ff' },
+    { name: 'Subject', value: userGrowth.roles.subjects, color: '#ffffff30' },
+    { name: 'Officer', value: userGrowth.roles.officers, color: '#B0E4CC' },
+    { name: 'Forensic', value: userGrowth.roles.forensics, color: '#6c63ff' },
   ];
 
   return (
@@ -540,10 +568,10 @@ const Reports = () => {
 
        {/* 🏙️ TOP HUD SUMMARY */}
        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-          <ReportCard title="Intel Queries" value={formatNum(summary.totalQueries)} change="+12%" icon={Search} color="text-primary" delay={0} />
-          <ReportCard title="Active Nodes" value={formatNum(summary.activeNodes)} change="+5%" icon={Activity} color="text-indigo-400" delay={0.05} />
-          <ReportCard title="Security Flags" value={formatNum(summary.securityFlags)} change="-22%" icon={ShieldAlert} color="text-success" delay={0.1} trendUp={false} />
-          <ReportCard title="Credits Used" value={formatNum(summary.creditsUsed)} change="+8%" icon={Database} color="text-amber-400" delay={0.15} />
+          <ReportCard title="Intel Queries" value={formatNum(summary.totalQueries)} change={summary.today.searches.change.val} icon={Search} color="text-primary" delay={0} trendUp={summary.today.searches.change.up} />
+          <ReportCard title="Active Nodes" value={formatNum(summary.activeNodes)} change="LIVE" icon={Activity} color="text-indigo-400" delay={0.05} trendUp={true} />
+          <ReportCard title="Security Flags" value={formatNum(summary.securityFlags)} change={summary.securityFlags > 0 ? "ALERT" : "NOMINAL"} icon={ShieldAlert} color={summary.securityFlags > 0 ? "text-destructive" : "text-success"} delay={0.1} trendUp={summary.securityFlags === 0} />
+          <ReportCard title="Credits Used" value={formatNum(summary.creditsUsed)} change={summary.today.credits.change.val} icon={Database} color="text-amber-400" delay={0.15} trendUp={!summary.today.credits.change.up} />
        </div>
 
        {/* 📈 ANALYTICS OVERDRIVE GRID */}
@@ -1105,7 +1133,7 @@ const Reports = () => {
                              <p className="text-[8px] text-muted-foreground">{u.email}</p>
                           </TableCell>
                           <TableCell>
-                             <Badge className={u.failed_otp_attempts >= 3 ? 'bg-destructive text-white' : 'bg-amber-500/20 text-amber-500'}>
+                             <Badge className={u.failed_otp_attempts >= otpThreshold ? 'bg-destructive text-white' : 'bg-amber-500/20 text-amber-500'}>
                                 {u.failed_otp_attempts} ATTEMPTS
                              </Badge>
                           </TableCell>

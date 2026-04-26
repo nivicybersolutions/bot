@@ -1,7 +1,7 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { FileText, Search, User, LogIn, AlertTriangle, Key, Loader2, CheckCircle, XCircle, Database, Shield, Globe, Clock, ArrowUpRight, Activity, Zap } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion } from "framer-motion";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from "recharts";
 
 const iconMap = { search: Search, login: LogIn, alert: AlertTriangle, api: Key };
@@ -12,13 +12,16 @@ const AuditLogs = () => {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const fetchLogs = async () => {
+    const controller = new AbortController();
+    const fetchLogs = async (signal?: AbortSignal) => {
       try {
         const { data, error } = await supabase
           .from('search_history')
           .select('*, profiles(full_name, role)')
           .order('created_at', { ascending: false })
           .limit(500);
+
+        if (signal?.aborted) return;
 
         if (error) {
           setError(error.message);
@@ -41,16 +44,43 @@ const AuditLogs = () => {
           setLiveLogs(transformed);
         }
       } catch (err: any) {
+        if (signal?.aborted) return;
         setError(err.message || 'Failed to connect to audit endpoint');
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     };
 
-    fetchLogs();
-    const interval = setInterval(fetchLogs, 10000); // Polling every 10s
-    return () => clearInterval(interval);
+    fetchLogs(controller.signal);
+    let errorCount = 0;
+    const interval = setInterval(() => {
+      if (errorCount > 3) {
+        clearInterval(interval);
+        return;
+      }
+      fetchLogs(controller.signal).catch(() => errorCount++);
+    }, 10000);
+
+    return () => {
+      controller.abort();
+      clearInterval(interval);
+    };
   }, []);
+
+  const syncCode = useMemo(() => Math.random().toString(36).substring(7).toUpperCase(), []);
+  
+  const stats = useMemo(() => {
+    const success = liveLogs.filter(l => l.status === 'success').length;
+    const failed = liveLogs.filter(l => l.status === 'failed').length;
+    return {
+      success,
+      failed,
+      data: [
+        { name: 'Success', value: success, color: '#10b981' },
+        { name: 'Failed', value: failed, color: '#f43f5e' }
+      ]
+    };
+  }, [liveLogs]);
 
   const downloadLogs = () => {
     if (liveLogs.length === 0) return;
@@ -89,17 +119,15 @@ const AuditLogs = () => {
                <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
                      <Pie
-                        data={[
-                           { name: 'Success', value: liveLogs.filter(l => l.status === 'success').length, color: '#10b981' },
-                           { name: 'Failed', value: liveLogs.filter(l => l.status === 'failed').length, color: '#f43f5e' }
-                        ]}
+                        data={stats.data}
                         innerRadius={30}
                         outerRadius={45}
                         paddingAngle={5}
                         dataKey="value"
                      >
-                        <Cell fill="#10b981" />
-                        <Cell fill="#f43f5e" />
+                        {stats.data.map((entry, index) => (
+                           <Cell key={`cell-${index}`} fill={entry.color} />
+                        ))}
                      </Pie>
                      <Tooltip 
                         contentStyle={{backgroundColor: '#0c0c0c', border: '1px solid #ffffff10', borderRadius: '8px', fontSize: '8px'}}
@@ -132,8 +160,8 @@ const AuditLogs = () => {
                   </div>
                   <p className="text-[10px] text-muted-foreground leading-relaxed mt-2 max-w-xl">
                      Neural pathways are currently processing <span className="text-white font-bold">{liveLogs.length} recent interaction vectors</span>. 
-                     {liveLogs.filter(l => l.status === 'failed').length > 0 
-                        ? ` Warning: ${liveLogs.filter(l => l.status === 'failed').length} handshake anomalies detected in the last cycle.` 
+                     {stats.failed > 0 
+                        ? ` Warning: ${stats.failed} handshake anomalies detected in the last cycle.` 
                         : " System reporting 100% operational consistency across all nodes."}
                   </p>
                </div>
@@ -143,7 +171,7 @@ const AuditLogs = () => {
                   <div className="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-ping" />
                   <span className="text-[9px] font-black text-indigo-400 uppercase tracking-[0.2em]">Matrix Live</span>
                </div>
-               <p className="text-[8px] text-muted-foreground/40 font-mono italic">SYNC_CODE: {Math.random().toString(36).substring(7).toUpperCase()}</p>
+               <p className="text-[8px] text-muted-foreground/40 font-mono italic">SYNC_CODE: {syncCode}</p>
             </div>
          </div>
       </div>

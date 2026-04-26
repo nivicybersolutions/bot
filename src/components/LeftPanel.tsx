@@ -162,7 +162,7 @@ export function LeftPanel() {
       </div>
 
       {/* Bottom info card - Useful Wallet Widget */}
-      <div className="glass-panel-subtle rounded-2xl p-4 border border-primary/20 shadow-[0_0_20px_rgba(182,230,206,0.05)]">
+      <div className="glass-panel-subtle rounded-2xl p-4 border border-amber-500/20 shadow-[0_0_20px_rgba(245,158,11,0.05)]">
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
             <div className="w-7 h-7 rounded-xl bg-amber-500/10 flex items-center justify-center border border-amber-500/20 shadow-[0_0_10px_rgba(245,158,11,0.1)]">
@@ -172,11 +172,16 @@ export function LeftPanel() {
           </div>
           <Link to="/wallet" className="text-[9px] font-bold text-amber-500 hover:underline uppercase tracking-tighter">Top Up</Link>
         </div>
-        <div className="bg-black/40 rounded-2xl p-4 flex items-center justify-between border border-white/5">
-          <p className="text-xl font-mono font-bold text-foreground">₹ {profile?.credits?.toLocaleString() ?? "0"}</p>
-          <div className="flex items-center gap-1.5">
-            <div className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse shadow-[0_0_8px_#f59e0b]" />
-            <p className="text-[9px] text-muted-foreground font-medium uppercase tracking-tight">System Online</p>
+        <div className="bg-black/40 rounded-2xl p-3 border border-white/5 flex flex-col gap-1">
+          <div className="flex items-baseline gap-1.5">
+            <span className="text-xs font-black text-emerald-500/70">₹</span>
+            <p className="text-2xl font-mono font-black text-foreground tracking-tighter leading-none">
+              {profile?.credits?.toLocaleString() ?? "0"}
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5 mt-1 opacity-50">
+            <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shadow-[0_0_8px_#10b981]" />
+            <p className="text-[8px] text-muted-foreground font-black uppercase tracking-widest whitespace-nowrap">System Operational</p>
           </div>
         </div>
       </div>

@@ -35,12 +35,11 @@ const WalletPage = () => {
         .from('payments')
         .select('*');
 
-      // ─── ADMINISTRATIVE OVERVIEW ───────────────────────────────
-      // If NOT Admin: Only see personal payment activity.
-      // If Admin: See system-wide transaction history.
-      if (!profile.is_admin) {
-        query = query.eq('user_id', profile.id);
-      }
+      // ─── USER-CENTRIC HISTORY ───────────────────────────────
+      // We always filter by user_id to ensure this personal wallet page 
+      // only shows the active agent's own transactions. 
+      // (Global reports are available in the Administrative Dossier).
+      query = query.eq('user_id', profile.id);
 
       const { data } = await query
         .order('created_at', { ascending: false })

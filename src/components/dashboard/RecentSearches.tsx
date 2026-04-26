@@ -13,16 +13,36 @@ interface SearchRecord {
 }
 
 const maskTarget = (query: string) => {
-  if (!query) return '***'
+  if (!query) return '***';
+  
+  // Email pattern
+  if (query.includes('@') && query.includes('.')) {
+    const [u, domain] = query.split('@');
+    return u.length > 2 ? `${u.substring(0, 2)}***@${domain}` : `***@${domain}`;
+  }
+  
+  // UPI ID (no dots in provider usually, or different structure)
   if (query.includes('@')) {
-    const [u, domain] = query.split('@')
-    return u.substring(0, 3) + '***@' + domain
+    const [handle, provider] = query.split('@');
+    return `${handle.substring(0, 2)}***@${provider}`;
   }
-  // Others: first 6 chars + xxxxxx
+
+  // Phone Number
+  const cleanPhone = query.replace(/\D/g, '');
+  if (cleanPhone.length >= 10) {
+    return `${cleanPhone.substring(0, 2)}XXXXXX${cleanPhone.substring(cleanPhone.length - 2)}`;
+  }
+
+  // Vehicle Number (Typical Indian Format: DL 01 AB 1234)
+  if (/^[A-Z]{2}\s?\d{1,2}\s?[A-Z]{1,2}\s?\d{4}$/i.test(query)) {
+    const clean = query.replace(/\s/g, '');
+    return `${clean.substring(0, 4)}***${clean.substring(clean.length - 2)}`;
+  }
+  
   if (query.length > 6) {
-    return query.substring(0, 6) + 'xxxxxx'
+    return query.substring(0, 3) + '****' + query.substring(query.length - 2);
   }
-  return query.substring(0, 2) + '****'
+  return query.substring(0, 2) + '***';
 }
 
 import { useAuth } from "@/contexts/AuthContext";

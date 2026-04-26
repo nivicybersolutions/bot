@@ -177,7 +177,7 @@ const SubModuleLaunch = () => {
           input: query.trim(),
           userId: profile?.id,
           caseId: caseId || null,
-          deviceId: deviceId
+          deviceId
         })
       });
 

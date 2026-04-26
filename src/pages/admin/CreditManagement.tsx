@@ -1,5 +1,13 @@
 import { useState, useEffect } from "react";
-import { Search, Wallet, Plus, Minus, RefreshCw, Gift, CreditCard, Zap, Settings, Trash2, Edit3, Sparkles, Loader2 } from "lucide-react";
+import { Search, Wallet, Plus, Minus, RefreshCw, Gift, CreditCard, Zap, Settings, Trash2, Edit3, Sparkles, Loader2, X, Database } from "lucide-react";
+import { 
+  Dialog, 
+  DialogContent, 
+  DialogHeader, 
+  DialogTitle, 
+  DialogDescription,
+  DialogFooter
+} from "@/components/ui/dialog";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
 import { motion } from "framer-motion";
@@ -22,6 +30,23 @@ const CreditManagement = () => {
   const [profiles, setProfiles] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
+  
+  // Custom Adjustment Modal State
+  const [isAdjOpen, setIsAdjOpen] = useState(false);
+  const [selectedAdjUser, setSelectedAdjUser] = useState<any>(null);
+  const [adjAmount, setAdjAmount] = useState("");
+  const [adjReason, setAdjReason] = useState("Manual adjustment by admin");
+  const [adjMode, setAdjMode] = useState<'add' | 'remove'>('add');
+  const [isAdjLoading, setIsAdjLoading] = useState(false);
+
+  // History State
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [historyData, setHistoryData] = useState<any[]>([]);
+  const [isHistoryLoading, setIsHistoryLoading] = useState(false);
+
+  // Bulk State
+  const [isBulkOpen, setIsBulkOpen] = useState(false);
+  const [bulkAmount, setBulkAmount] = useState("");
 
   const fetchProfiles = async () => {
     try {
@@ -43,18 +68,102 @@ const CreditManagement = () => {
     fetchProfiles();
   }, []);
 
-  const handleAdjustCredits = async (userId: string, amount: number, current: number) => {
+  const handleAdjustCredits = async (userId: string, amount: number, current: number, description: string = "Manual adjustment by admin") => {
     try {
-      const { error } = await supabase
+      // 1. Update Profile Balance
+      const { error: profileError } = await supabase
         .from('profiles')
         .update({ credits: current + amount })
         .eq('id', userId);
 
-      if (error) throw error;
-      toast.success(`Credits updated successfully.`);
+      if (profileError) throw profileError;
+
+      // 2. Log Transaction (Internal Audit)
+      // This ensures manual grants don't count as 'payments' revenue
+      const { error: txError } = await supabase
+        .from('credit_transactions')
+        .insert({
+          user_id: userId,
+          amount: Math.abs(amount),
+          type: amount > 0 ? 'admin_grant' : 'admin_deduction',
+          description: description
+        });
+
+      if (txError) console.warn("Audit Log Failed:", txError);
+
+      toast.success(`Credits ${amount > 0 ? 'added' : 'deducted'} successfully.`);
       fetchProfiles();
     } catch (err: any) {
       toast.error(err.message || "Failed to update credits.");
+    }
+  };
+
+  const handleOpenAdjustment = (user: any, mode: 'add' | 'remove' = 'add') => {
+    setSelectedAdjUser(user);
+    setAdjAmount("");
+    setAdjMode(mode);
+    setAdjReason(mode === 'add' ? "Manual grant by admin" : "Manual deduction by admin");
+    setIsAdjOpen(true);
+  };
+
+  const handleExecuteAdjustment = async () => {
+    let amount = parseInt(adjAmount);
+    if (isNaN(amount) || amount === 0) {
+      toast.error("Please enter a valid credit amount.");
+      return;
+    }
+
+    // Force negative if in remove mode
+    if (adjMode === 'remove' && amount > 0) amount = -amount;
+    if (adjMode === 'add' && amount < 0) amount = Math.abs(amount);
+
+    setIsAdjLoading(true);
+    try {
+      await handleAdjustCredits(selectedAdjUser.id, amount, selectedAdjUser.credits || 0, adjReason);
+      setIsAdjOpen(false);
+    } finally {
+      setIsAdjLoading(false);
+    }
+  };
+
+  const handleViewHistory = async (user: any) => {
+    setSelectedAdjUser(user);
+    setIsHistoryOpen(true);
+    setIsHistoryLoading(true);
+    try {
+      const { data, error } = await supabase
+        .from('credit_transactions')
+        .select('*')
+        .eq('user_id', user.id)
+        .order('created_at', { ascending: false });
+      
+      if (error) throw error;
+      setHistoryData(data || []);
+    } catch (err: any) {
+      toast.error("Failed to sync history: " + err.message);
+    } finally {
+      setIsHistoryLoading(false);
+    }
+  };
+
+  const handleBulkAllocation = async () => {
+    const amount = parseInt(bulkAmount);
+    if (isNaN(amount) || amount <= 0) {
+      toast.error("Enter a valid positive amount.");
+      return;
+    }
+
+    try {
+      setIsAdjLoading(true);
+      const promises = profiles.map(p => handleAdjustCredits(p.id, amount, p.credits || 0, "Bulk allocation by admin"));
+      await Promise.all(promises);
+      toast.success(`Bulk allocation of ${amount} credits completed.`);
+      setIsBulkOpen(false);
+      setBulkAmount("");
+    } catch (err: any) {
+      toast.error("Bulk allocation fault: " + err.message);
+    } finally {
+      setIsAdjLoading(false);
     }
   };
 
@@ -97,7 +206,10 @@ const CreditManagement = () => {
                   className="bg-transparent text-xs text-foreground placeholder:text-muted-foreground outline-none w-64" 
                 />
               </div>
-              <button className="bg-primary text-primary-foreground px-4 py-2 rounded-2xl text-[10px] font-black uppercase tracking-widest flex items-center gap-2 shadow-lg hover:opacity-90">
+               <button 
+                onClick={() => setIsBulkOpen(true)}
+                className="bg-primary text-primary-foreground px-4 py-2 rounded-2xl text-[10px] font-black uppercase tracking-widest flex items-center gap-2 shadow-lg hover:opacity-90"
+              >
                 <Plus className="w-3.5 h-3.5" /> Bulk Allocation
               </button>
             </div>
@@ -145,24 +257,36 @@ const CreditManagement = () => {
                       </td>
                       <td className="px-6 py-4 text-[10px] font-mono text-muted-foreground uppercase">{u.id.slice(0, 12)}</td>
                       <td className="px-6 py-4">
-                        <div className="flex gap-2">
+                        <div className="flex gap-2 items-center">
                           <button 
-                            onClick={() => handleAdjustCredits(u.id, 500, u.credits || 0)}
-                            className="p-2 rounded-xl bg-success/5 text-success hover:bg-success/10 border border-success/10 transition-all font-black text-[10px]"
+                            onClick={() => handleAdjustCredits(u.id, 50, u.credits || 0)}
+                            className="w-10 h-10 rounded-xl bg-success/5 text-success hover:bg-success/10 border border-success/10 transition-all font-black text-[10px]"
                           >
-                            +500
+                            +50
                           </button>
                           <button 
-                            onClick={() => handleAdjustCredits(u.id, -500, u.credits || 0)}
-                            className="p-2 rounded-xl bg-destructive/5 text-destructive hover:bg-destructive/10 border border-destructive/10 transition-all font-black text-[10px]"
+                            onClick={() => handleAdjustCredits(u.id, -50, u.credits || 0)}
+                            className="w-10 h-10 rounded-xl bg-destructive/5 text-destructive hover:bg-destructive/10 border border-destructive/10 transition-all font-black text-[10px]"
                           >
-                            -500
+                            -50
                           </button>
                           <button 
-                            onClick={() => toast.info("Full history coming soon...")}
-                            className="p-2 rounded-xl bg-secondary text-muted-foreground hover:text-foreground border border-border transition-all"
+                            onClick={() => handleOpenAdjustment(u, 'add')}
+                            className="w-10 h-10 rounded-xl bg-success/10 text-success hover:bg-success/20 border border-success/20 transition-all font-black text-[10px]"
                           >
-                            <RefreshCw className="w-3.5 h-3.5" />
+                            ADD
+                          </button>
+                          <button 
+                            onClick={() => handleOpenAdjustment(u, 'remove')}
+                            className="w-14 h-10 rounded-xl bg-destructive/10 text-destructive hover:bg-destructive/20 border border-destructive/20 transition-all font-black text-[10px]"
+                          >
+                            REMOVE
+                          </button>
+                          <button 
+                            onClick={() => handleViewHistory(u)}
+                            className="w-10 h-10 rounded-xl bg-secondary text-muted-foreground hover:text-foreground border border-border transition-all flex items-center justify-center"
+                          >
+                            <RefreshCw className={`w-3.5 h-3.5 ${isHistoryLoading && selectedAdjUser?.id === u.id ? 'animate-spin' : ''}`} />
                           </button>
                         </div>
                       </td>
@@ -258,6 +382,217 @@ const CreditManagement = () => {
           </div>
         )}
       </div>
+
+      {/* CUSTOM ADJUSTMENT MODAL */}
+      <Dialog open={isAdjOpen} onOpenChange={setIsAdjOpen}>
+        <DialogContent className={`bg-[#0a0a0a]/90 backdrop-blur-2xl border-white/10 text-white rounded-[2.5rem] max-w-md p-8 overflow-hidden shadow-[0_0_50px_rgba(0,0,0,0.5)] ${adjMode === 'remove' ? 'border-destructive/20' : 'border-primary/20'}`}>
+          <DialogHeader className="mb-6">
+            <div className="flex items-center gap-4">
+              <div className={`w-12 h-12 rounded-2xl flex items-center justify-center border ${adjMode === 'remove' ? 'bg-destructive/10 border-destructive/20' : 'bg-primary/10 border-primary/20'}`}>
+                {adjMode === 'remove' ? <Minus className="w-6 h-6 text-destructive" /> : <Plus className="w-6 h-6 text-primary" />}
+              </div>
+              <div>
+                <DialogTitle className={`text-lg font-black uppercase tracking-tight ${adjMode === 'remove' ? 'text-destructive' : 'text-primary'}`}>
+                  {adjMode === 'remove' ? 'Deduct Credits' : 'Grant Credits'}
+                </DialogTitle>
+                <DialogDescription className="text-[10px] uppercase font-bold text-muted-foreground tracking-widest">
+                  Target: {selectedAdjUser?.full_name} • ID: {selectedAdjUser?.id.slice(0, 8)}
+                </DialogDescription>
+              </div>
+            </div>
+          </DialogHeader>
+
+          <div className="space-y-6">
+            <div className="space-y-2">
+              <label className="text-[9px] font-black uppercase text-muted-foreground tracking-[0.2em]">
+                {adjMode === 'remove' ? 'Amount to Deduct' : 'Amount to Grant'}
+              </label>
+              <div className="relative">
+                <input 
+                  autoFocus
+                  type="number"
+                  placeholder={adjMode === 'remove' ? "e.g. 500" : "e.g. 1000"}
+                  value={adjAmount}
+                  onChange={(e) => setAdjAmount(e.target.value)}
+                  className={`w-full bg-white/5 border border-white/10 rounded-2xl px-5 py-4 text-xl font-black outline-none focus:border-white/20 transition-all placeholder:text-white/10 ${adjMode === 'remove' ? 'text-destructive' : 'text-primary'}`}
+                />
+                <Zap className={`absolute right-5 top-1/2 -translate-y-1/2 w-5 h-5 opacity-20 ${adjMode === 'remove' ? 'text-destructive' : 'text-primary'}`} />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-4 gap-2">
+              {[100, 500, 1000, 5000].map(val => (
+                <button 
+                  key={val}
+                  onClick={() => setAdjAmount(val.toString())}
+                  className="py-2 rounded-xl bg-white/5 border border-white/5 hover:border-white/20 text-[10px] font-black transition-all"
+                >
+                  {val}
+                </button>
+              ))}
+            </div>
+
+            <div className="space-y-2">
+              <label className="text-[9px] font-black uppercase text-muted-foreground tracking-[0.2em]">Internal Justification</label>
+              <textarea 
+                value={adjReason}
+                onChange={(e) => setAdjReason(e.target.value)}
+                className="w-full bg-white/5 border border-white/10 rounded-2xl px-5 py-3 text-xs text-foreground outline-none focus:border-white/20 transition-all min-h-[80px] resize-none"
+                placeholder="Required for audit compliance..."
+              />
+            </div>
+          </div>
+
+          <DialogFooter className="mt-8 gap-3">
+             <button 
+              onClick={() => setIsAdjOpen(false)}
+              className="flex-1 px-6 py-4 rounded-2xl bg-white/5 text-[10px] font-black uppercase tracking-widest hover:bg-white/10 transition-all"
+             >
+              Abort
+             </button>
+             <button 
+              disabled={isAdjLoading}
+              onClick={handleExecuteAdjustment}
+              className={`flex-[2] px-6 py-4 rounded-2xl text-black text-[10px] font-black uppercase tracking-widest hover:brightness-110 transition-all shadow-lg flex items-center justify-center gap-2 ${adjMode === 'remove' ? 'bg-destructive shadow-destructive/20' : 'bg-primary shadow-primary/20'}`}
+             >
+              {isAdjLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : (adjMode === 'remove' ? <Trash2 className="w-4 h-4" /> : <RefreshCw className="w-4 h-4" />)}
+              {adjMode === 'remove' ? 'Confirm Removal' : 'Commit Grant'}
+             </button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* BULK ALLOCATION MODAL */}
+      <Dialog open={isBulkOpen} onOpenChange={setIsBulkOpen}>
+        <DialogContent className="bg-[#0a0a0a]/95 backdrop-blur-2xl border-primary/20 text-white rounded-[2.5rem] max-w-md p-8 overflow-hidden shadow-[0_0_80px_rgba(245,158,11,0.1)]">
+           <DialogHeader className="mb-6">
+              <div className="flex items-center gap-4">
+                <div className="w-12 h-12 rounded-2xl bg-amber-500/10 flex items-center justify-center border border-amber-500/20">
+                  <Sparkles className="w-6 h-6 text-amber-500" />
+                </div>
+                <div>
+                  <DialogTitle className="text-lg font-black uppercase tracking-tight text-amber-500">Bulk Matrix Injection</DialogTitle>
+                  <DialogDescription className="text-[10px] uppercase font-bold text-muted-foreground tracking-widest">
+                    Applying credits to {profiles.length} active subjects
+                  </DialogDescription>
+                </div>
+              </div>
+           </DialogHeader>
+
+           <div className="space-y-6">
+              <div className="space-y-2">
+                <label className="text-[9px] font-black uppercase text-muted-foreground tracking-[0.2em]">Allocation Amount</label>
+                <input 
+                  type="number"
+                  value={bulkAmount}
+                  onChange={(e) => setBulkAmount(e.target.value)}
+                  className="w-full bg-white/5 border border-white/10 rounded-2xl px-5 py-4 text-xl font-black text-amber-500 outline-none focus:border-amber-500/50 transition-all"
+                  placeholder="e.g. 1000"
+                />
+              </div>
+              <div className="p-4 rounded-2xl bg-amber-500/5 border border-amber-500/10">
+                <p className="text-[9px] text-amber-200/60 leading-relaxed uppercase font-bold">
+                  WARNING: This action will increment the ledger for ALL users in the database. This cannot be easily reversed without a manual SQL purge.
+                </p>
+              </div>
+           </div>
+
+           <DialogFooter className="mt-8 gap-3">
+              <button onClick={() => setIsBulkOpen(false)} className="flex-1 px-6 py-4 rounded-2xl bg-white/5 text-[10px] font-black uppercase tracking-widest hover:bg-white/10 transition-all">Cancel</button>
+              <button 
+                disabled={isAdjLoading}
+                onClick={handleBulkAllocation}
+                className="flex-[2] px-6 py-4 rounded-2xl bg-amber-500 text-black text-[10px] font-black uppercase tracking-widest hover:brightness-110 transition-all shadow-lg shadow-amber-500/20 flex items-center justify-center gap-2"
+              >
+                {isAdjLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Zap className="w-4 h-4" />}
+                Execute Matrix Update
+              </button>
+           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* TRANSACTION HISTORY MODAL */}
+      <Dialog open={isHistoryOpen} onOpenChange={setIsHistoryOpen}>
+        <DialogContent className="bg-[#0a0a0a]/95 backdrop-blur-3xl border-white/10 text-white rounded-[2.5rem] max-w-2xl p-0 overflow-hidden shadow-[0_0_80px_rgba(0,0,0,0.6)]">
+           <div className="p-8 border-b border-white/5 bg-gradient-to-br from-primary/5 to-transparent">
+              <div className="flex items-center justify-between">
+                 <div className="flex items-center gap-4">
+                    <div className="w-12 h-12 rounded-2xl bg-secondary flex items-center justify-center border border-white/5">
+                       <RefreshCw className={`w-6 h-6 text-primary ${isHistoryLoading ? 'animate-spin' : ''}`} />
+                    </div>
+                    <div>
+                       <DialogTitle className="text-xl font-black uppercase tracking-tight">Audit Trail</DialogTitle>
+                       <DialogDescription className="text-[10px] uppercase font-bold text-muted-foreground tracking-widest">
+                          Subject: {selectedAdjUser?.full_name} • Total Events: {historyData.length}
+                       </DialogDescription>
+                    </div>
+                 </div>
+                 <div className="text-right">
+                    <p className="text-[10px] uppercase font-black text-muted-foreground opacity-40">Current Integrity</p>
+                    <p className="text-xl font-black text-primary">₹{(selectedAdjUser?.credits || 0).toLocaleString()}</p>
+                 </div>
+              </div>
+           </div>
+
+           <div className="max-h-[500px] overflow-y-auto p-4 space-y-2 no-scrollbar">
+              {isHistoryLoading ? (
+                 <div className="py-20 text-center space-y-4">
+                    <Loader2 className="w-8 h-8 animate-spin text-primary/40 mx-auto" />
+                    <p className="text-[10px] font-black uppercase tracking-[0.3em] text-muted-foreground animate-pulse">Synchronizing Ledger...</p>
+                 </div>
+              ) : historyData.length === 0 ? (
+                 <div className="py-20 text-center space-y-2 opacity-20">
+                    <Database className="w-10 h-10 mx-auto" />
+                    <p className="text-[10px] font-black uppercase tracking-widest">No transaction history logged</p>
+                 </div>
+              ) : historyData.map((tx, idx) => (
+                 <motion.div 
+                   key={tx.id}
+                   initial={{ opacity: 0, y: 10 }}
+                   animate={{ opacity: 1, y: 0 }}
+                   transition={{ delay: idx * 0.05 }}
+                   className="flex items-center justify-between p-4 bg-white/5 border border-white/5 rounded-2xl hover:bg-white/[0.08] transition-all group"
+                 >
+                    <div className="flex items-center gap-4">
+                       <div className={`w-1.5 h-8 rounded-full ${
+                          tx.type === 'admin_grant' || tx.type === 'credit' ? 'bg-success/40' : 
+                          tx.type === 'admin_deduction' ? 'bg-destructive/40' : 'bg-primary/40'
+                       }`} />
+                       <div>
+                          <p className="text-[10px] font-black text-foreground uppercase tracking-tight">{tx.description || 'System Intelligence Call'}</p>
+                          <div className="flex items-center gap-2 mt-1">
+                             <span className={`text-[8px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full border ${
+                                tx.type?.includes('grant') || tx.type === 'credit' ? 'bg-success/10 text-success border-success/20' : 
+                                tx.type?.includes('deduction') ? 'bg-destructive/10 text-destructive border-destructive/20' : 'bg-primary/10 text-primary border-primary/20'
+                             }`}>
+                                {tx.type?.replace('_', ' ')}
+                             </span>
+                             <span className="text-[8px] font-bold text-muted-foreground uppercase opacity-40">
+                                {new Date(tx.created_at).toLocaleString()}
+                             </span>
+                          </div>
+                       </div>
+                    </div>
+                    <div className={`text-sm font-black tracking-tight ${
+                       tx.type === 'admin_grant' || tx.type === 'credit' ? 'text-success' : 
+                       tx.type === 'admin_deduction' || tx.type === 'debit' ? 'text-destructive' : 'text-foreground'
+                    }`}>
+                       {tx.type === 'admin_grant' || tx.type === 'credit' ? '+' : '-'}{tx.amount.toLocaleString()}
+                    </div>
+                 </motion.div>
+              ))}
+           </div>
+
+           <div className="p-6 bg-secondary/20 border-t border-white/5 flex justify-end">
+              <button 
+                onClick={() => setIsHistoryOpen(false)}
+                className="px-8 py-3 rounded-xl bg-white/5 text-[10px] font-black uppercase tracking-widest hover:bg-white/10 transition-all border border-white/10"
+              >
+                Close Audit
+              </button>
+           </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };
