@@ -24,20 +24,31 @@ const maskTarget = (query: string) => {
   
   // Email pattern
   if (query.includes('@') && query.includes('.')) {
-    const [u, domain] = query.split('@');
+    const lastAt = query.lastIndexOf('@');
+    const u = query.slice(0, lastAt);
+    const domain = query.slice(lastAt + 1);
     return u.length > 2 ? `${u.substring(0, 2)}***@${domain}` : `***@${domain}`;
   }
   
-  // UPI ID (no dots in provider usually, or different structure)
+  // UPI ID
   if (query.includes('@')) {
-    const [handle, provider] = query.split('@');
+    const lastAt = query.lastIndexOf('@');
+    const handle = query.slice(0, lastAt);
+    const provider = query.slice(lastAt + 1);
+    if (handle.length <= 2) {
+      return (handle[0] || '*') + '***@' + provider;
+    }
     return `${handle.substring(0, 2)}***@${provider}`;
   }
 
   // Phone Number
   const cleanPhone = query.replace(/\D/g, '');
-  if (cleanPhone.length >= 10) {
-    return `${cleanPhone.substring(0, 2)}XXXXXX${cleanPhone.substring(cleanPhone.length - 2)}`;
+  const isPhone = (cleanPhone.length === 10 || cleanPhone.length === 12) && /^\+?\d+$/.test(query.trim());
+  if (isPhone) {
+    const visibleStart = cleanPhone.length === 12 ? 5 : 3;
+    const visibleEnd = 2;
+    const maskedLength = Math.max(0, cleanPhone.length - visibleStart - visibleEnd);
+    return cleanPhone.substring(0, visibleStart) + 'X'.repeat(maskedLength) + cleanPhone.substring(cleanPhone.length - visibleEnd);
   }
 
   // Vehicle Number (Typical Indian Format: DL 01 AB 1234)

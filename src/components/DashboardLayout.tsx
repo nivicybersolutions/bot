@@ -1,7 +1,11 @@
 import { useState, useEffect, useRef } from "react";
 import { LeftPanel } from "./LeftPanel";
 import { RightPanel } from "./RightPanel";
-import { Search, Menu, Bell, User, Shield, Wallet, FileText, Zap, ChevronRight, Loader2, Phone, Mail, Hash, Clock } from "lucide-react";
+import { 
+  Search, Bell, User, Settings, LogOut, Menu, 
+  ChevronRight, LayoutGrid, Shield, Clock, Zap, 
+  CreditCard, Loader2, Database, Globe, Phone, Mail, Hash, FileText
+} from 'lucide-react';
 import { useLocation, Outlet, useNavigate, Navigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { supabase } from "@/lib/supabase";
@@ -19,12 +23,12 @@ const NAV_ITEMS = [
   { name: "Audit Logs", path: "/admin/audit", category: "Admin", icon: FileText },
   { name: "Reports", path: "/admin/reports", category: "Admin", icon: FileText },
   { name: "Themes", path: "/admin/themes", category: "Admin", icon: Shield },
-  { name: "Wallet/Credits", path: "/wallet", category: "System", icon: Wallet },
+  { name: "Wallet/Credits", path: "/wallet", category: "System", icon: CreditCard },
   { name: "Profile Settings", path: "/profile", category: "System", icon: User },
 ];
 
 const UTILITY_SEARCH = [
-  { keywords: ["recharge", "pay", "credit", "money", "wallet", "add"], name: "Add Credits / Wallet", path: "/wallet", icon: Wallet },
+  { keywords: ["recharge", "pay", "credit", "money", "wallet", "add"], name: "Add Credits / Wallet", path: "/wallet", icon: CreditCard },
   { keywords: ["profile", "settings", "password", "account", "logout"], name: "Account Settings", path: "/profile", icon: User },
   { keywords: ["help", "support", "contact", "issue"], name: "Support Center", path: "/profile", icon: Phone },
   { keywords: ["vehicle", "car", "bike", "rc", "plate"], name: "Vehicle Intelligence", path: "/vehicle-intel", icon: Hash },
@@ -90,10 +94,21 @@ export function DashboardLayout() {
   }
 
   // Search State
-  const [searchQuery, setSearchQuery] = useState("");
-  const [searchResults, setSearchResults] = useState<{ type: string; name: string; path?: string; id?: string; icon?: any; subtitle?: string }[]>([]);
+  const [isSearchFocused, setIsSearchFocused] = useState(false);
+  const [subModules, setSubModules] = useState<any[]>([]);
+  const [searchResults, setSearchResults] = useState<{ type: string; name: string; path?: string; id?: string; icon?: any; subtitle?: string; preview?: string | null }[]>([]);
   const [isSearching, setIsSearching] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
   const searchRef = useRef<HTMLDivElement>(null);
+
+  // Fetch sub-modules for deep search
+  useEffect(() => {
+    const fetchSubModules = async () => {
+      const { data } = await supabase.from('sub_modules').select('id, name, module_id');
+      if (data) setSubModules(data);
+    };
+    fetchSubModules();
+  }, []);
 
   useEffect(() => {
     const clockTimer = setInterval(() => setCurrentTime(new Date()), 1000);
@@ -119,7 +134,21 @@ export function DashboardLayout() {
       }
 
       setIsSearching(true);
-      const query = searchQuery.toLowerCase();
+      const query = searchQuery.toLowerCase().trim();
+      
+      // A. Sub-Module Matches (Deep Linking)
+      const subModuleMatches = subModules
+        .filter(sm => sm.name.toLowerCase().includes(query))
+        .map(sm => ({
+          type: "Sub-Module",
+          name: sm.name,
+          subtitle: "Neural Pathway",
+          path: `/module-selection/${sm.module_id}?sub=${sm.id}`,
+          icon: Zap
+        }));
+
+      // Sanitize query for ilike filters (escape %, _, \)
+      const sanitizedQuery = query.replace(/[\\%_]/g, '\\$&');
       const results: any[] = [];
 
       // A. Intelligent Routing Detection
@@ -181,36 +210,40 @@ export function DashboardLayout() {
         if (profile?.is_admin) {
           // Profiles
           queries.push(
-            supabase
+            (supabase
               .from('profiles')
               .select('id, full_name, email, role')
-              .or(`full_name.ilike.%${query}%,id.ilike.%${query}%,email.ilike.%${query}%`)
-              .limit(5)
-              .then(({ data }) => (data || []).map(u => ({
-                type: "Subject",
-                name: u.full_name,
-                subtitle: u.email || u.role,
-                id: u.id,
-                path: `/admin/users`,
-                icon: User
-              })), () => [])
+              .or(`full_name.ilike.%${sanitizedQuery}%,id.ilike.%${sanitizedQuery}%,email.ilike.%${sanitizedQuery}%`)
+              .limit(5) as any).then(({ data, error }: any) => {
+                if (error) return [];
+                return (data || []).map((u: any) => ({
+                  type: "Subject",
+                  name: u.full_name,
+                  subtitle: u.email || u.role,
+                  id: u.id,
+                  path: `/admin/users`,
+                  icon: User
+                }));
+              })
           );
 
           // Admins
           queries.push(
-            supabase
+            (supabase
               .from('admins')
               .select('id, full_name, role')
-              .or(`full_name.ilike.%${query}%,id.ilike.%${query}%`)
-              .limit(3)
-              .then(({ data }) => (data || []).map(u => ({
-                type: "Staff",
-                name: u.full_name,
-                subtitle: `Command Personnel • ${u.role}`,
-                id: u.id,
-                path: `/admin/users`,
-                icon: Shield
-              })), () => [])
+              .or(`full_name.ilike.%${sanitizedQuery}%,id.ilike.%${sanitizedQuery}%`)
+              .limit(3) as any).then(({ data, error }: any) => {
+                if (error) return [];
+                return (data || []).map((u: any) => ({
+                  type: "Staff",
+                  name: u.full_name,
+                  subtitle: `Command Personnel • ${u.role}`,
+                  id: u.id,
+                  path: `/admin/users`,
+                  icon: Shield
+                }));
+              })
           );
         }
 
@@ -218,33 +251,59 @@ export function DashboardLayout() {
         let historyQuery = supabase
           .from('search_history')
           .select('id, query, module, created_at, profiles(full_name)')
-          .or(`query.ilike.%${query}%,module.ilike.%${query}%,ip_address.ilike.%${query}%,mac_address.ilike.%${query}%`)
+          .or(`query.ilike.%${sanitizedQuery}%,module.ilike.%${sanitizedQuery}%,ip_address.ilike.%${sanitizedQuery}%,mac_address.ilike.%${sanitizedQuery}%`)
           .order('created_at', { ascending: false })
           .limit(10);
 
-        if (!profile?.is_admin) {
-          historyQuery = historyQuery.eq('user_id', profile?.id);
+        if (!profile?.is_admin && profile?.id) {
+          historyQuery = historyQuery.eq('user_id', profile.id);
         }
         
         queries.push(
-          historyQuery.then(({ data }) => (data || []).map(h => {
-            const profileData = Array.isArray(h.profiles) ? h.profiles[0] : h.profiles;
-            return {
-              type: "History",
-              name: h.query,
-              subtitle: profile?.is_admin 
-                ? `By ${profileData?.full_name || 'Unknown Agent'} • ${h.module}`
-                : `Recent ${h.module} search`,
-              path: profile?.is_admin ? `/admin/audit` : `/search-history`,
-              icon: Clock
-            };
-          }), () => [])
+          (historyQuery as any).then(({ data, error }: any) => {
+            if (error) return [];
+            return (data || []).map((h: any) => {
+              const profileData = Array.isArray(h.profiles) ? h.profiles[0] : h.profiles;
+              const resultPreview = h.result_summary?.preview || '';
+              return {
+                type: "History",
+                name: h.query,
+                subtitle: profile?.is_admin 
+                  ? `By ${profileData?.full_name || 'Unknown Agent'} • ${h.module}`
+                  : `Recent ${h.module} search`,
+                preview: resultPreview ? `Preview: ${resultPreview.substring(0, 40)}...` : null,
+                path: profile?.is_admin ? `/admin/audit` : `/search-history`,
+                icon: Clock
+              };
+            });
+          })
         );
+        
+        // E. Payment & Subscription History
+        if (profile?.id) {
+          queries.push(
+            (supabase
+              .from('subscriptions')
+              .select('id, amount, status, created_at, plan_name')
+              .or(`plan_name.ilike.%${sanitizedQuery}%,status.ilike.%${sanitizedQuery}%`)
+              .order('created_at', { ascending: false })
+              .limit(3) as any).then(({ data, error }: any) => {
+                if (error) return [];
+                return (data || []).map((s: any) => ({
+                  type: "Payment",
+                  name: `₹${s.amount} - ${s.plan_name}`,
+                  subtitle: `${s.status.toUpperCase()} • ${new Date(s.created_at).toLocaleDateString()}`,
+                  path: profile?.is_admin ? `/admin/credits` : `/credit-management`,
+                  icon: CreditCard
+                }));
+              })
+          );
+        }
 
         const dbResults = await Promise.all(queries);
-        const flatDbResults = dbResults.flat();
+        const flattenedDb = dbResults.flat();
 
-        const allResults = [...results, ...utilityMatches, ...navMatches, ...flatDbResults];
+        const allResults = [...results, ...subModuleMatches, ...utilityMatches, ...navMatches, ...flattenedDb];
         
         // Add manual fallback if no matches or always for numbers
         if (allResults.length === 0 || /^\d+$/.test(query)) {
@@ -259,7 +318,11 @@ export function DashboardLayout() {
 
         setSearchResults(allResults);
       } catch (err) {
-        setSearchResults([...results, ...utilityMatches, ...navMatches]);
+        setSearchResults([
+          ...subModuleMatches,
+          ...utilityMatches,
+          ...navMatches
+        ]);
       } finally {
         setIsSearching(false);
       }
@@ -270,7 +333,7 @@ export function DashboardLayout() {
     }, 200);
 
     return () => clearTimeout(delayDebounceFn);
-  }, [searchQuery, profile]);
+  }, [searchQuery, profile?.id, profile?.is_admin]);
 
   // Click outside listener for search dropdown
   useEffect(() => {
@@ -363,20 +426,23 @@ export function DashboardLayout() {
                   </div>
                 </div>
                 
-                <div className="flex items-center gap-2 pr-1 ml-auto flex-1 max-w-md xl:max-w-xl justify-end relative" ref={searchRef}>
-                  <div className="hidden sm:flex flex-1 items-center gap-3 bg-black/60 rounded-full px-4 py-2 border border-white/10 focus-within:border-amber-500/50 transition-all shadow-inner w-full overflow-hidden">
-                    <Search className="w-3.5 h-3.5 text-amber-500" />
+                <div className="flex items-center gap-2 px-4 flex-1 max-w-2xl justify-center relative" ref={searchRef}>
+                  <div className="flex flex-1 items-center gap-3 bg-black/60 rounded-full px-4 py-2 border border-white/10 focus-within:border-primary/50 transition-all shadow-[inset_0_2px_4px_rgba(0,0,0,0.3)] w-full overflow-hidden">
+                    <Search className="w-3.5 h-3.5 text-primary" />
                     <input
-                      placeholder="Omni-Search Targets, Engines, Admins..."
+                      placeholder="Search Targets, Engines, History..."
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      className="bg-transparent text-xs font-mono w-full text-foreground placeholder:text-muted-foreground outline-none tracking-widest border-none focus:ring-0"
+                      onFocus={() => setIsSearchFocused(true)}
+                      onBlur={() => setTimeout(() => setIsSearchFocused(false), 200)}
+                      className="bg-transparent text-[11px] font-mono w-full text-foreground placeholder:text-muted-foreground outline-none tracking-widest border-none focus:ring-0"
                     />
+                    {isSearching && <Loader2 className="w-3 h-3 animate-spin text-primary opacity-50" />}
                   </div>
 
                   {/* HIGH-Z SEARCH DROPWDOWN */}
                   <AnimatePresence>
-                    {searchQuery && (
+                    {(searchQuery || isSearchFocused) && (
                       <motion.div 
                         initial={{ opacity: 0, y: 10 }}
                         animate={{ opacity: 1, y: 0 }}
@@ -389,7 +455,22 @@ export function DashboardLayout() {
                               {isSearching && <Loader2 className="w-3 h-3 animate-spin text-primary" />}
                            </div>
                            <div className="max-h-[350px] overflow-y-auto no-scrollbar space-y-1 p-1">
-                             {searchResults.length === 0 && !isSearching ? (
+                             {!searchQuery && (
+                               <div className="px-2 py-1">
+                                 <p className="text-[7px] text-muted-foreground uppercase tracking-widest font-bold mb-2 ml-2">Contextual Suggestions</p>
+                                 {NAV_ITEMS.slice(0, 3).map((nav, i) => (
+                                   <button 
+                                     key={nav.name} 
+                                     onClick={() => { navigate(nav.path); setSearchQuery(""); }}
+                                     className="w-full flex items-center gap-3 px-3 py-2 hover:bg-white/5 rounded-xl transition-all"
+                                   >
+                                     <nav.icon className="w-3 h-3 text-primary/40" />
+                                     <span className="text-[10px] text-foreground/80 font-bold">{nav.name}</span>
+                                   </button>
+                                 ))}
+                               </div>
+                             )}
+                             {searchQuery && searchResults.length === 0 && !isSearching ? (
                                <div className="px-4 py-6 text-center">
                                  <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-widest">No mainframe matches</p>
                                </div>
@@ -414,6 +495,11 @@ export function DashboardLayout() {
                                        <p className="text-[8px] text-muted-foreground uppercase tracking-widest font-black mt-0.5">
                                           {res.type} {res.subtitle && `• ${res.subtitle}`}
                                         </p>
+                                       {res.preview && (
+                                         <p className="text-[7px] text-primary/60 font-mono mt-1 italic max-w-[200px] truncate">
+                                           {res.preview}
+                                         </p>
+                                       )}
                                      </div>
                                    </div>
                                    <ChevronRight className="w-3 h-3 text-muted-foreground group-hover:translate-x-1 transition-transform" />

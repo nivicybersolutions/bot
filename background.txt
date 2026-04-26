@@ -141,5 +141,21 @@ The Administrative Intelligence Engine has been upgraded to v2.0, moving from st
    - **Interactive Charts**: Integration of `LineChart`, `AreaChart`, `BarChart`, and `PieChart` (via `recharts`) for multi-dimensional data visualization.
    - **Situational Loaders**: Implementation of `Skeleton` loaders for all intelligence modules during synchronization handshakes.
 
+SECTION 9: OMNI-SEARCH ENGINE & BACKEND CONSOLIDATION (v5.0)
+-----------------------------------------------------------
+1. OMNI-SEARCH ENGINE (DASHBOARD):
+   - **Fuzzy Similarity**: Implemented custom subsequence matching (`isFuzzyMatch`) for "similar keystroke" search across modules, sub-modules, profiles, and history.
+   - **Real-time Previews**: Intelligence results are extracted from history and previewed directly in the search dropdown for admins (PII-masked).
+   - **Discovery Engine**: Deep-search into sub-modules (e.g., WhatsApp, Vehicle Breach) enables instant navigation from the main search bar.
+
+2. EXPRESS BACKEND REFACTOR (PORT 3001):
+   - **Intelligence Hub**: Consolidated all proxy logic into the Express backend (`/api/execute`). Vite now purely proxies `/api/*` requests.
+   - **Node Registration**: Hardened `/api/nodes/register` with `ADMIN_API_KEY` verification to prevent rogue node injection.
+   - **Precision Latency**: Latency is now measured server-side and returned in the payload to ensure dossier accuracy.
+
+3. SECURITY & PRIVACY HARDENING:
+   - **PII Sanitization**: All console logging of user profiles (AuthContext) is sanitized to include only `user_id`, preventing accidental exposure of sensitive emails, roles, or phone numbers in development logs.
+   - **Dossier Scrubbing**: Automatic suppression of `API Developer` and `Result Wrapper` keys at the rendering layer to deliver a pure, branded intelligence output.
+
 ================================================================================
 REPORT ENDS.

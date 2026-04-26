@@ -169,7 +169,7 @@ const SubModuleLaunch = () => {
       const startTime = Date.now();
       const deviceId = await getHardwareId();
       
-      const response = await fetch('/api-proxy', {
+      const response = await fetch('/api/execute', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ 
@@ -191,7 +191,7 @@ const SubModuleLaunch = () => {
         throw new Error(`Neural Bridge returned an invalid response (Format Mismatch). Status: ${response.status}`);
       }
 
-      const latency = Date.now() - startTime;
+      const latency = proxyData.latency || (Date.now() - startTime);
 
       if (proxyData.noData) {
         setErrorDisplay({ title: "🔍 NO DATA FOUND", msg: "No intelligence found for this target. Credits not charged." });
@@ -207,10 +207,11 @@ const SubModuleLaunch = () => {
 
       // 4. Data Extraction & Intelligence Unpacking (Recursive)
       let executionData = executionDataRaw;
-      const WRAPPERS = ['intel', 'data', 'result', 'records', 'details', 'item', 'info'];
+      const WRAPPERS = ['intel', 'data', 'result', 'results', 'records', 'details', 'item', 'info', 'payload'];
       const META_KEYS_SET = new Set([
         'success', 'message', 'code', 'status', 'powered_by', 'poweredby', 'service', 
-        'owner', 'support', 'credits', 'timestamp', 'latency', 'api_status', 'powered'
+        'owner', 'support', 'credits', 'timestamp', 'latency', 'api_status', 'powered',
+        'api developer', 'api_developer', 'developer', 'source_info', 'provider'
       ]);
       
       // NEW: Explicit Failure Detection for Node-Level Errors
@@ -312,19 +313,28 @@ const SubModuleLaunch = () => {
     if (!result?.data) return null;
     const data = result.data;
     
-    const identityKeys = ['name', 'father_name', 'id_number', 'pan', 'aadhar', 'dob', 'gender', 'first_name', 'last_name', 'age', 'id', 'id_type', 'uid', 'identification', 'profile_name', 'mother_name', 'marital_status', 'religion', 'category', 'blood_group', 'epic', 'voter'];
-    const contactKeys = ['mobile', 'alt_mobile', 'email', 'phone', 'telephone', 'gsm', 'contact', 'whatsapp', 'phone_number', 'contact_number', 'secondary_contact', 'fax', 'social', 'telegram', 'signal'];
-    const locationKeys = ['address', 'circle', 'state', 'city', 'pincode', 'location', 'district', 'area', 'town', 'coordinates', 'lat', 'lng', 'geo', 'village', 'address_line', 'landmark', 'country', 'region', 'zone', 'sub_district'];
+    const identityKeys = ['name', 'full_name', 'father_name', 'father', 'id_number', 'pan', 'aadhar', 'dob', 'gender', 'first_name', 'last_name', 'age', 'id', 'id_type', 'uid', 'identification', 'profile_name', 'mother_name', 'marital_status', 'religion', 'category', 'blood_group', 'epic', 'voter', 'fname', 'mname', 'lname'];
+    const contactKeys = ['mobile', 'alt_mobile', 'alt', 'email', 'phone', 'telephone', 'gsm', 'contact', 'whatsapp', 'phone_number', 'contact_number', 'secondary_contact', 'fax', 'social', 'telegram', 'signal', 'carrier', 'circle', 'operator'];
+    const locationKeys = ['address', 'residence', 'circle', 'state', 'city', 'pincode', 'location', 'district', 'area', 'town', 'coordinates', 'lat', 'lng', 'geo', 'village', 'address_line', 'landmark', 'country', 'region', 'zone', 'sub_district', 'street', 'locality'];
     
-    // Improved Classification Heuristic
-    const identity = Object.entries(data).filter(([k]) => identityKeys.some(ik => k.toLowerCase() === ik || k.toLowerCase().includes(ik)));
-    const contact = Object.entries(data).filter(([k]) => contactKeys.some(ck => k.toLowerCase() === ck || k.toLowerCase().includes(ck)));
-    const location = Object.entries(data).filter(([k]) => locationKeys.some(lk => lk.toLowerCase() === lk || k.toLowerCase().includes(lk)));
-    const others = Object.entries(data).filter(([k]) => 
-      !identityKeys.some(ik => k.toLowerCase().includes(ik)) && 
-      !contactKeys.some(ck => k.toLowerCase().includes(ck)) && 
-      !locationKeys.some(lk => k.toLowerCase().includes(lk))
-    );
+    // Improved Classification Heuristic (Ensures mutual exclusivity)
+    const identity: [string, any][] = [];
+    const contact: [string, any][] = [];
+    const location: [string, any][] = [];
+    const others: [string, any][] = [];
+
+    Object.entries(data).forEach(([k, v]) => {
+      const key = k.toLowerCase();
+      if (identityKeys.some(ik => key === ik || key.includes(ik))) {
+        identity.push([k, v]);
+      } else if (contactKeys.some(ck => key === ck || key.includes(ck))) {
+        contact.push([k, v]);
+      } else if (locationKeys.some(lk => key === lk || key.includes(lk))) {
+        location.push([k, v]);
+      } else {
+        others.push([k, v]);
+      }
+    });
 
     const RecursiveRenderer = ({ data }: { data: any }): JSX.Element => {
       if (data === null || data === undefined) return <span className="text-muted-foreground/40 italic text-[11px] uppercase tracking-widest">Not Indexed</span>;
@@ -347,9 +357,14 @@ const SubModuleLaunch = () => {
         }
 
         return (
-          <div className="flex flex-col gap-4 w-full mt-2 border-l-2 border-primary/20 pl-4 py-1">
+          <div className="flex flex-col gap-6 w-full mt-3 border-l-2 border-primary/10 pl-5 py-2">
             {data.map((item, idx) => (
-              <div key={idx} className="relative">
+              <div key={idx} className="relative group/record">
+                <div className="flex items-center gap-2 mb-3">
+                  <div className="h-px w-4 bg-primary/30" />
+                  <span className="text-[9px] font-black text-primary/60 uppercase tracking-widest">Intelligence File #{idx + 1}</span>
+                  <div className="h-px flex-1 bg-gradient-to-r from-primary/30 to-transparent" />
+                </div>
                 <RecursiveRenderer data={item} />
               </div>
             ))}
@@ -358,11 +373,11 @@ const SubModuleLaunch = () => {
       }
       
       return (
-        <div className="grid grid-cols-1 gap-y-6 w-full mt-2">
+        <div className="grid grid-cols-1 gap-y-5 w-full mt-2">
           {Object.entries(data).map(([k, v]) => (
              <div key={k} className="flex flex-col gap-1.5 min-w-0">
-               <span className="text-[10px] text-muted-foreground uppercase font-black tracking-[0.2em]">{k.replace(/_/g, ' ')}</span>
-               <div className="w-full">
+               <span className="text-[8px] text-muted-foreground/50 uppercase font-black tracking-[0.15em] mb-1">{k.replace(/_/g, ' ')}</span>
+               <div className="w-full pl-0.5">
                  <RecursiveRenderer data={v} />
                </div>
              </div>
@@ -373,25 +388,27 @@ const SubModuleLaunch = () => {
     const DossierGroup = ({ title, icon: Icon, items, delay }: { title: string, icon: any, items: [string, any][], delay: string }) => {
       if (items.length === 0) return null;
 
-      // Clean, Unified Pillar Layout matching the User's Sketch
       return (
         <div 
-          className="bg-[#0a0a0a]/60 rounded-xl p-8 md:p-10 space-y-8 shadow-2xl relative border border-white/5 h-full"
+          className="bg-black/40 backdrop-blur-xl rounded-[2rem] p-6 md:p-8 space-y-6 shadow-[0_8px_32px_rgba(0,0,0,0.4)] relative border border-white/5 h-full group/card transition-all hover:border-primary/20"
           style={{ animationDelay: delay }}
         >
-          <div className="flex items-center gap-3 mb-6 pb-4 border-b border-white/5 opacity-80">
-            <div className="p-2 rounded-lg bg-primary/10">
-                <Icon className="w-4 h-4 text-primary" />
+          <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 rounded-xl bg-primary/10 border border-primary/10 group-hover/card:scale-110 transition-transform">
+                  <Icon className="w-4 h-4 text-primary" />
+              </div>
+              <span className="text-[10px] font-black uppercase tracking-[0.3em] text-white/90">{title}</span>
             </div>
-            <span className="text-[11px] font-black uppercase tracking-[0.3em] text-white/90">{title}</span>
+            <div className="h-px flex-1 bg-gradient-to-r from-primary/20 to-transparent ml-4 opacity-30" />
           </div>
 
-          <div className="grid grid-cols-1 gap-y-10">
+          <div className="grid grid-cols-1 gap-y-6">
             {items.map(([key, val]) => (
-              <div key={key} className="flex flex-col gap-2 min-w-0">
-                <span className="text-[10px] text-muted-foreground uppercase font-black tracking-[0.2em]">{key.replace(/_/g, ' ')}</span>
-                <div className="w-full">
-                   {typeof val === 'object' ? <RecursiveRenderer data={val} /> : <span className={`text-[14px] md:text-[15px] font-bold leading-tight break-words inline-block text-primary`}>{String(val || 'Not Available')}</span>}
+              <div key={key} className="flex flex-col gap-1.5 min-w-0">
+                <span className="text-[9px] text-muted-foreground/60 uppercase font-black tracking-[0.2em]">{key.replace(/_/g, ' ')}</span>
+                <div className="w-full pl-0.5">
+                   {typeof val === 'object' ? <RecursiveRenderer data={val} /> : <span className={`text-[13px] md:text-[14px] font-bold tracking-tight text-white/90`}>{String(val || 'Not Available')}</span>}
                 </div>
               </div>
             ))}
@@ -400,23 +417,32 @@ const SubModuleLaunch = () => {
       );
     };
 
+    const hasLeftData = identity.length > 0 || location.length > 0;
+    const hasRightData = contact.length > 0 || others.length > 0;
+
     return (
       <div className="relative p-1 md:p-2">
         <div className="absolute inset-0 scanline-active opacity-10 pointer-events-none" />
         
-        {/* TWIN PILLAR LAYOUT (Left: Identity/Location, Right: Contact/Intelligence) */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 md:gap-8 items-start">
-            {/* Left Pillar */}
-            <div className="space-y-6 md:space-y-8">
-              <DossierGroup title="Identity Profile" icon={Fingerprint} items={identity} delay="0ms" />
-              <DossierGroup title="Geospatial Data" icon={MapPin} items={location} delay="100ms" />
-            </div>
+        {/* SELF-BALANCING SYMMETRICAL GRID */}
+        <div className={`w-full flex ${hasLeftData && hasRightData ? 'justify-center' : 'justify-start'}`}>
+          <div className={`grid grid-cols-1 ${hasLeftData && hasRightData ? 'lg:grid-cols-2 lg:max-w-none' : 'max-w-5xl'} gap-8 md:gap-12 items-start w-full`}>
+            {/* Left Pillar: Subject Identity & Location */}
+            {(identity.length > 0 || location.length > 0) && (
+              <div className="flex flex-col gap-8 md:gap-10">
+                <DossierGroup title="Identity Profile" icon={Fingerprint} items={identity} delay="0ms" />
+                <DossierGroup title="Geospatial Data" icon={MapPin} items={location} delay="100ms" />
+              </div>
+            )}
 
-            {/* Right Pillar */}
-            <div className="space-y-6 md:space-y-8">
-              <DossierGroup title="Contact Vectors" icon={Phone} items={contact} delay="200ms" />
-              <DossierGroup title="Extracted Intelligence" icon={Database} items={others} delay="300ms" />
-            </div>
+            {/* Right Pillar: Connectivity & Deep Intelligence */}
+            {(contact.length > 0 || others.length > 0) && (
+              <div className="flex flex-col gap-8 md:gap-10">
+                <DossierGroup title="Contact Vectors" icon={Phone} items={contact} delay="200ms" />
+                <DossierGroup title="Extracted Intelligence" icon={Database} items={others} delay="300ms" />
+              </div>
+            )}
+          </div>
         </div>
       </div>
     );

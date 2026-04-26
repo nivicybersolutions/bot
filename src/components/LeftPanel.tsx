@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { motion } from "framer-motion";
@@ -11,6 +11,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useAccessControl } from "@/hooks/useAccessControl";
 import logo from "@/assets/logo.png";
 import { Skeleton } from "@/components/ui/skeleton";
+import { supabase } from "@/lib/supabase";
 
 const userNav = [
   { id: "dashboard", icon: LayoutDashboard, label: "Dashboard", path: "/dashboard" },
@@ -55,6 +56,33 @@ export function LeftPanel() {
       setIsLoading(false);
     }, 1800);
     return () => clearTimeout(timer);
+  }, []);
+
+  const [healthStatus, setHealthStatus] = useState<'healthy' | 'degraded' | 'down'>('healthy');
+  const currencySymbol = useMemo(() => {
+    try {
+      return new Intl.NumberFormat(navigator.language, {
+        style: 'currency',
+        currency: 'INR'
+      }).formatToParts(0).find(p => p.type === 'currency')?.value || '₹';
+    } catch {
+      return '₹';
+    }
+  }, []);
+
+  useEffect(() => {
+    const checkHealth = async () => {
+      try {
+        const { error } = await supabase.from('profiles').select('id', { count: 'exact', head: true }).limit(1);
+        if (error) setHealthStatus('degraded');
+        else setHealthStatus('healthy');
+      } catch {
+        setHealthStatus('down');
+      }
+    };
+    checkHealth();
+    const interval = setInterval(checkHealth, 30000);
+    return () => clearInterval(interval);
   }, []);
 
   const handleLogout = async () => {
@@ -174,14 +202,22 @@ export function LeftPanel() {
         </div>
         <div className="bg-black/40 rounded-2xl p-3 border border-white/5 flex flex-col gap-1">
           <div className="flex items-baseline gap-1.5">
-            <span className="text-xs font-black text-emerald-500/70">₹</span>
+            <span className="text-xs font-black text-emerald-500/70">{currencySymbol}</span>
             <p className="text-2xl font-mono font-black text-foreground tracking-tighter leading-none">
               {profile?.credits?.toLocaleString() ?? "0"}
             </p>
           </div>
-          <div className="flex items-center gap-1.5 mt-1 opacity-50">
-            <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shadow-[0_0_8px_#10b981]" />
-            <p className="text-[8px] text-muted-foreground font-black uppercase tracking-widest whitespace-nowrap">System Operational</p>
+          <div className="flex items-center gap-1.5 mt-1 opacity-80">
+            <div className={`w-1.5 h-1.5 rounded-full animate-pulse shadow-[0_0_8px] ${
+              healthStatus === 'healthy' ? 'bg-emerald-500 shadow-emerald-500' : 
+              healthStatus === 'degraded' ? 'bg-amber-500 shadow-amber-500' : 
+              'bg-destructive shadow-destructive'
+            }`} />
+            <p className="text-[10px] text-muted-foreground font-black uppercase tracking-widest whitespace-nowrap">
+              {healthStatus === 'healthy' ? 'System Operational' : 
+               healthStatus === 'degraded' ? 'System Degraded' : 
+               'System Offline'}
+            </p>
           </div>
         </div>
       </div>

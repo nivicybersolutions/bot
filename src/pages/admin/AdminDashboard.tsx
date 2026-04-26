@@ -18,6 +18,28 @@ const initialStats = [
 const DEFAULT_AVG_LATENCY_MS = 142;
 const THROUGHPUT_MULTIPLIER = 0.4;
 const SYNC_COOLDOWN = 15000;
+const PROTOCOL_MAX_NODES = 10;
+
+interface LatencyVariancePoint {
+  date: string;
+  low: number;
+  high: number;
+  open: number;
+  close: number;
+  avg: number;
+}
+
+interface UserLevelDistribution {
+  name: string;
+  value: number;
+  color: string;
+}
+
+interface TacticalEvent {
+  time: string;
+  msg: string;
+  type: 'growth' | 'system' | 'credit' | 'security' | 'warning';
+}
 
 const CustomTooltip = ({ active, payload, label }: any) => {
   if (active && payload && payload.length) {
@@ -40,12 +62,13 @@ const AdminDashboard = () => {
   const [liveStats, setLiveStats] = useState({
     items: initialStats,
     userGrowth: "0.0",
-    latencyVarianceData: [] as any[],
+    totalUsers: 0,
+    latencyVarianceData: [] as LatencyVariancePoint[],
     avgLatency: DEFAULT_AVG_LATENCY_MS,
     throughput: "0.0",
-    userLevelDistribution: [] as any[]
+    userLevelDistribution: [] as UserLevelDistribution[]
   });
-  const [tacticalEvents, setTacticalEvents] = useState<any[]>([]);
+  const [tacticalEvents, setTacticalEvents] = useState<TacticalEvent[]>([]);
   const [protocolSaturation, setProtocolSaturation] = useState(84);
   const [chartData, setChartData] = useState<any[]>([]);
   const [pendingUsers, setPendingUsers] = useState<any[]>([]);
@@ -94,7 +117,8 @@ const AdminDashboard = () => {
       console.log("[DIAGNOSTIC] Initializing Dashboard Sync...");
       
       // Fetch Security Config
-      const { data: secConfig } = await supabase.from('security_config').select('value').eq('key', 'otp_failure_alert_threshold').single();
+      const { data: secConfig, error: secError } = await supabase.from('security_config').select('value').eq('key', 'otp_failure_alert_threshold').single();
+      if (secError) console.error("[DIAGNOSTIC] Security Config Fetch Error:", secError);
       const otpThreshold = (secConfig?.value as any)?.attempts || 3;
 
       // 1. INTEL QUERIES -> audit_logs count
@@ -148,6 +172,7 @@ const AdminDashboard = () => {
 
       if (searchHistory) {
         searchHistory.forEach(s => {
+          if (!s.created_at || typeof s.created_at !== 'string') return;
           const dateStr = s.created_at.split('T')[0];
           const dayData = last7Days.find(d => d.rawDate === dateStr);
           if (dayData) dayData.searches++;
@@ -173,7 +198,7 @@ const AdminDashboard = () => {
       const userGrowth = prevDayUsers && prevDayUsers > 0 ? (((currentDayUsers || 0) - prevDayUsers) / prevDayUsers * 100).toFixed(1) : "0.0";
 
       const latencyVarianceData = last7Days.map(d => {
-        const dailyLogs = searchHistory?.filter(s => s.created_at.startsWith(d.rawDate)) || [];
+        const dailyLogs = searchHistory?.filter(s => s.created_at?.startsWith(d.rawDate)) || [];
         const latencies = dailyLogs.map(l => l.latency).filter(Boolean) as number[];
         
         if (latencies.length === 0) {
@@ -191,22 +216,34 @@ const AdminDashboard = () => {
         };
       });
 
-      const updatedStats = [...initialStats];
+      const { count: totalUsers } = await supabase.from('profiles').select('*', { count: 'exact', head: true });
+
+      const updatedStats = initialStats.map(s => ({ ...s }));
       updatedStats[0].value = (auditCount || 0).toString();
       updatedStats[1].value = (nodeCount || 0).toString();
       updatedStats[2].value = (flaggedCount || 0).toString();
       updatedStats[3].value = `₹${(totalDebits / 1000).toFixed(1)}k`;
       updatedStats[4].value = `₹${(totalRevenue / 1000).toFixed(1)}k`;
 
-      const userLevelDistribution = [
-        { name: 'Field Agent (L1)', value: 65, color: '#6c63ff' },
-        { name: 'Special Officer (L2)', value: 25, color: '#B0E4CC' },
-        { name: 'Master Admin (L3)', value: 10, color: '#f59e0b' },
-      ];
+      // Real User Level Distribution
+      const { data: levelData } = await supabase.from('profiles').select('level');
+      const levels: Record<string, { name: string; color: string; count: number }> = {
+        '1': { name: 'Field Agent (L1)', color: '#6c63ff', count: 0 },
+        '2': { name: 'Special Officer (L2)', color: '#B0E4CC', count: 0 },
+        '3': { name: 'Master Admin (L3)', color: '#f59e0b', count: 0 }
+      };
+      levelData?.forEach(p => {
+        const lvl = String(p.level || 1);
+        if (levels[lvl]) levels[lvl].count++;
+      });
+      const userLevelDistribution = Object.values(levels)
+        .filter(l => l.count > 0) // Only show levels with users
+        .map(l => ({ name: l.name, value: l.count, color: l.color }));
 
       setLiveStats({
         items: updatedStats,
         userGrowth,
+        totalUsers: totalUsers || 0,
         latencyVarianceData,
         avgLatency,
         throughput,
@@ -220,7 +257,7 @@ const AdminDashboard = () => {
         { time: 'T-18m', msg: 'New clearance audits initialized in main terminal', type: 'security' },
         { time: 'T-24m', msg: `Latency deviation baseline: ${avgLatency}ms`, type: 'warning' },
       ]);
-      setProtocolSaturation(Math.min(100, Math.round(((nodeCount || 0) / 10) * 100)));
+      setProtocolSaturation(Math.min(100, Math.round(((nodeCount || 0) / PROTOCOL_MAX_NODES) * 100)));
       if (pendingList) setPendingUsers(pendingList);
     } catch (err) {
       console.error("[DIAGNOSTIC] HARD CRASH in fetchData:", err);
@@ -451,7 +488,7 @@ const AdminDashboard = () => {
                        <TrendingUp className="w-3 h-3 text-amber-500" />
                        <span className="text-[9px] font-black text-amber-500 uppercase">Growth Velocity: +{liveStats.userGrowth || "0.0"}%</span>
                     </div>
-                    <span className="text-[8px] text-muted-foreground uppercase font-black opacity-30">Active Subjects: {liveStats.items[0].value}</span>
+                    <span className="text-[8px] text-muted-foreground uppercase font-black opacity-30">Active Subjects: {liveStats.totalUsers}</span>
                  </div>
                </motion.div>
 

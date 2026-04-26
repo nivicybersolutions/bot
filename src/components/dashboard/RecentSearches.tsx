@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { Clock, CheckCircle, XCircle, Search, Loader2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { formatDistanceToNow } from "date-fns";
+import { useAuth } from "@/contexts/AuthContext";
 
 interface SearchRecord {
   id: string;
@@ -21,10 +22,13 @@ const maskTarget = (query: string) => {
     return u.length > 2 ? `${u.substring(0, 2)}***@${domain}` : `***@${domain}`;
   }
   
-  // UPI ID (no dots in provider usually, or different structure)
+  // UPI ID
   if (query.includes('@')) {
     const [handle, provider] = query.split('@');
-    return `${handle.substring(0, 2)}***@${provider}`;
+    if (handle.length > 2) {
+      return `${handle.substring(0, 2)}***@${provider}`;
+    }
+    return `${'*'.repeat(handle.length)}@${provider}`;
   }
 
   // Phone Number
@@ -39,13 +43,17 @@ const maskTarget = (query: string) => {
     return `${clean.substring(0, 4)}***${clean.substring(clean.length - 2)}`;
   }
   
+  if (query.length <= 2) {
+    return '*'.repeat(query.length);
+  }
+  
   if (query.length > 6) {
     return query.substring(0, 3) + '****' + query.substring(query.length - 2);
   }
   return query.substring(0, 2) + '***';
 }
 
-import { useAuth } from "@/contexts/AuthContext";
+
 
 export function RecentSearches() {
   const { user, profile } = useAuth();

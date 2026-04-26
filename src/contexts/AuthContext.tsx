@@ -124,7 +124,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           filter: `id=eq.${user.id}`
         },
         (payload) => {
-          console.log("[AUTH] Live Profile Update Received:", payload.new);
+          console.log('[AUTH] Live Profile Update Received: user_id:', payload.new?.id);
           // Throttle updates to prevent race conditions from rapid successive events
           const now = Date.now();
           if (now - lastUpdateTime > 300) {
@@ -139,6 +139,45 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       supabase.removeChannel(channel);
     };
   }, [user?.id]);
+  
+  // ─── IDLE TIMEOUT PROTOCOL ──────────────────────────────────────
+  // Automatically logs the user out after 5 minutes of inactivity.
+  useEffect(() => {
+    if (!user) return;
+
+    let timeoutId: any;
+    const TIMEOUT_DURATION = 5 * 60 * 1000; // 5 minutes
+
+    const resetTimer = () => {
+      if (timeoutId) clearTimeout(timeoutId);
+      timeoutId = setTimeout(() => {
+        console.warn("[AUTH] Idle Protocol Violation: Automatic Session Termination");
+        toast.error("Handshake Expired: 5 minutes of inactivity detected.");
+        logout();
+      }, TIMEOUT_DURATION);
+    };
+
+    // Listen for high-level user interaction vectors
+    const events = ['mousedown', 'mousemove', 'keypress', 'scroll', 'touchstart', 'click'];
+    
+    // Throttle the event listeners to reduce CPU load while tracking activity
+    let lastActivity = Date.now();
+    const handleActivity = () => {
+      const now = Date.now();
+      if (now - lastActivity > 1000) { // Only reset once per second
+        lastActivity = now;
+        resetTimer();
+      }
+    };
+
+    events.forEach(event => window.addEventListener(event, handleActivity));
+    resetTimer(); // Start the initial countdown
+
+    return () => {
+      if (timeoutId) clearTimeout(timeoutId);
+      events.forEach(event => window.removeEventListener(event, handleActivity));
+    };
+  }, [user]);
 
   const fetchProfile = async (userId: string) => {
     try {

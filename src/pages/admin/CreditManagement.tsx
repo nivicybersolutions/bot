@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Search, Wallet, Plus, Minus, RefreshCw, Gift, CreditCard, Zap, Settings, Trash2, Edit3, Sparkles, Loader2, X, Database } from "lucide-react";
+import { Search, Wallet, Plus, Minus, History, Gift, CreditCard, Zap, Settings, Trash2, Edit3, Sparkles, Loader2, X, Database, RefreshCw } from "lucide-react";
 import { 
   Dialog, 
   DialogContent, 
@@ -47,6 +47,12 @@ const CreditManagement = () => {
   // Bulk State
   const [isBulkOpen, setIsBulkOpen] = useState(false);
   const [bulkAmount, setBulkAmount] = useState("");
+  const [isBulkLoading, setIsBulkLoading] = useState(false);
+
+  // Pagination for history
+  const [historyPage, setHistoryPage] = useState(0);
+  const [hasMoreHistory, setHasMoreHistory] = useState(true);
+  const PAGE_SIZE = 15;
 
   const fetchProfiles = async () => {
     try {
@@ -68,33 +74,27 @@ const CreditManagement = () => {
     fetchProfiles();
   }, []);
 
-  const handleAdjustCredits = async (userId: string, amount: number, current: number, description: string = "Manual adjustment by admin") => {
+  const handleAdjustCredits = async (userId: string, amount: number, description: string = "Manual adjustment by admin") => {
     try {
-      // 1. Update Profile Balance
-      const { error: profileError } = await supabase
-        .from('profiles')
-        .update({ credits: current + amount })
-        .eq('id', userId);
+      // Use RPC for atomic update and negative balance protection
+      const { data: newBalance, error } = await supabase.rpc('adjust_credits', {
+        target_user_id: userId,
+        delta: amount,
+        audit_description: description
+      });
 
-      if (profileError) throw profileError;
+      if (error) throw error;
 
-      // 2. Log Transaction (Internal Audit)
-      // This ensures manual grants don't count as 'payments' revenue
-      const { error: txError } = await supabase
-        .from('credit_transactions')
-        .insert({
-          user_id: userId,
-          amount: Math.abs(amount),
-          type: amount > 0 ? 'admin_grant' : 'admin_deduction',
-          description: description
-        });
-
-      if (txError) console.warn("Audit Log Failed:", txError);
+      if (newBalance < 0) {
+        throw new Error("Operation would result in negative balance.");
+      }
 
       toast.success(`Credits ${amount > 0 ? 'added' : 'deducted'} successfully.`);
       fetchProfiles();
+      return true;
     } catch (err: any) {
       toast.error(err.message || "Failed to update credits.");
+      return false;
     }
   };
 
@@ -113,21 +113,33 @@ const CreditManagement = () => {
       return;
     }
 
-    // Force negative if in remove mode
     if (adjMode === 'remove' && amount > 0) amount = -amount;
     if (adjMode === 'add' && amount < 0) amount = Math.abs(amount);
 
     setIsAdjLoading(true);
     try {
-      await handleAdjustCredits(selectedAdjUser.id, amount, selectedAdjUser.credits || 0, adjReason);
-      setIsAdjOpen(false);
+      // Check for stale data
+      const { data: latest } = await supabase.from('profiles').select('credits').eq('id', selectedAdjUser.id).single();
+      if (latest && latest.credits !== selectedAdjUser.credits) {
+        const confirm = window.confirm(`User balance has changed (Current: ${latest.credits}). Proceed anyway?`);
+        if (!confirm) return;
+      }
+
+      const success = await handleAdjustCredits(selectedAdjUser.id, amount, adjReason);
+      if (success) setIsAdjOpen(false);
     } finally {
       setIsAdjLoading(false);
     }
   };
 
-  const handleViewHistory = async (user: any) => {
-    setSelectedAdjUser(user);
+  const handleViewHistory = async (user: any, page: number = 0) => {
+    if (page === 0) {
+      setSelectedAdjUser(user);
+      setHistoryData([]);
+      setHistoryPage(0);
+      setHasMoreHistory(true);
+    }
+    
     setIsHistoryOpen(true);
     setIsHistoryLoading(true);
     try {
@@ -135,14 +147,26 @@ const CreditManagement = () => {
         .from('credit_transactions')
         .select('*')
         .eq('user_id', user.id)
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false })
+        .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1);
       
       if (error) throw error;
-      setHistoryData(data || []);
+      
+      if (data) {
+        setHistoryData(prev => page === 0 ? data : [...prev, ...data]);
+        setHasMoreHistory(data.length === PAGE_SIZE);
+        setHistoryPage(page);
+      }
     } catch (err: any) {
       toast.error("Failed to sync history: " + err.message);
     } finally {
       setIsHistoryLoading(false);
+    }
+  };
+
+  const loadMoreHistory = () => {
+    if (selectedAdjUser) {
+      handleViewHistory(selectedAdjUser, historyPage + 1);
     }
   };
 
@@ -154,16 +178,29 @@ const CreditManagement = () => {
     }
 
     try {
-      setIsAdjLoading(true);
-      const promises = profiles.map(p => handleAdjustCredits(p.id, amount, p.credits || 0, "Bulk allocation by admin"));
-      await Promise.all(promises);
-      toast.success(`Bulk allocation of ${amount} credits completed.`);
+      setIsBulkLoading(true);
+      // Re-fetch latest profiles to ensure accuracy
+      const { data: latestProfiles, error: fetchError } = await supabase.from('profiles').select('id');
+      if (fetchError) throw fetchError;
+      if (!latestProfiles) return;
+
+      const results = await Promise.allSettled(
+        latestProfiles.map(p => handleAdjustCredits(p.id, amount, "Bulk allocation by admin"))
+      );
+
+      const failed = results.filter(r => r.status === 'rejected' || (r.status === 'fulfilled' && !r.value));
+      if (failed.length > 0) {
+        toast.error(`Completed with ${failed.length} failures.`);
+      } else {
+        toast.success(`Bulk allocation of ${amount} credits completed for all users.`);
+      }
+      
       setIsBulkOpen(false);
       setBulkAmount("");
     } catch (err: any) {
       toast.error("Bulk allocation fault: " + err.message);
     } finally {
-      setIsAdjLoading(false);
+      setIsBulkLoading(false);
     }
   };
 

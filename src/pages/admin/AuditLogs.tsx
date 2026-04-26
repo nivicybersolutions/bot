@@ -13,7 +13,7 @@ const AuditLogs = () => {
 
   useEffect(() => {
     const controller = new AbortController();
-    const fetchLogs = async (signal?: AbortSignal) => {
+    const fetchLogs = async (signal?: AbortSignal): Promise<boolean> => {
       try {
         const { data, error } = await supabase
           .from('search_history')
@@ -21,11 +21,11 @@ const AuditLogs = () => {
           .order('created_at', { ascending: false })
           .limit(500);
 
-        if (signal?.aborted) return;
+        if (signal?.aborted) return true;
 
         if (error) {
           setError(error.message);
-          return;
+          return false;
         }
 
         if (data) {
@@ -42,10 +42,13 @@ const AuditLogs = () => {
             status: log.status
           }));
           setLiveLogs(transformed);
+          return true;
         }
+        return false;
       } catch (err: any) {
-        if (signal?.aborted) return;
+        if (signal?.aborted) return true;
         setError(err.message || 'Failed to connect to audit endpoint');
+        return false;
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
@@ -53,12 +56,12 @@ const AuditLogs = () => {
 
     fetchLogs(controller.signal);
     let errorCount = 0;
-    const interval = setInterval(() => {
-      if (errorCount > 3) {
-        clearInterval(interval);
-        return;
+    const interval = setInterval(async () => {
+      const success = await fetchLogs(controller.signal);
+      if (!success) {
+        errorCount++;
+        if (errorCount > 3) clearInterval(interval);
       }
-      fetchLogs(controller.signal).catch(() => errorCount++);
     }, 10000);
 
     return () => {
@@ -70,14 +73,17 @@ const AuditLogs = () => {
   const syncCode = useMemo(() => Math.random().toString(36).substring(7).toUpperCase(), []);
   
   const stats = useMemo(() => {
-    const success = liveLogs.filter(l => l.status === 'success').length;
-    const failed = liveLogs.filter(l => l.status === 'failed').length;
+    const counts = liveLogs.reduce((acc, l) => {
+      if (l.status === 'success') acc.success++;
+      else if (l.status === 'failed') acc.failed++;
+      return acc;
+    }, { success: 0, failed: 0 });
+
     return {
-      success,
-      failed,
+      ...counts,
       data: [
-        { name: 'Success', value: success, color: '#10b981' },
-        { name: 'Failed', value: failed, color: '#f43f5e' }
+        { name: 'Success', value: counts.success, color: '#10b981' },
+        { name: 'Failed', value: counts.failed, color: '#f43f5e' }
       ]
     };
   }, [liveLogs]);
