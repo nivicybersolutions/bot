@@ -1,7 +1,8 @@
 import { useState, useEffect } from "react";
-import { FileText, Search, User, LogIn, AlertTriangle, Key, Loader2, CheckCircle, XCircle, Database, Shield, Globe, Clock, ArrowUpRight } from "lucide-react";
+import { FileText, Search, User, LogIn, AlertTriangle, Key, Loader2, CheckCircle, XCircle, Database, Shield, Globe, Clock, ArrowUpRight, Activity, Zap } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import { motion } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
+import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from "recharts";
 
 const iconMap = { search: Search, login: LogIn, alert: AlertTriangle, api: Key };
 
@@ -30,8 +31,8 @@ const AuditLogs = () => {
             user: log.profiles?.full_name || "Unknown Agent",
             role: log.profiles?.role || "Operational Unit",
             details: `${log.module}: ${log.query}`,
-            mac: "A4:83:E7:2B:1F:01", 
-            ip: "192.168.1.1",
+            mac: log.mac_address || "UNKNOWN-NODE", 
+            ip: log.ip_address || "127.0.0.1",
             fullDate: new Date(log.created_at).toLocaleDateString(),
             time: new Date(log.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
             type: "search",
@@ -47,6 +48,8 @@ const AuditLogs = () => {
     };
 
     fetchLogs();
+    const interval = setInterval(fetchLogs, 10000); // Polling every 10s
+    return () => clearInterval(interval);
   }, []);
 
   const downloadLogs = () => {
@@ -76,25 +79,73 @@ const AuditLogs = () => {
 
   return (
     <div className="space-y-6 w-full h-full pb-20 no-scrollbar animate-fade-in overflow-y-auto pr-1">
-      <div className="flex items-center justify-between mb-8 px-2">
-        <div className="flex items-center gap-5">
-           <div className="w-14 h-14 rounded-2xl bg-indigo-500/10 flex items-center justify-center border border-indigo-500/20 shadow-[0_0_30px_rgba(99,102,241,0.1)]">
-              <Shield className="w-7 h-7 text-indigo-400" />
-           </div>
-           <div>
-              <h1 className="text-2xl font-black text-white uppercase tracking-tight">Audit Mainframe</h1>
-              <p className="text-[10px] text-muted-foreground uppercase font-black tracking-[0.4em] mt-1.5 opacity-40">Tactical Event Monitoring & Interaction Matrix</p>
-           </div>
-        </div>
-        <div className="flex items-center gap-4">
-           <div className="hidden lg:flex items-center gap-3 bg-white/[0.03] border border-white/[0.05] rounded-2xl px-5 py-3 focus-within:border-indigo-500/30 transition-all">
-             <Search className="w-4 h-4 text-muted-foreground" />
-             <input placeholder="Filter Matrix..." className="bg-transparent text-[11px] text-white placeholder:text-muted-foreground/30 outline-none w-56 font-bold tracking-widest uppercase" />
-           </div>
-           <button onClick={downloadLogs} className="flex items-center gap-3 px-6 py-3 rounded-2xl bg-white/5 border border-white/10 text-[10px] font-black uppercase tracking-widest text-white hover:bg-white/10 transition-all active:scale-95 shadow-lg">
-             <Database className="w-4 h-4 text-indigo-400" /> Export Dossier
-           </button>
-        </div>
+      <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 mb-8 px-2">
+         {/* STATUS SUMMARY CHART */}
+         <div className="lg:col-span-1 glass-panel-subtle p-6 bg-black/20 flex flex-col items-center justify-center relative overflow-hidden">
+            <div className="absolute top-0 left-0 p-3">
+               <Activity className="w-3.5 h-3.5 text-indigo-400 opacity-40" />
+            </div>
+            <div className="w-full h-32">
+               <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                     <Pie
+                        data={[
+                           { name: 'Success', value: liveLogs.filter(l => l.status === 'success').length, color: '#10b981' },
+                           { name: 'Failed', value: liveLogs.filter(l => l.status === 'failed').length, color: '#f43f5e' }
+                        ]}
+                        innerRadius={30}
+                        outerRadius={45}
+                        paddingAngle={5}
+                        dataKey="value"
+                     >
+                        <Cell fill="#10b981" />
+                        <Cell fill="#f43f5e" />
+                     </Pie>
+                     <Tooltip 
+                        contentStyle={{backgroundColor: '#0c0c0c', border: '1px solid #ffffff10', borderRadius: '8px', fontSize: '8px'}}
+                     />
+                  </PieChart>
+               </ResponsiveContainer>
+            </div>
+            <div className="flex gap-4 mt-2">
+               <div className="flex items-center gap-1.5">
+                  <div className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                  <span className="text-[8px] font-black text-muted-foreground uppercase tracking-widest">Success</span>
+               </div>
+               <div className="flex items-center gap-1.5">
+                  <div className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                  <span className="text-[8px] font-black text-muted-foreground uppercase tracking-widest">Failed</span>
+               </div>
+            </div>
+         </div>
+
+         {/* TACTICAL ALERT BANNER */}
+         <div className="lg:col-span-3 glass-panel-subtle p-8 bg-indigo-500/5 border border-indigo-500/10 flex items-center justify-between group">
+            <div className="flex items-center gap-6">
+               <div className="w-14 h-14 rounded-2xl bg-indigo-500/10 flex items-center justify-center border border-indigo-500/20 shadow-[0_0_30px_rgba(99,102,241,0.15)] group-hover:scale-105 transition-transform">
+                  <Zap className="w-7 h-7 text-indigo-400 animate-pulse" />
+               </div>
+               <div>
+                  <div className="flex items-center gap-3">
+                     <h2 className="text-xl font-black text-white uppercase tracking-tight">Handshake Integrity</h2>
+                     <span className="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-400 text-[8px] font-black uppercase tracking-widest">L3 Monitored</span>
+                  </div>
+                  <p className="text-[10px] text-muted-foreground leading-relaxed mt-2 max-w-xl">
+                     Neural pathways are currently processing <span className="text-white font-bold">{liveLogs.length} recent interaction vectors</span>. 
+                     {liveLogs.filter(l => l.status === 'failed').length > 0 
+                        ? ` Warning: ${liveLogs.filter(l => l.status === 'failed').length} handshake anomalies detected in the last cycle.` 
+                        : " System reporting 100% operational consistency across all nodes."}
+                  </p>
+               </div>
+            </div>
+            <div className="flex flex-col items-end gap-2">
+               <div className="flex items-center gap-2">
+                  <div className="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-ping" />
+                  <span className="text-[9px] font-black text-indigo-400 uppercase tracking-[0.2em]">Matrix Live</span>
+               </div>
+               <p className="text-[8px] text-muted-foreground/40 font-mono italic">SYNC_CODE: {Math.random().toString(36).substring(7).toUpperCase()}</p>
+            </div>
+         </div>
       </div>
 
       <div className="glass-panel overflow-hidden border border-white/[0.03] shadow-2xl bg-black/20">

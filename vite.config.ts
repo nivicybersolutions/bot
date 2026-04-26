@@ -101,7 +101,7 @@ export default defineConfig({
             const chunks: Uint8Array[] = [];
             req.on('data', chunk => { chunks.push(chunk); });
             req.on('end', async () => {
-              let nodeId, input, userId, caseId;
+              let nodeId, input, userId, caseId, deviceId;
               try {
                 const body = Buffer.concat(chunks).toString();
                 
@@ -111,11 +111,14 @@ export default defineConfig({
                    input = parsed.input;
                    userId = parsed.userId;
                    caseId = parsed.caseId;
+                   deviceId = parsed.deviceId;
                 } catch (e) {
                    res.statusCode = 400;
                    res.end(JSON.stringify({ error: 'Invalid JSON body' }));
                    return;
                 }
+                
+                const clientIp = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1').toString().replace('::ffff:', '');
                 
                 if (!nodeId || !input) {
                   res.statusCode = 400;
@@ -330,6 +333,7 @@ export default defineConfig({
                       await supabase.from('search_history').insert({
                         user_id: userId, module: node.module, action: node.action, query: input,
                         case_id: caseId || null, cost: 0, status: 'failed', node_id: nodeId, latency: latency,
+                        ip_address: clientIp, mac_address: deviceId || 'UNKNOWN',
                         result_summary: { preview: 'No data found (Both primary & backup)', fields: 0 }
                       });
                       res.statusCode = 200;
@@ -342,6 +346,7 @@ export default defineConfig({
                     await supabase.from('search_history').insert({
                       user_id: userId, module: node.module, action: node.action, query: input,
                       case_id: caseId || null, cost: 0, status: 'failed', node_id: nodeId, latency: latency,
+                      ip_address: clientIp, mac_address: deviceId || 'UNKNOWN',
                       result_summary: { preview: 'No data found', fields: 0 }
                     });
                     res.statusCode = 200;
@@ -357,6 +362,7 @@ export default defineConfig({
                   await supabase.from('search_history').insert({
                     user_id: userId, module: node.module, action: node.action, query: input,
                     case_id: caseId || null, cost: 0, status: 'failed', node_id: nodeId, latency: latency,
+                    ip_address: clientIp, mac_address: deviceId || 'UNKNOWN',
                     result_summary: { preview: `API Error: ${apiError}`, fields: 0 }
                   });
                   res.statusCode = 400;
@@ -380,6 +386,7 @@ export default defineConfig({
                   user_id: userId, module: node.module, action: node.action, query: input,
                   case_id: caseId || null, cost: shouldChargeCredits ? (node.credit_cost || 0) : 0, status: 'success', 
                   node_id: nodeId, latency: latency,
+                  ip_address: clientIp, mac_address: deviceId || 'UNKNOWN',
                   result_summary: { preview: JSON.stringify(finalData).substring(0, 300), fields: Object.keys(finalData?.data?.[0] || finalData || {}).length }
                 });
 
@@ -396,6 +403,7 @@ export default defineConfig({
                 await supabase.from('search_history').insert({
                   user_id: userId || null, module: 'UNKNOWN', action: 'UNKNOWN', query: input || 'UNKNOWN',
                   case_id: caseId || null, cost: 0, status: 'failed', 
+                  ip_address: clientIp, mac_address: deviceId || 'UNKNOWN',
                   result_summary: { preview: `Error: ${innerErr.message}`, fields: 0 }
                 });
                 res.statusCode = 500;
@@ -1210,7 +1218,7 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': {
-        target: 'http://localhost:3001',
+        target: 'http://127.0.0.1:3001',
         changeOrigin: true,
         secure: false,
       }

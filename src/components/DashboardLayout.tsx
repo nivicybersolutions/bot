@@ -248,14 +248,14 @@ export function DashboardLayout() {
                 <div className="flex items-center gap-2 pl-2 md:pl-3 py-1 flex-shrink-0">
                   <button onClick={() => setIsLeftOpen(true)} className="md:hidden p-2 rounded-full hover:bg-white/10 text-white flex-shrink-0"><Menu className="w-5 h-5" /></button>
                   <div className="flex items-center gap-2 md:gap-3 font-bold tracking-widest uppercase relative group">
-                     <span className="w-2 h-2 md:w-2.5 md:h-2.5 rounded-full bg-success shadow-[0_0_12px_rgba(34,197,94,0.6)] animate-pulse flex-shrink-0" title="System Online" />
+                     <span className="w-2 h-2 md:w-2.5 md:h-2.5 rounded-full bg-amber-500 shadow-[0_0_12px_rgba(245,158,11,0.6)] animate-pulse flex-shrink-0" title="System Online" />
                      <span className="text-xs md:text-[16px] text-white tracking-[0.2em] md:tracking-[0.25em] font-black font-mono whitespace-nowrap overflow-hidden text-ellipsis max-w-[140px] sm:max-w-none">CYBER CHITRAGUPTA</span>
                   </div>
                 </div>
                 
                 <div className="flex items-center gap-2 pr-1 ml-auto flex-1 max-w-md xl:max-w-xl justify-end relative" ref={searchRef}>
-                  <div className="hidden sm:flex flex-1 items-center gap-3 bg-black/60 rounded-full px-4 py-2 border border-white/10 focus-within:border-primary/50 transition-all shadow-inner w-full overflow-hidden">
-                    <Search className="w-3.5 h-3.5 text-primary" />
+                  <div className="hidden sm:flex flex-1 items-center gap-3 bg-black/60 rounded-full px-4 py-2 border border-white/10 focus-within:border-amber-500/50 transition-all shadow-inner w-full overflow-hidden">
+                    <Search className="w-3.5 h-3.5 text-amber-500" />
                     <input
                       placeholder="Omni-Search Targets, Engines, Admins..."
                       value={searchQuery}
@@ -336,7 +336,7 @@ export function DashboardLayout() {
                     
                     <div className="flex flex-col items-end pr-3 border-l border-white/10 ml-2 h-8 justify-center min-w-[100px]">
                       <span className="text-[11px] font-mono font-bold text-white tracking-widest leading-none">{currentTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })}</span>
-                      <span className="text-[8px] font-bold text-primary/60 tracking-tighter uppercase mt-0.5">NODE_STATUS: ONLINE</span>
+                      <span className="text-[8px] font-bold text-amber-500/60 tracking-tighter uppercase mt-0.5">NODE_STATUS: ONLINE</span>
                     </div>
                   </div>
                 </div>

@@ -110,5 +110,36 @@ SECTION 7: OPERATIONAL HARDENING
 - BACKUP/DR: Defined RTO/RPO, encrypted offline replicas, and recovery procedures for profiles, audit_logs, and query results.
 - INCIDENT RESPONSE: Documented breach notification timelines, forensics retention, escalation contacts, and playbook steps.
 - RLS / DATA PRIVACY FIX: Critical security bug fixed where history logs were visible across users. Row-Level Security (RLS) policies on `search_history` and `audit_logs` are the AUTHORITATIVE server-side enforcement of access control (`auth.uid() = user_id` for standard users; admin bypass for global visibility). The hardcoded filters in `SearchHistory` and `RecentSearches` components are for UX/performance only (reducing unnecessary queries) and MUST NOT be relied upon for security — client-side filtering can be bypassed. Developers must ensure RLS policies remain the single source of truth for data isolation.
+SECTION 8: ADVANCED INTELLIGENCE & REPORTING (ADMIN)
+-----------------------------------------------------
+The Administrative Intelligence Engine has been upgraded to v2.0, moving from static placeholders to a live, multi-dimensional tactical overview.
+
+1. DATA SYNCHRONIZATION ENGINE:
+   - **Parallel Extraction**: Executes asynchronous, parallel Supabase queries across `audit_logs`, `profiles`, `payments`, `credit_transactions`, `api_nodes`, and `unbinding_requests`.
+   - **Caching Protocol**: Implements a 5-minute `localStorage` persistence layer with TTL (Time-To-Live) and manual synchronization override (`fetchAllData(true)`) to prevent excessive database I/O while maintaining operational currency.
+   - **Performance Bucketing**: Clients-side aggregation logic processes raw datasets into tactical buckets:
+     - 7-Day History: Query volume, credit consumption, and network latency trends.
+     - 24-Hour Hourly: Peak operational frequency and interaction fault-rates.
+     - 30-Day Growth: Registered subject and revenue flow vectors.
+
+2. TACTICAL MODULES:
+   - **Today at a Glance**: Real-time delta tracking (+/- % change) for daily searches, subjects, revenue, and credits vs. the previous 24-hour cycle.
+   - **User Growth Intelligence**: 30-day subject registration trend coupled with a real-time clearance-level audit table.
+   - **Revenue Intelligence**: Financial handshake tracking with success-rate verification and average transaction metrics.
+   - **Search Intelligence Breakdown**: Module-specific performance matrix with masked query-vector logging for internal audit security.
+   - **Top Operators Leaderboard**: Performance-based ranking of intelligence units by volume and tactical expenditure.
+   - **Credit Economy Matrix**: Tracking of issued vs. consumed credits, circulation flow, and zero-balance subject detection.
+   - **Security & Anomaly Report**: Real-time monitoring of OTP failures (≥3 attempts), account lockouts, and hardware-mismatch alerts.
+
+3. EXPORT & DOSSIER INFRASTRUCTURE:
+   - **Multi-Vector Export**: A secure `Dialog`-driven export HUD providing granular CSV downloads for Users, Payments, Searches, and Security logs.
+   - **Executive PDF Dossier**: High-fidelity, branded PDF generation using `jsPDF` and `jspdf-autotable`. Includes the "Chitragupta Analytics Dossier" header, automated system status assessment, and module-specific performance tables.
+   - **Privacy Controls**: Sensitive query content is automatically masked (first 4 and last 4 characters preserved) in search reports to maintain operational secrecy while allowing for auditing.
+
+4. UI/UX SPECIFICATIONS:
+   - **HUD Cards**: Top-level situational awareness cards with real-time counters and trend indicators.
+   - **Interactive Charts**: Integration of `LineChart`, `AreaChart`, `BarChart`, and `PieChart` (via `recharts`) for multi-dimensional data visualization.
+   - **Situational Loaders**: Implementation of `Skeleton` loaders for all intelligence modules during synchronization handshakes.
+
 ================================================================================
 REPORT ENDS.

@@ -1,0 +1,41 @@
+CHITRAGUPTA_INTEL_DOSSIER_v1.0
+Generated: 2026-04-26T08:48:39.546Z
+
+Query Analytics:
+[
+  {
+    "time": "14:00",
+    "active": 4,
+    "error": 0
+  },
+  {
+    "time": "23:00",
+    "active": 8,
+    "error": 2
+  },
+  {
+    "time": "16:00",
+    "active": 12,
+    "error": 3
+  },
+  {
+    "time": "21:00",
+    "active": 2,
+    "error": 0
+  },
+  {
+    "time": "17:00",
+    "active": 2,
+    "error": 0
+  },
+  {
+    "time": "18:00",
+    "active": 0,
+    "error": 1
+  },
+  {
+    "time": "13:00",
+    "active": 2,
+    "error": 0
+  }
+]

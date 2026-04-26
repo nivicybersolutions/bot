@@ -11,6 +11,7 @@ import logo from "@/assets/logo.png";
 import { generatePDF } from "@/lib/generatePDF";
 
 import { supabase } from "@/lib/supabase";
+import { getHardwareId } from "@/lib/device";
 
 const SubModuleLaunch = () => {
   const { category, moduleId } = useParams();
@@ -166,6 +167,8 @@ const SubModuleLaunch = () => {
 
       // 3. Execution Handshake via Secure Proxy
       const startTime = Date.now();
+      const deviceId = await getHardwareId();
+      
       const response = await fetch('/api-proxy', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -173,7 +176,8 @@ const SubModuleLaunch = () => {
           nodeId: node.id, 
           input: query.trim(),
           userId: profile?.id,
-          caseId: caseId || null
+          caseId: caseId || null,
+          deviceId: deviceId
         })
       });
 
