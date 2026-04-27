@@ -1,5 +1,15 @@
 {
   "rewrites": [
+    { "source": "/api/execute", "destination": "/api/index.js" },
+    { "source": "/api/health", "destination": "/api/index.js" },
+    { "source": "/api/register-vector", "destination": "/api/index.js" },
+    { "source": "/api/admin/system-logs", "destination": "/api/index.js" },
+    { "source": "/api/admin/list-subjects", "destination": "/api/index.js" },
+    { "source": "/api/admin/list-admins", "destination": "/api/index.js" },
+    { "source": "/api/admin/upload-verification", "destination": "/api/index.js" },
+    { "source": "/api/admin/bulk-credits", "destination": "/api/index.js" },
+    { "source": "/api/admin/reports-stats", "destination": "/api/index.js" },
+    { "source": "/api/admin/search-audit", "destination": "/api/index.js" },
     { "source": "/api-proxy", "destination": "/api/proxy" },
     { "source": "/api/(.*)", "destination": "/api/$1" },
     { "source": "/((?!api/).*)", "destination": "/index.html" }
