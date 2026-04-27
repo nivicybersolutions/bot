@@ -572,13 +572,30 @@ async function handlePreLoginCheck(req: VercelRequest, res: VercelResponse) {
 
   const supabase = createClient(supabaseUrl, supabaseKey);
   try {
-    const { data: profile } = await supabase.from('profiles').select('id, is_admin').eq('email', email).single();
-    if (!profile) return res.status(404).json({ error: "IDENT_NOT_FOUND", message: "Identity not recognized by Central Command." });
+    // Check both tables for identity (Case-Insensitive)
+    const [{ data: profile, error: pError }, { data: adminRecord, error: aError }] = await Promise.all([
+      supabase.from('profiles').select('id, is_admin').ilike('email', email).maybeSingle(),
+      supabase.from('admins').select('id').ilike('email', email).maybeSingle()
+    ]);
+
+    console.log(`[AUTH] Checking: ${email}`);
+    console.log(`[AUTH] Profile: ${profile ? 'FOUND' : 'MISSING'} (Error: ${pError?.message || 'NONE'})`);
+    console.log(`[AUTH] Admin: ${adminRecord ? 'FOUND' : 'MISSING'} (Error: ${aError?.message || 'NONE'})`);
+
+    if (!profile && !adminRecord) {
+      return res.status(404).json({ 
+        error: "IDENT_NOT_FOUND", 
+        message: `Identity not recognized by Central Command. [Debug: P:${!!profile} A:${!!adminRecord}]` 
+      });
+    }
     
     // Admins bypass hardware checks
-    if (profile.is_admin) return res.status(200).json({ success: true });
+    if (adminRecord || profile?.is_admin) return res.status(200).json({ success: true });
 
-    const { data: deviceRecord, error: devError } = await supabase.from('devices').select('*').eq('user_id', profile.id).maybeSingle();
+    const targetId = profile?.id;
+    if (!targetId) throw new Error("CRITICAL_MAPPING_FAILURE");
+
+    const { data: deviceRecord, error: devError } = await supabase.from('devices').select('*').eq('user_id', targetId).maybeSingle();
     
     if (devError) throw devError;
 
