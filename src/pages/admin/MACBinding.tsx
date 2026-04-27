@@ -77,8 +77,13 @@ const MACBinding = () => {
 
   const refreshAll = async () => {
     setLoading(true);
-    await Promise.all([fetchRequests(), fetchBindings()]);
-    setLoading(false);
+    try {
+      await Promise.all([fetchRequests(), fetchBindings()]);
+    } catch (err) {
+      console.error("Refresh cycle failed:", err);
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -123,11 +128,14 @@ const MACBinding = () => {
     }
   };
 
-  const filteredBindings = bindings.filter(b => 
-    b.profiles?.full_name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    b.profiles?.email?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    b.mac_address?.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const filteredBindings = (bindings || []).filter(b => {
+    const query = searchQuery.toLowerCase();
+    const name = b.profiles?.full_name?.toLowerCase() || "";
+    const email = b.profiles?.email?.toLowerCase() || "";
+    const mac = b.mac_address?.toLowerCase() || "";
+    
+    return name.includes(query) || email.includes(query) || mac.includes(query);
+  });
 
   return (
     <div className="space-y-12 w-full h-full pb-20 no-scrollbar">

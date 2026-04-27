@@ -98,6 +98,13 @@ const Login = () => {
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    
+    // VERCEL CONNECTION DIAGNOSTIC
+    if (!import.meta.env.VITE_SUPABASE_URL || !import.meta.env.VITE_SUPABASE_ANON_KEY) {
+      toast.error("DEPLOYMENT ERROR: Missing VITE_ environment variables. Check Vercel settings.");
+      return;
+    }
+
     setIsProcessing(true);
     setIsHandshaking(true); // Lock the redirect
     const toastId = toast.loading("Validating primary credentials...");
@@ -518,7 +525,7 @@ const Login = () => {
         
         <div className="mt-8 text-center opacity-30">
           <p className="text-[8px] font-black text-white uppercase tracking-[0.5em]">Central Intelligence Command &copy; 2026</p>
-          <p className="text-[7px] text-white/50 mt-1 font-bold">Node Hardware ID: node_xxxx_xxxx_alpha</p>
+          <p className="text-[7px] text-white/50 mt-1 font-bold">Node Hardware ID: {macAddress || 'CALCULATING...'}</p>
         </div>
       </motion.div>
     </div>
