@@ -9,6 +9,10 @@ if (!supabaseUrl || !supabaseAnonKey) {
 }
 
 // Ensure createClient is called with valid strings or dummy to prevent a blank crash
+if (typeof window !== 'undefined') {
+  console.log('[SUPABASE_DEBUG] Node connecting to:', supabaseUrl ? `${supabaseUrl.substring(0, 12)}...` : 'MISSING');
+}
+
 export const supabase = createClient(
   supabaseUrl || 'https://placeholder.supabase.co', 
   supabaseAnonKey || 'placeholder_key'

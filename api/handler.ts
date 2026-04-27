@@ -519,6 +519,16 @@ async function handleUnbindingApproved(req: VercelRequest, res: VercelResponse) 
   } catch (err: any) { return res.status(400).json({ error: err.message }); }
 }
 
+async function handleManualUnbind(req: VercelRequest, res: VercelResponse) {
+  const { userId } = req.body;
+  const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+  try {
+    await supabase.from('devices').delete().eq('user_id', userId);
+    await supabase.from('profiles').update({ hardware_uid: null }).eq('id', userId);
+    return res.status(200).json({ success: true });
+  } catch (err: any) { return res.status(400).json({ error: err.message }); }
+}
+
 async function handleUnbindingRejected(req: VercelRequest, res: VercelResponse) {
   const { requestId } = req.body;
   const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
@@ -549,19 +559,63 @@ async function handleOtpSend(req: VercelRequest, res: VercelResponse) {
 
 async function handlePreLoginCheck(req: VercelRequest, res: VercelResponse) {
   const { email, deviceId } = req.body;
-  const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+  const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  if (!supabaseUrl || !supabaseKey) {
+    console.error("[AUTH_CRITICAL] Missing Supabase environment variables in handler.");
+    return res.status(500).json({ 
+      error: "ENV_CONFIGURATION_ERROR", 
+      message: "Server environment is not properly configured. Check Vercel logs." 
+    });
+  }
+
+  const supabase = createClient(supabaseUrl, supabaseKey);
   try {
     const { data: profile } = await supabase.from('profiles').select('id, is_admin').eq('email', email).single();
-    if (!profile) throw new Error("IDENT_NOT_FOUND");
+    if (!profile) return res.status(404).json({ error: "IDENT_NOT_FOUND", message: "Identity not recognized by Central Command." });
+    
+    // Admins bypass hardware checks
     if (profile.is_admin) return res.status(200).json({ success: true });
-    const { data: deviceRecord } = await supabase.from('devices').select('*').eq('user_id', profile.id).maybeSingle();
+
+    const { data: deviceRecord, error: devError } = await supabase.from('devices').select('*').eq('user_id', profile.id).maybeSingle();
+    
+    if (devError) throw devError;
+
     if (!deviceRecord) {
+      // First time registration of this hardware
       await supabase.from('devices').insert({ user_id: profile.id, mac_address: deviceId, status: 'active' });
       return res.status(200).json({ success: true });
-    } else if (deviceRecord.status === 'blocked') throw new Error("HARDWARE_BLOCKED");
-    else if (deviceRecord.mac_address !== deviceId) throw new Error("NODE_MISMATCH");
+    } 
+    
+    if (deviceRecord.status === 'blocked') {
+      return res.status(403).json({ error: "HARDWARE_BLOCKED", message: "This node has been blacklisted for security violations." });
+    }
+
+    // IDENTITY UPGRADE LOGIC:
+    // If the record is the old generic 'SERVER_NODE' and we have a new 'WEB_NODE' pattern, allow the upgrade.
+    const isLegacyNode = deviceRecord.mac_address === 'SERVER_NODE';
+    const isNewWebNode = String(deviceId).startsWith('WEB_NODE_');
+
+    if (isLegacyNode && isNewWebNode) {
+      await supabase.from('devices').update({ mac_address: deviceId }).eq('id', deviceRecord.id);
+      return res.status(200).json({ success: true, message: "Web Identity Upgraded" });
+    }
+
+    if (deviceRecord.mac_address !== deviceId) {
+      return res.status(401).json({ 
+        error: "NODE_MISMATCH", 
+        message: "HARDWARE_VIOLATION: Access attempted from an unregistered node.",
+        registered_node: deviceRecord.mac_address,
+        current_node: deviceId
+      });
+    }
+
     return res.status(200).json({ success: true });
-  } catch (err: any) { return res.status(400).json({ error: err.message }); }
+  } catch (err: any) { 
+    console.error("[AUTH] Pre-Login Check Error:", err.message);
+    return res.status(500).json({ error: "SYSTEM_FAULT", message: err.message }); 
+  }
 }
 
 async function handleCreateOrder(req: VercelRequest, res: VercelResponse) {
@@ -592,6 +646,10 @@ async function handleVerifyPayment(req: VercelRequest, res: VercelResponse) {
 // --- MAIN HANDLER ---
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  console.log(`[HANDLER] Incoming ${req.method} request to: ${req.url}`);
+  console.log(`[HANDLER] SUPABASE_URL: ${!!process.env.SUPABASE_URL || !!process.env.VITE_SUPABASE_URL}`);
+  console.log(`[HANDLER] SERVICE_KEY: ${!!process.env.SUPABASE_SERVICE_ROLE_KEY}`);
+
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
@@ -616,6 +674,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (cleanPath === '/api/admin/unbinding/approved') return handleUnbindingApproved(req, res);
   if (cleanPath === '/api/admin/unbinding/rejected') return handleUnbindingRejected(req, res);
   if (cleanPath === '/api/admin/unbinding/request') return handleUnbindingRequest(req, res);
+  if (cleanPath === '/api/admin/unbind-direct') return handleManualUnbind(req, res);
   if (cleanPath === '/api/auth/otp/send') return handleOtpSend(req, res);
   if (cleanPath === '/api/auth/pre-login-check') return handlePreLoginCheck(req, res);
   if (cleanPath === '/api/payments/create-order') return handleCreateOrder(req, res);

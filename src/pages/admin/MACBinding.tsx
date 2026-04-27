@@ -10,7 +10,9 @@ import { motion, AnimatePresence } from "framer-motion";
 
 const MACBinding = () => {
   const [requests, setRequests] = useState<any[]>([]);
+  const [bindings, setBindings] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState("");
 
   const fetchRequests = async () => {
     try {
@@ -31,7 +33,6 @@ const MACBinding = () => {
         .order('requested_at', { ascending: false });
 
       if (error) {
-        // If the error is about a missing table or role permission, we treat it as 0 requests
         if (error.code === 'PGRST116' || error.code === '42P01') {
            setRequests([]);
            return;
@@ -41,15 +42,47 @@ const MACBinding = () => {
       setRequests(data || []);
     } catch (err: any) {
       console.warn("Unbinding Queue Standby:", err.message);
-      // Graceful fallback to empty state instead of protocol error
       setRequests([]);
     } finally {
       setLoading(false);
     }
   };
 
+  const fetchBindings = async () => {
+    try {
+      const { data, error } = await supabase
+        .from('devices')
+        .select(`
+          id,
+          user_id,
+          mac_address,
+          status,
+          profiles:user_id (
+            full_name,
+            email,
+            role,
+            is_admin
+          )
+        `);
+
+      if (error) throw error;
+      
+      // Filter out admins as requested
+      const userBindings = (data || []).filter((d: any) => !d.profiles?.is_admin);
+      setBindings(userBindings);
+    } catch (err: any) {
+      console.error("Failed to fetch active bindings:", err);
+    }
+  };
+
+  const refreshAll = async () => {
+    setLoading(true);
+    await Promise.all([fetchRequests(), fetchBindings()]);
+    setLoading(false);
+  };
+
   useEffect(() => {
-    fetchRequests();
+    refreshAll();
   }, []);
 
   const resolveRequest = async (requestId: string, userId: string, status: 'approved' | 'rejected') => {
@@ -64,26 +97,53 @@ const MACBinding = () => {
       if (data.error) throw new Error(data.error);
 
       toast.success(`REQUEST ${status.toUpperCase()}: ${status === 'approved' ? 'Hardware Unbound' : 'Request Dismissed'}`, { id: toastId });
-      fetchRequests();
+      refreshAll();
     } catch (err: any) {
       toast.error(`RESOLUTION FAILED: ${err.message}`, { id: toastId });
     }
   };
 
+  const handleManualUnbind = async (userId: string, name: string) => {
+    if (!confirm(`MANUAL REVOCATION: Unbind hardware for ${name}?`)) return;
+    
+    const toastId = toast.loading("Revoking Node Access...");
+    try {
+      const res = await fetch('/api/admin/unbind-direct', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId })
+      });
+      const data = await res.json();
+      if (data.error) throw new Error(data.error);
+
+      toast.success(`NODE REVOKED: ${name} is now unbound.`, { id: toastId });
+      refreshAll();
+    } catch (err: any) {
+      toast.error(`REVOCATION FAILED: ${err.message}`, { id: toastId });
+    }
+  };
+
+  const filteredBindings = bindings.filter(b => 
+    b.profiles?.full_name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    b.profiles?.email?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    b.mac_address?.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
   return (
-    <div className="space-y-6 w-full h-full pb-20 no-scrollbar">
-      <div className="animate-fade-in">
-        <div className="flex items-center justify-between mb-10 px-2">
+    <div className="space-y-12 w-full h-full pb-20 no-scrollbar">
+      {/* REQUEST QUEUE SECTION */}
+      <section className="animate-fade-in">
+        <div className="flex items-center justify-between mb-8 px-2">
            <div className="flex items-center gap-6">
-              <div className="w-14 h-14 rounded-[1.25rem] bg-indigo-500/10 flex items-center justify-center border border-indigo-500/20 shadow-[0_0_30px_rgba(99,102,241,0.1)]">
-                 <Unplug className="w-7 h-7 text-indigo-400" />
+              <div className="w-14 h-14 rounded-[1.25rem] bg-amber-500/10 flex items-center justify-center border border-amber-500/20 shadow-[0_0_30px_rgba(245,158,11,0.1)]">
+                 <Unplug className="w-7 h-7 text-amber-500" />
               </div>
               <div>
                  <h1 className="text-2xl font-black text-white uppercase tracking-tight">Access Recovery Matrix</h1>
                  <p className="text-[10px] text-muted-foreground uppercase font-black tracking-[0.4em] mt-1.5 opacity-40">Hardware Unbinding Request Queue</p>
               </div>
            </div>
-           <button onClick={fetchRequests} className="w-12 h-12 flex items-center justify-center bg-white/5 hover:bg-white/10 rounded-[1.25rem] text-muted-foreground hover:text-white transition-all border border-white/5">
+           <button onClick={refreshAll} className="w-12 h-12 flex items-center justify-center bg-white/5 hover:bg-white/10 rounded-[1.25rem] text-muted-foreground hover:text-white transition-all border border-white/5">
              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
            </button>
         </div>
@@ -91,7 +151,7 @@ const MACBinding = () => {
         <div className="grid grid-cols-1 gap-4">
            {loading ? (
               <div className="py-20 text-center glass-panel">
-                 <Loader2 className="w-10 h-10 animate-spin text-indigo-400 mx-auto mb-4 opacity-40" />
+                 <Loader2 className="w-10 h-10 animate-spin text-amber-500 mx-auto mb-4 opacity-40" />
                  <p className="text-[9px] font-black uppercase tracking-[0.5em] text-muted-foreground opacity-30">Scanning Secure Channels...</p>
               </div>
            ) : requests.length === 0 ? (
@@ -108,8 +168,8 @@ const MACBinding = () => {
                className="bg-[#1a1a24]/60 border border-white/5 rounded-[1.5rem] p-6 flex flex-col md:flex-row items-center justify-between gap-6 hover:border-white/10 transition-all group shadow-2xl"
              >
                 <div className="flex items-center gap-6">
-                   <div className="w-14 h-14 rounded-2xl bg-white/[0.03] border border-white/[0.05] flex items-center justify-center group-hover:border-indigo-500/30 transition-all">
-                      <User className="w-6 h-6 text-muted-foreground group-hover:text-indigo-400" />
+                   <div className="w-14 h-14 rounded-2xl bg-white/[0.03] border border-white/[0.05] flex items-center justify-center group-hover:border-amber-500/30 transition-all">
+                      <User className="w-6 h-6 text-muted-foreground group-hover:text-amber-500" />
                    </div>
                    <div>
                       <h3 className="text-sm font-black text-white uppercase tracking-tight">{req.profiles?.full_name || 'IDENT_UNKNOWN'}</h3>
@@ -143,7 +203,7 @@ const MACBinding = () => {
                      <>
                         <button 
                           onClick={() => resolveRequest(req.id, req.user_id, 'approved')}
-                          className="h-12 px-6 rounded-2xl bg-primary text-black text-[10px] font-black uppercase tracking-widest hover:scale-105 transition-all flex items-center gap-2 shadow-[0_0_20px_rgba(168,240,198,0.2)]"
+                          className="h-12 px-6 rounded-2xl bg-amber-500 text-black text-[10px] font-black uppercase tracking-widest hover:scale-105 transition-all flex items-center gap-2 shadow-[0_0_20px_rgba(245,158,11,0.2)]"
                         >
                            <Check size={14} /> Clear Hardware
                         </button>
@@ -163,7 +223,76 @@ const MACBinding = () => {
              </motion.div>
            ))}
         </div>
-      </div>
+      </section>
+
+      {/* ACTIVE BINDINGS SECTION */}
+      <section className="animate-fade-in">
+        <div className="flex flex-col md:flex-row items-center justify-between mb-8 px-2 gap-6">
+           <div className="flex items-center gap-6">
+              <div className="w-14 h-14 rounded-[1.25rem] bg-indigo-500/10 flex items-center justify-center border border-indigo-500/20 shadow-[0_0_30px_rgba(99,102,241,0.1)]">
+                 <MonitorSmartphone className="w-7 h-7 text-indigo-400" />
+              </div>
+              <div>
+                 <h1 className="text-2xl font-black text-white uppercase tracking-tight">Operational Node Bindings</h1>
+                 <p className="text-[10px] text-muted-foreground uppercase font-black tracking-[0.4em] mt-1.5 opacity-40">Active Hardware-Identity Mappings</p>
+              </div>
+           </div>
+           
+           <div className="relative w-full md:w-80">
+              <input 
+                type="text"
+                placeholder="Search Identity or MAC..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full bg-white/5 border border-white/10 rounded-2xl px-5 py-3 text-xs font-black uppercase tracking-widest focus:border-indigo-500/50 outline-none transition-all"
+              />
+           </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4">
+           {loading ? (
+              <div className="py-20 text-center glass-panel">
+                 <Loader2 className="w-10 h-10 animate-spin text-indigo-400 mx-auto mb-4 opacity-40" />
+                 <p className="text-[9px] font-black uppercase tracking-[0.5em] text-muted-foreground opacity-30">Indexing Neural Nodes...</p>
+              </div>
+           ) : filteredBindings.length === 0 ? (
+              <div className="py-20 text-center glass-panel">
+                 <Box className="w-10 h-10 text-muted-foreground/20 mx-auto mb-4" />
+                 <p className="text-[10px] font-black uppercase tracking-[0.4em] text-muted-foreground opacity-30">No active hardware bindings found</p>
+              </div>
+           ) : filteredBindings.map((bind, i) => (
+             <motion.div 
+               key={bind.id}
+               initial={{ opacity: 0, scale: 0.98 }}
+               animate={{ opacity: 1, scale: 1 }}
+               transition={{ delay: i * 0.03 }}
+               className="bg-[#0c0c0c]/40 border border-white/5 rounded-3xl p-6 flex flex-col md:flex-row items-center justify-between gap-6 group hover:border-indigo-500/20 transition-all"
+             >
+                <div className="flex items-center gap-5">
+                   <div className="w-12 h-12 rounded-2xl bg-white/[0.02] border border-white/5 flex items-center justify-center group-hover:bg-indigo-500/5 transition-all">
+                      <User className="w-5 h-5 text-zinc-500 group-hover:text-indigo-400" />
+                   </div>
+                   <div>
+                      <h4 className="text-sm font-black text-white uppercase tracking-tight">{bind.profiles?.full_name}</h4>
+                      <p className="text-[9px] text-indigo-400 font-black uppercase tracking-widest mt-0.5">{bind.profiles?.role}</p>
+                   </div>
+                </div>
+
+                <div className="flex flex-col items-center md:items-start gap-1 p-4 bg-indigo-500/[0.03] rounded-2xl border border-indigo-500/10 flex-1">
+                   <span className="text-[8px] font-black text-indigo-400 uppercase tracking-[0.3em]">Hardware Hash</span>
+                   <code className="text-xs font-mono text-zinc-300 font-bold tracking-tighter">{bind.mac_address}</code>
+                </div>
+
+                <button 
+                  onClick={() => handleManualUnbind(bind.user_id, bind.profiles?.full_name)}
+                  className="h-12 px-6 rounded-2xl bg-white/5 hover:bg-rose-500/10 text-zinc-500 hover:text-rose-500 border border-white/5 hover:border-rose-500/20 text-[10px] font-black uppercase tracking-widest transition-all flex items-center gap-2 group/btn"
+                >
+                   <Link2Off size={14} className="group-hover/btn:rotate-12 transition-transform" /> Revoke Node
+                </button>
+             </motion.div>
+           ))}
+        </div>
+      </section>
     </div>
   );
 };

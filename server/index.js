@@ -1140,9 +1140,13 @@ app.get('/api/health', (req, res) => {
 });
 
 const PORT = process.env.PORT || 3001;
-app.listen(PORT, () => {
-  console.log(`[SERVER] Hardened Node running on port ${PORT}`);
-});
+
+// Only listen if not in a serverless environment (like Vercel)
+if (!process.env.VERCEL) {
+  app.listen(PORT, () => {
+    console.log(`[SERVER] Hardened Node running on port ${PORT}`);
+  });
+}
 
 export default app;
 

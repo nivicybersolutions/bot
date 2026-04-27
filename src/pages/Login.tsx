@@ -105,14 +105,22 @@ const Login = () => {
     try {
       const macAddress = await getHardwareId();
 
+      // TIMEOUT PROTECTION: Prevent infinite hang if backend/supabase is down
+      const handshakeTimeout = new Promise((_, reject) => 
+        setTimeout(() => reject(new Error("HANDSHAKE_TIMEOUT: The identity server is not responding.")), 15000)
+      );
+
       // PHASE 1 + PHASE 2 (parallel)
-      const [authRes, checkRes] = await Promise.all([
-        supabase.auth.signInWithPassword({ email, password }),
-        fetch('/api/auth/pre-login-check', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, deviceId: macAddress, mac_address: macAddress, hardware_id: macAddress })
-        }).then(res => res.json().then(data => ({ ok: res.ok, status: res.status, data })))
+      const [authRes, checkRes] = await Promise.race([
+        Promise.all([
+          supabase.auth.signInWithPassword({ email, password }),
+          fetch('/api/auth/pre-login-check', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, deviceId: macAddress, mac_address: macAddress, hardware_id: macAddress })
+          }).then(res => res.json().then(data => ({ ok: res.ok, status: res.status, data })))
+        ]),
+        handshakeTimeout as Promise<any>
       ]);
 
       if (authRes.error) throw authRes.error;
@@ -207,9 +215,9 @@ const Login = () => {
         new Promise<any[]>((_, reject) => setTimeout(() => reject(new Error("fetchProfile Handshake Timeout (10s)")), 10000))
       ]);
       
-      const uProfile = profileData || adminData;
-      if (uProfile) {
-        navigate(uProfile?.is_admin ? "/admin" : "/dashboard", { replace: true });
+      const isSystemAdmin = !!adminData || profileData?.is_admin;
+      if (profileData || adminData) {
+        navigate(isSystemAdmin ? "/admin" : "/dashboard", { replace: true });
       } else {
         window.location.reload();
       }
@@ -360,13 +368,16 @@ const Login = () => {
                         type="button" 
                         disabled={resendTimer > 0 || isProcessing}
                         onClick={handleResendOtp}
-                        className="w-full text-[10px] font-black text-primary hover:text-primary/80 transition-colors uppercase tracking-[0.2em] disabled:opacity-30 flex items-center justify-center gap-2"
+                        className="w-full h-12 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/5 transition-all flex items-center justify-center gap-3 group disabled:opacity-30"
                       >
-                        {resendTimer > 0 ? (
-                          <>Re-Challenge available in {resendTimer}s</>
-                        ) : (
-                          <>Issue New Challenge (Resend OTP)</>
-                        )}
+                        <RefreshCcw size={14} className={`text-primary ${resendTimer === 0 ? 'group-hover:rotate-180 transition-transform duration-700' : ''}`} />
+                        <span className="text-[10px] font-black uppercase tracking-[0.2em] text-white">
+                          {resendTimer > 0 ? (
+                            `Re-Challenge: ${resendTimer}s`
+                          ) : (
+                            "Issue New Code"
+                          )}
+                        </span>
                       </button>
                       
                       <button type="button" onClick={() => { setIsOtpMode(false); setIsHandshaking(false); sessionStorage.removeItem("intel_handshake_complete"); }} className="w-full text-[9px] font-black text-white/40 hover:text-white transition-colors uppercase tracking-[0.2em]" >
