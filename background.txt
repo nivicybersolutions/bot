@@ -163,10 +163,12 @@ SECTION 9: OMNI-SEARCH ENGINE & BACKEND CONSOLIDATION (v5.0)
      - **Monitoring & Alerting**: The "Admin Stealth Oversight" dashboard tracks all admin omni-search activity. Discrepancies between search volume and audit log entries trigger a `CRITICAL_SECURITY_MISMATCH` alert.
    - **Performance Considerations**: Fuzzy matching (`isFuzzyMatch`) can impact scalability. Mitigations include query optimization strategies (indexes, search scoping), result limits/pagination, caching strategies for frequent queries drawn from `searchHistory`, and UI-side throttling/debouncing for the `searchDropdown` input.
 
-2. EXPRESS BACKEND REFACTOR (PORT 3001):
-   - **Intelligence Hub**: Consolidated all proxy logic into the Express backend (`/api/execute`). Vite now purely proxies `/api/*` requests.
-   - **Node Registration**: Hardened `/api/nodes/register` with `ADMIN_API_KEY` verification to prevent rogue node injection.
-   - **Precision Latency**: Latency is now measured server-side and returned in the payload to ensure dossier accuracy.
+2. VERCEL DEPLOYMENT RESCUE & CONSOLIDATION (v5.1 - 2026-04-27):
+   - **Serverless Consolidation**: To bypass Vercel Hobby plan's 12-function limit, 18+ standalone API files were merged into a single `api/handler.ts`. 
+   - **Routing Matrix**: `vercel.json` now maps all `/api/*` (excluding legacy Express routes in `api/index.js`) to the central handler.
+   - **Bundle Optimization**: Implemented `manualChunks` in `vite.config.ts` for major libraries (`react`, `supabase`, `recharts`, `framer-motion`, `lucide-react`, `jspdf`) to prevent "Chunk too large" errors and improved load performance. Increased warning limit to 1000KB.
+   - **Frontend Purity**: Explicitly removed server-side packages (`googleapis`, etc.) from the Vite manual chunking list to prevent them from entering the client-side bundle.
+   - **Relative URL Enforcement**: Confirmed all frontend fetch calls use relative `/api/` paths, ensuring seamless deployment across environments.
 
 3. SECURITY & PRIVACY HARDENING:
    - **PII Sanitization**: All console logging of user profiles (e.g., in AuthContext) must be sanitized. PROD-only environments require the use of a production console wrapper that overrides `console.log`/`console.error` to detect profile-like objects and call the shared sanitizer (`sanitizeProfile` or `logProfile`) before output.
