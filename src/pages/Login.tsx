@@ -33,6 +33,11 @@ const Login = () => {
   const [role, setRole] = useState<UserRole>("student");
   const [ncsId, setNcsId] = useState("");
   const [idProof, setIdProof] = useState<File | null>(null);
+  const [nodeId, setNodeId] = useState<string>("");
+
+  useEffect(() => {
+    getHardwareId().then(setNodeId);
+  }, []);
 
   // Redirect if already authenticated - WITH HANDSHAKE PROTECTION
   useEffect(() => {
@@ -110,7 +115,7 @@ const Login = () => {
     const toastId = toast.loading("Validating primary credentials...");
 
     try {
-      const macAddress = await getHardwareId();
+      const macAddress = nodeId || await getHardwareId();
 
       // TIMEOUT PROTECTION: Prevent infinite hang if backend/supabase is down
       const handshakeTimeout = new Promise((_, reject) => 
@@ -525,7 +530,7 @@ const Login = () => {
         
         <div className="mt-8 text-center opacity-30">
           <p className="text-[8px] font-black text-white uppercase tracking-[0.5em]">Central Intelligence Command &copy; 2026</p>
-          <p className="text-[7px] text-white/50 mt-1 font-bold">Node Hardware ID: {macAddress || 'CALCULATING...'}</p>
+          <p className="text-[7px] text-white/50 mt-1 font-bold">Node Hardware ID: {nodeId || 'CALCULATING...'}</p>
         </div>
       </motion.div>
     </div>
