@@ -44,8 +44,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       let userId = authData?.user?.id
       if (!userId) {
         // Find existing user if creation skipped due to conflict
-        const { data: users } = await supabase.auth.admin.listUsers()
-        userId = users.users.find(u => u.email === email)?.id
+        const { data: listData } = await supabase.auth.admin.listUsers()
+        userId = (listData?.users || []).find((u: any) => u.email === email)?.id
       }
       
       if (!userId) throw new Error("IDENT_AUTH_FAULT: Could not establish auth link.")

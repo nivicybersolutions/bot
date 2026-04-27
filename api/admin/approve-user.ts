@@ -53,10 +53,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (authErr) {
       if (authErr.message.toLowerCase().includes('already')) {
         // Fetch existing user to get real Auth UUID
-        const { data: { users }, error: listErr } = await supabaseAdmin.auth.admin.listUsers();
+        const { data: listData, error: listErr } = await supabaseAdmin.auth.admin.listUsers();
         if (listErr) throw listErr;
         
-        const existingUser = users.find(u => u.email === pendingData.email);
+        const existingUser = (listData?.users || []).find((u: any) => u.email === pendingData.email);
         if (!existingUser) throw new Error(`User claims to exist but not found in Auth system: ${pendingData.email}`);
         userId = existingUser.id;
       } else {
