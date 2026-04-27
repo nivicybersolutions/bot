@@ -1,10 +1,5 @@
 {
   "rewrites": [
-    { "source": "/api/execute", "destination": "/api/index.js" },
-    { "source": "/api/health", "destination": "/api/index.js" },
-    { "source": "/api/register-vector", "destination": "/api/index.js" },
-    { "source": "/api/admin/bulk-credits", "destination": "/api/index.js" },
-    { "source": "/api/admin/search-audit", "destination": "/api/index.js" },
     { "source": "/api/(.*)", "destination": "/api/handler.ts" },
     { "source": "/((?!api/).*)", "destination": "/index.html" }
   ]

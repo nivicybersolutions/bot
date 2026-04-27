@@ -46,24 +46,32 @@ const AuditLogs = () => {
     const controller = new AbortController();
     const fetchLogs = async (signal?: AbortSignal): Promise<boolean> => {
       try {
-        const { data, error } = await supabase
+        const { data: logsData, error: logsError } = await supabase
           .from('search_history')
-          .select('*, profiles(full_name, role)')
+          .select('*')
           .order('created_at', { ascending: false })
           .limit(500);
 
         if (signal?.aborted) return true;
 
-        if (error) {
-          setError(error.message);
+        if (logsError) {
+          setError(logsError.message);
           return false;
         }
 
-        if (data) {
-          const transformed: TransformedLog[] = data.map((log: AuditLogItem) => ({
+        if (logsData) {
+          const userIds = [...new Set((logsData || []).map(l => l.user_id).filter(Boolean))];
+          let profileMap: Record<string, any> = {};
+          
+          if (userIds.length > 0) {
+            const { data: pData } = await supabase.from('profiles').select('id, full_name, role').in('id', userIds);
+            pData?.forEach(p => profileMap[p.id] = p);
+          }
+
+          const transformed: TransformedLog[] = logsData.map((log: any) => ({
             action: "Search Query",
-            user: log.profiles?.full_name || "Unknown Agent",
-            role: log.profiles?.role || "Operational Unit",
+            user: profileMap[log.user_id]?.full_name || "Unknown Agent",
+            role: profileMap[log.user_id]?.role || "Operational Unit",
             module: log.module,
             query: log.query,
             details: `${log.module}: ${log.query}`,

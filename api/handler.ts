@@ -105,7 +105,7 @@ const buildHeaders = (baseHeaders: any, authType: string | null, key: string | n
 
 async function handleProxy(req: VercelRequest, res: VercelResponse) {
   const startTime = Date.now();
-  const { nodeId, input, userId, caseId } = req.body;
+  const { nodeId, input, userId, caseId, deviceId } = req.body;
   if (!nodeId || !input) return res.status(400).json({ error: 'Missing nodeId or input' });
 
   const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
@@ -199,7 +199,8 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
             await supabase.from('search_history').insert({
               user_id: userId, module: node.module, action: node.action, query: input,
               case_id: caseId || null, cost: 0, status: 'failed', node_id: nodeId,
-              latency: latency, result_summary: { preview: 'No data (Primary & Backup)', fields: 0 }
+              latency: latency, result_summary: { preview: 'No data (Primary & Backup)', fields: 0 },
+              mac_address: deviceId || 'UNKNOWN', ip_address: req.headers['x-forwarded-for'] || req.socket.remoteAddress
             });
             return res.status(200).json({ noData: true, message: 'No intelligence found.', creditsCharged: 0 });
           }
@@ -209,7 +210,8 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
           await supabase.from('search_history').insert({
             user_id: userId, module: node.module, action: node.action, query: input,
             case_id: caseId || null, cost: 0, status: 'failed', node_id: nodeId,
-            latency: latency, result_summary: { preview: 'No data found', fields: 0 }
+            latency: latency, result_summary: { preview: 'No data found', fields: 0 },
+            mac_address: deviceId || 'UNKNOWN', ip_address: req.headers['x-forwarded-for'] || req.socket.remoteAddress
           });
           return res.status(200).json({ noData: true, message: 'No intelligence found.', creditsCharged: 0 });
         }
@@ -227,7 +229,8 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
         result_summary: {
           preview: JSON.stringify(finalData).substring(0, 300),
           fields: Object.keys(finalData?.data?.[0] || finalData || {}).length
-        }
+        },
+        mac_address: deviceId || 'UNKNOWN', ip_address: req.headers['x-forwarded-for'] || req.socket.remoteAddress
       });
 
       return res.status(200).json({ data: finalData, latency, nodeName: node.name, creditsCharged: shouldChargeCredits ? node.credit_cost : 0 });
@@ -236,7 +239,8 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
       await supabase.from('search_history').insert({
         user_id: userId, module: node.module, action: node.action, query: input,
         case_id: caseId || null, cost: 0, status: 'failed', node_id: nodeId,
-        latency: latency, result_summary: { preview: `Fetch Error: ${apiErr.message}`, fields: 0 }
+        latency: latency, result_summary: { preview: `Fetch Error: ${apiErr.message}`, fields: 0 },
+        mac_address: deviceId || 'UNKNOWN', ip_address: req.headers['x-forwarded-for'] || req.socket.remoteAddress
       });
       return res.status(500).json({ error: 'Failed to contact intelligence node' });
     }
@@ -677,7 +681,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const cleanPath = url.split('?')[0].replace(/\/$/, '');
 
   // Route Mapping
-  if (cleanPath === '/api/proxy') return handleProxy(req, res);
+  if (cleanPath === '/api/proxy' || cleanPath === '/api/execute') return handleProxy(req, res);
   if (cleanPath === '/api/admin/approve-user') return handleApproveUser(req, res);
   if (cleanPath === '/api/admin/create-user') return handleCreateUser(req, res);
   if (cleanPath === '/api/admin/delete-user') return handleDeleteUser(req, res);

@@ -17,29 +17,25 @@ const MACBinding = () => {
   const fetchRequests = async () => {
     try {
       setLoading(true);
-      const { data, error } = await supabase
+      const { data: requestsData, error: reqError } = await supabase
         .from('unbinding_requests')
-        .select(`
-          id,
-          user_id,
-          requested_at,
-          status,
-          profiles:user_id (
-            full_name,
-            email,
-            role
-          )
-        `)
+        .select('*')
         .order('requested_at', { ascending: false });
 
-      if (error) {
-        if (error.code === 'PGRST116' || error.code === '42P01') {
-           setRequests([]);
-           return;
-        }
-        throw error;
-      };
-      setRequests(data || []);
+      if (reqError) throw reqError;
+      
+      const userIds = [...new Set((requestsData || []).map(r => r.user_id))];
+      let profileMap: Record<string, any> = {};
+      
+      if (userIds.length > 0) {
+        const { data: pData } = await supabase.from('profiles').select('id, full_name, email, role').in('id', userIds);
+        pData?.forEach(p => profileMap[p.id] = p);
+      }
+
+      setRequests((requestsData || []).map(r => ({
+        ...r,
+        profiles: profileMap[r.user_id]
+      })));
     } catch (err: any) {
       console.warn("Unbinding Queue Standby:", err.message);
       setRequests([]);
@@ -50,26 +46,26 @@ const MACBinding = () => {
 
   const fetchBindings = async () => {
     try {
-      const { data, error } = await supabase
+      const { data: devicesData, error: devError } = await supabase
         .from('devices')
-        .select(`
-          id,
-          user_id,
-          mac_address,
-          status,
-          profiles:user_id (
-            full_name,
-            email,
-            role,
-            is_admin
-          )
-        `);
+        .select('*');
 
-      if (error) throw error;
+      if (devError) throw devError;
       
-      // Filter out admins as requested
-      const userBindings = (data || []).filter((d: any) => !d.profiles?.is_admin);
-      setBindings(userBindings);
+      const userIds = [...new Set((devicesData || []).map(d => d.user_id))];
+      let profileMap: Record<string, any> = {};
+      
+      if (userIds.length > 0) {
+        const { data: pData } = await supabase.from('profiles').select('id, full_name, email, role, is_admin').in('id', userIds);
+        pData?.forEach(p => profileMap[p.id] = p);
+      }
+
+      const allBindings = (devicesData || []).map(d => ({
+        ...d,
+        profiles: profileMap[d.user_id]
+      }));
+
+      setBindings(allBindings.filter(b => !b.profiles?.is_admin));
     } catch (err: any) {
       console.error("Failed to fetch active bindings:", err);
     }
