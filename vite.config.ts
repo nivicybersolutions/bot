@@ -8,14 +8,17 @@ export default defineConfig({
     react()
   ],
   build: {
+    chunkSizeWarningLimit: 1000,
     rollupOptions: {
       output: {
         manualChunks: {
-          vendor: ['react', 'react-dom', 'react-router-dom', 'framer-motion'],
-          lucide: ['lucide-react'],
-          supabase: ['@supabase/supabase-js'],
-          charts: ['recharts'],
-          google: ['googleapis']
+          'react-vendor': ['react', 'react-dom'],
+          'router': ['react-router-dom'],
+          'framer': ['framer-motion'],
+          'lucide': ['lucide-react'],
+          'supabase': ['@supabase/supabase-js'],
+          'charts': ['recharts'],
+          'jspdf': ['jspdf', 'jspdf-autotable'],
         }
       }
     }

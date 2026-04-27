@@ -1,0 +1,630 @@
+import { VercelRequest, VercelResponse } from '@vercel/node';
+import { createClient } from '@supabase/supabase-js';
+import { google } from 'googleapis';
+import { Readable } from 'stream';
+import fs from 'fs';
+import path from 'path';
+import crypto from 'crypto';
+import Razorpay from 'razorpay';
+
+// --- HELPERS ---
+
+const safeAuthParse = (str: string): any => {
+  try {
+    const cleaned = str.trim().replace(/^['"]|['"]$/g, '');
+    const parsed = JSON.parse(cleaned);
+    if (typeof parsed === 'string') return safeAuthParse(parsed);
+    return parsed;
+  } catch (e) {
+    try { return JSON.parse(str); } catch { return null; }
+  }
+};
+
+const isNoData = (data: any, keywords: string[]) => {
+  if (!data) return true;
+  if (data?.error || data?.data?.error) return true;
+  if (data?.status === false) return true;
+  const str = JSON.stringify(data).toLowerCase();
+  if (Array.isArray(data) && data.length === 0) return true;
+  if (data?.data && Array.isArray(data.data) && data.data.length === 0) return true;
+  
+  const safeKeywords = keywords.filter(k => 
+    k.toLowerCase() !== 'error' && k.toLowerCase() !== 'failed'
+  );
+  const allKeywords = [...safeKeywords, 'not available', 'no information found'];
+  return allKeywords.some(k => str.includes(k.toLowerCase()));
+};
+
+const buildFinalUrl = (
+  nodeUrl: string | null,
+  apiKey: string | null, 
+  baseUrl: string | null,
+  nodeType: string,
+  keyParam: string,
+  inputParam: string,
+  input: string
+) => {
+  const safeInput = encodeURIComponent(input);
+  const safeKey = apiKey ? encodeURIComponent(apiKey) : '';
+
+  if (nodeType === 'key' || (!nodeUrl && apiKey && baseUrl)) {
+    if (!baseUrl) return nodeUrl || '';
+    const sep = baseUrl.includes('?') ? '&' : '?';
+    return `${baseUrl}${sep}${keyParam}=${safeKey}&${inputParam}=${safeInput}`;
+  }
+  
+  const resultUrl = (nodeUrl || '')
+    .replace('{term}', safeInput)
+    .replace('{{input}}', safeInput)
+    .replace('{input}', safeInput)
+    .replace('{mobile}', safeInput)
+    .replace('{query}', safeInput)
+    .replace('{key}', safeKey)
+    .replace('{api_key}', safeKey)
+    .replace('{token}', safeKey);
+
+  const hasKeyInUrl = (nodeUrl || '').toLowerCase().includes('{key}') || 
+                     (nodeUrl || '').toLowerCase().includes('{api_key}') || 
+                     (nodeUrl || '').toLowerCase().includes('{token}') ||
+                     resultUrl.toLowerCase().includes('key=') || 
+                     resultUrl.toLowerCase().includes('api_key=') || 
+                     resultUrl.toLowerCase().includes('token=');
+                     
+  if (apiKey && !hasKeyInUrl && nodeType !== 'key') {
+    const separator = resultUrl.includes('?') ? '&' : '?';
+    return `${resultUrl}${separator}${keyParam}=${safeKey}`;
+  }
+
+  return resultUrl;
+};
+
+const resolveBody = (template: string | null, input: string, apiKey: string | null) => {
+  if (!template) return undefined;
+  const safeKey = apiKey ? encodeURIComponent(apiKey) : '';
+  return template
+    .replace('{term}', input)
+    .replace('{{input}}', input)
+    .replace('{input}', input)
+    .replace('{key}', safeKey)
+    .replace('{api_key}', safeKey)
+    .replace('{token}', safeKey);
+};
+
+const buildHeaders = (baseHeaders: any, authType: string | null, key: string | null) => {
+  return {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    'Accept': 'application/json, text/plain, */*',
+    ...(authType === 'bearer' && key ? { 'Authorization': `Bearer ${key}` } : {}),
+    ...(authType === 'apikey' && key ? { 'apikey': key } : {}),
+    ...(authType === 'x-api-key' && key ? { 'X-API-Key': key } : {}),
+    ...(baseHeaders && typeof baseHeaders === 'object' ? baseHeaders : {})
+  };
+};
+
+// --- ROUTE HANDLERS ---
+
+async function handleProxy(req: VercelRequest, res: VercelResponse) {
+  const startTime = Date.now();
+  const { nodeId, input, userId, caseId } = req.body;
+  if (!nodeId || !input) return res.status(400).json({ error: 'Missing nodeId or input' });
+
+  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!supabaseUrl || !supabaseServiceKey) return res.status(500).json({ error: 'Supabase configuration error' });
+
+  const supabase = createClient(supabaseUrl, supabaseServiceKey);
+
+  try {
+    const { data: node, error } = await supabase
+      .from('api_nodes')
+      .select(`
+        id, name, url, key, method, module, action,
+        node_type, base_url, key_param, input_param,
+        headers, body_template, auth_type,
+        backup_key, backup_url, backup_base_url, credit_cost, no_data_keywords
+      `)
+      .eq('id', nodeId)
+      .single();
+
+    if (error || !node) return res.status(404).json({ error: 'Node not found' });
+    const keywords = node.no_data_keywords || ['not found', 'no data', 'invalid', 'no result', '[]', '{}'];
+    
+    const primaryUrl = buildFinalUrl(node.url, node.key, node.base_url, node.node_type, node.key_param || 'key', node.input_param || 'term', input);
+    const primaryHeaders = buildHeaders(node.headers, node.auth_type, node.key);
+    const primaryBody = resolveBody(node.body_template, input, node.key);
+    
+    let finalData: any = null;
+    let shouldChargeCredits = true;
+    let latency = 0;
+    let primaryFailed = false;
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 30000);
+
+    try {
+      const primaryRes = await fetch(primaryUrl, { 
+        method: node.method || 'GET',
+        headers: { 'Content-Type': 'application/json', ...primaryHeaders },
+        body: primaryBody,
+        signal: controller.signal
+      });
+      clearTimeout(timeout);
+
+      if (primaryRes.ok) {
+        const contentType = primaryRes.headers.get('content-type') || '';
+        if (contentType.includes('application/json')) {
+          finalData = await primaryRes.json();
+        } else {
+          const textData = await primaryRes.text();
+          try { finalData = JSON.parse(textData); } catch { primaryFailed = true; }
+        }
+      } else {
+        primaryFailed = true;
+      }
+      
+      latency = Date.now() - startTime;
+
+      if (primaryFailed || isNoData(finalData, keywords)) {
+        if (node.backup_key || node.backup_url) {
+          const backupUrl = buildFinalUrl(node.backup_url || node.url, node.backup_key || node.key, node.backup_base_url || node.base_url, node.node_type, node.key_param || 'key', node.input_param || 'term', input);
+          const backupHeaders = buildHeaders(node.headers, node.auth_type, node.backup_key || node.key);
+          const backupBody = resolveBody(node.body_template, input, node.backup_key || node.key);
+
+          const backupController = new AbortController();
+          const backupTimeout = setTimeout(() => backupController.abort(), 30000);
+          
+          const backupRes = await fetch(backupUrl, { 
+            method: node.method || 'GET',
+            headers: { 'Content-Type': 'application/json', ...backupHeaders },
+            body: backupBody,
+            signal: backupController.signal
+          });
+          clearTimeout(backupTimeout);
+          
+          let backupData;
+          if (backupRes.ok) {
+            const bType = backupRes.headers.get('content-type') || '';
+            if (bType.includes('application/json')) {
+              backupData = await backupRes.json();
+            } else {
+              try { backupData = JSON.parse(await backupRes.text()); } catch { backupData = { error: 'Invalid JSON' }; }
+            }
+          } else {
+            backupData = { error: 'Backup failed' };
+          }
+
+          latency = Date.now() - startTime;
+          if (isNoData(backupData, keywords)) {
+            shouldChargeCredits = false;
+            await supabase.from('search_history').insert({
+              user_id: userId, module: node.module, action: node.action, query: input,
+              case_id: caseId || null, cost: 0, status: 'failed', node_id: nodeId,
+              latency: latency, result_summary: { preview: 'No data (Primary & Backup)', fields: 0 }
+            });
+            return res.status(200).json({ noData: true, message: 'No intelligence found.', creditsCharged: 0 });
+          }
+          finalData = backupData;
+        } else {
+          shouldChargeCredits = false;
+          await supabase.from('search_history').insert({
+            user_id: userId, module: node.module, action: node.action, query: input,
+            case_id: caseId || null, cost: 0, status: 'failed', node_id: nodeId,
+            latency: latency, result_summary: { preview: 'No data found', fields: 0 }
+          });
+          return res.status(200).json({ noData: true, message: 'No intelligence found.', creditsCharged: 0 });
+        }
+      }
+
+      if (shouldChargeCredits && userId && node.credit_cost > 0) {
+        const { error: deductError } = await supabase.rpc('deduct_credits', { p_user_id: userId, p_amount: node.credit_cost });
+        if (deductError) return res.status(402).json({ error: 'Insufficient credits or deduction failed. Request aborted.' });
+      }
+
+      await supabase.from('search_history').insert({
+        user_id: userId, module: node.module, action: node.action, query: input,
+        case_id: caseId || null, cost: shouldChargeCredits ? (node.credit_cost || 0) : 0,
+        status: 'success', node_id: nodeId, latency: latency,
+        result_summary: {
+          preview: JSON.stringify(finalData).substring(0, 300),
+          fields: Object.keys(finalData?.data?.[0] || finalData || {}).length
+        }
+      });
+
+      return res.status(200).json({ data: finalData, latency, nodeName: node.name, creditsCharged: shouldChargeCredits ? node.credit_cost : 0 });
+    } catch (apiErr: any) {
+      latency = Date.now() - startTime;
+      await supabase.from('search_history').insert({
+        user_id: userId, module: node.module, action: node.action, query: input,
+        case_id: caseId || null, cost: 0, status: 'failed', node_id: nodeId,
+        latency: latency, result_summary: { preview: `Fetch Error: ${apiErr.message}`, fields: 0 }
+      });
+      return res.status(500).json({ error: 'Failed to contact intelligence node' });
+    }
+  } catch (err: any) {
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+}
+
+async function handleApproveUser(req: VercelRequest, res: VercelResponse) {
+  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!supabaseUrl || !supabaseServiceKey) return res.status(500).json({ error: 'Missing environment variables.' });
+  const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey);
+  const { pendingId } = req.body;
+  if (!pendingId) return res.status(400).json({ error: 'Missing pendingId' });
+
+  try {
+    const { data: pData, error: pError } = await supabaseAdmin.from('pending_registrations').select('*').eq('id', pendingId).single();
+    if (pError || !pData) throw new Error("Pending registration not found.");
+
+    const { data: authData, error: authErr } = await supabaseAdmin.auth.admin.createUser({
+      email: pData.email,
+      password: pData.password,
+      email_confirm: true,
+      user_metadata: { full_name: pData.full_name, role: pData.role }
+    });
+    
+    if (authErr && !authErr.message.includes('already')) throw authErr;
+    let userId = authData?.user?.id;
+    if (!userId) {
+      const { data: listData } = await supabaseAdmin.auth.admin.listUsers();
+      userId = (listData?.users || []).find((u: any) => u.email === pData.email)?.id;
+    }
+    if (!userId) throw new Error("Could not resolve userId.");
+
+    const { error: profErr } = await supabaseAdmin.from('profiles').upsert({
+      id: userId,
+      full_name: pData.full_name,
+      email: pData.email,
+      phone: pData.phone || '',
+      role: pData.role || 'student',
+      level: pData.level || 1,
+      status: 'active',
+      ncs_id: pData.ncs_id || null,
+      id_proof_url: pData.id_proof_url || null,
+      id_proof_drive_id: pData.id_proof_drive_id || null
+    }, { onConflict: 'id' });
+    if (profErr) throw profErr;
+
+    await supabaseAdmin.from('pending_registrations').delete().eq('id', pendingId);
+    return res.status(200).json({ success: true, userId });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+}
+
+async function handleCreateUser(req: VercelRequest, res: VercelResponse) {
+  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!supabaseUrl || !supabaseServiceKey) return res.status(500).json({ error: 'Missing environment variables.' });
+  const supabase = createClient(supabaseUrl, supabaseServiceKey);
+  const { email, password, full_name, phone, role, ncs_id, id_proof_url, id_proof_drive_id, level } = req.body;
+  if (!email || !password) return res.status(400).json({ error: 'Missing email or password' });
+
+  try {
+    if (role === 'digital_forensic') {
+      const { data: authData, error: authErr } = await supabase.auth.admin.createUser({
+        email, password, email_confirm: true, user_metadata: { full_name, role }
+      });
+      if (authErr && !authErr.message.includes('already')) throw authErr;
+      let userId = authData?.user?.id;
+      if (!userId) {
+        const { data: listData } = await supabase.auth.admin.listUsers();
+        userId = (listData?.users || []).find((u: any) => u.email === email)?.id;
+      }
+      if (!userId) throw new Error("IDENT_AUTH_FAULT: Could not establish auth link.");
+
+      const { error: profErr } = await supabase.from('profiles').upsert({
+        id: userId, full_name, email, phone: phone || '', role: role || 'digital_forensic', level: level || 3, status: 'active', credits: 1000000,
+        ncs_id: ncs_id || null, id_proof_url: id_proof_url || null, id_proof_drive_id: id_proof_drive_id || null
+      }, { onConflict: 'id' });
+      if (profErr) throw profErr;
+
+      const { error: adminErr } = await supabase.from('admins').upsert({ id: userId, full_name, email, phone: phone || null }, { onConflict: 'id' });
+      if (adminErr) throw adminErr;
+
+      return res.status(200).json({ success: true, user: { id: userId, email } });
+    }
+
+    const { data: pData, error: pError } = await supabase.from('pending_registrations').insert({
+      email, password, full_name, phone, role: role || 'student', level: level || 1,
+      ncs_id: ncs_id || null, id_proof_url: id_proof_url || null, id_proof_drive_id: id_proof_drive_id || null
+    }).select().single();
+
+    if (pError) {
+      if (pError.message?.includes('column "level"')) {
+        const { data: fallbackData, error: fallbackErr } = await supabase.from('pending_registrations').insert({
+          email, password, full_name, phone, role: role || 'student', ncs_id: ncs_id || null, id_proof_url: id_proof_url || null
+        }).select().single();
+        if (fallbackErr) throw fallbackErr;
+        return res.status(200).json({ success: true, user: { id: fallbackData?.id, email } });
+      }
+      throw pError;
+    }
+    return res.status(200).json({ success: true, user: { id: pData?.id, email } });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+}
+
+async function handleDeleteUser(req: VercelRequest, res: VercelResponse) {
+  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!supabaseUrl || !supabaseServiceKey) return res.status(500).json({ error: 'Missing environment variables.' });
+  const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey);
+  const { userId } = req.body;
+  if (!userId) return res.status(400).json({ error: 'Missing userId' });
+
+  try {
+    const potentialTables = [
+      { name: 'search_history', col: 'user_id' },
+      { name: 'devices', col: 'user_id' },
+      { name: 'mac_bindings', col: 'user_id' },
+      { name: 'audit_logs', col: 'user_id' },
+      { name: 'search_logs', col: 'user_id' },
+      { name: 'admin_notifications', col: 'user_id' },
+      { name: 'admins', col: 'id' }
+    ];
+    for (const table of potentialTables) {
+      try { await supabaseAdmin.from(table.name).delete().eq(table.col, userId); } catch (e) {}
+    }
+    const { error: profErr } = await supabaseAdmin.from('profiles').delete().eq('id', userId);
+    if (profErr) throw profErr;
+    const { error: authErr } = await supabaseAdmin.auth.admin.deleteUser(userId);
+    if (authErr && !authErr.message.includes('found')) throw authErr;
+    return res.status(200).json({ success: true });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+}
+
+async function handleListAdmins(req: VercelRequest, res: VercelResponse) {
+  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const supabase = createClient(supabaseUrl!, supabaseServiceKey!);
+  const { data, error } = await supabase.from('admins').select('*').order('created_at', { ascending: false });
+  if (error) return res.status(500).json({ error: error.message });
+  return res.status(200).json(data || []);
+}
+
+async function handleListSubjects(req: VercelRequest, res: VercelResponse) {
+  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const supabase = createClient(supabaseUrl!, supabaseServiceKey!);
+  const { level } = req.query;
+  let query = supabase.from('profiles').select('*').order('created_at', { ascending: false });
+  if (level && level !== 'all') query = query.eq('level', parseInt(level as string));
+  const { data, error } = await query;
+  if (error) return res.status(500).json({ error: error.message });
+  return res.status(200).json(data || []);
+}
+
+async function handlePendingUsers(req: VercelRequest, res: VercelResponse) {
+  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const supabase = createClient(supabaseUrl!, supabaseServiceKey!);
+  const { data, error } = await supabase.from('pending_registrations').select('*').order('created_at', { ascending: false });
+  if (error) return res.status(500).json({ error: error.message });
+  return res.status(200).json({ data });
+}
+
+async function handleRejectUser(req: VercelRequest, res: VercelResponse) {
+  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const supabaseAdmin = createClient(supabaseUrl!, supabaseServiceKey!);
+  const { pendingId } = req.body;
+  const { error } = await supabaseAdmin.from('pending_registrations').delete().eq('id', pendingId);
+  if (error) return res.status(500).json({ error: error.message });
+  return res.status(200).json({ success: true });
+}
+
+async function handleReportsStats(req: VercelRequest, res: VercelResponse) {
+  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const supabase = createClient(supabaseUrl!, supabaseServiceKey!);
+  try {
+    const { data: history, error: hError } = await supabase.from('search_history').select('*').order('created_at', { ascending: true });
+    if (hError) throw hError;
+    const { data: nodes } = await supabase.from('api_nodes').select('id');
+    const totalQueries = history.length;
+    const creditsUsed = history.reduce((acc: number, h: any) => acc + (h.cost || 0), 0);
+    const securityFlags = history.filter((h: any) => h.status === 'failed').length;
+    const activeNodes = nodes?.length || 0;
+    const userIds = [...new Set(history.map((h: any) => h.user_id).filter(Boolean))];
+    let roleMap: Record<string, string> = {};
+    if (userIds.length > 0) {
+      const { data: profiles } = await supabase.from('profiles').select('id, role').in('id', userIds);
+      profiles?.forEach((p: any) => { roleMap[p.id] = p.role });
+    }
+    const hours: Record<string, { active: number, error: number, latencySum: number, count: number }> = {};
+    const modules: Record<string, number> = {};
+    const roles: Record<string, number> = { 'Subject': 0, 'Officer': 0, 'Forensic': 0 };
+    history.forEach((h: any) => {
+      const date = new Date(h.created_at);
+      const hour = `${date.getHours().toString().padStart(2, '0')}:00`;
+      if (!hours[hour]) hours[hour] = { active: 0, error: 0, latencySum: 0, count: 0 };
+      if (h.status === 'success') hours[hour].active += 1; else hours[hour].error += 1;
+      if (h.latency) { hours[hour].latencySum += h.latency; hours[hour].count += 1; }
+      if (h.module) modules[h.module] = (modules[h.module] || 0) + (h.cost || 0);
+      const role = roleMap[h.user_id] || 'Subject';
+      if (role.toLowerCase().includes('forensic')) roles['Forensic'] += 1;
+      else if (role.toLowerCase().includes('admin')) roles['Officer'] += 1;
+      else roles['Subject'] += 1;
+    });
+    const queryData = Object.keys(hours).map(h => ({ time: h, active: hours[h].active, error: hours[h].error })).slice(-7);
+    const latencyData = Object.keys(hours).map(h => ({ time: h, ms: hours[h].count > 0 ? Math.round(hours[h].latencySum / hours[h].count) : 0 })).slice(-7);
+    const allocationData = Object.keys(modules).map((m, i) => ({ module: m, credits: modules[m], color: i % 2 === 0 ? '#B0E4CC' : '#6c63ff' }));
+    return res.status(200).json({ summary: { totalQueries, activeNodes, securityFlags, creditsUsed }, queryData, latencyData, allocationData, agentData: [{ name: 'Subject', value: roles['Subject'], color: '#ffffff30' }, { name: 'Officer', value: roles['Officer'], color: '#B0E4CC' }, { name: 'Forensic', value: roles['Forensic'], color: '#6c63ff' }] });
+  } catch (err: any) { return res.status(500).json({ error: err.message }); }
+}
+
+async function handleSystemLogs(req: VercelRequest, res: VercelResponse) {
+  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const supabase = createClient(supabaseUrl!, supabaseServiceKey!);
+  try {
+    const { data: logs, error: logsError } = await supabase.from('search_history').select('*').order('created_at', { ascending: false }).limit(50);
+    if (logsError) throw logsError;
+    const userIds = [...new Set(logs.map((l: any) => l.user_id).filter(Boolean))];
+    let profilesDict: Record<string, any> = {};
+    if (userIds.length > 0) {
+      const { data: profiles } = await supabase.from('profiles').select('id, full_name, role').in('id', userIds);
+      profiles?.forEach((p: any) => { profilesDict[p.id] = { full_name: p.full_name, role: p.role } });
+    }
+    const data = logs.map((log: any) => ({ ...log, profiles: log.user_id && profilesDict[log.user_id] ? profilesDict[log.user_id] : null }));
+    return res.status(200).json({ data });
+  } catch (err: any) { return res.status(500).json({ error: err.message }); }
+}
+
+async function handleUploadVerification(req: VercelRequest, res: VercelResponse) {
+  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const googleCredsRaw = process.env.GOOGLE_SERVICE_ACCOUNT_KEY;
+  const folderId = process.env.GOOGLE_DRIVE_FOLDER_ID;
+  if (!supabaseUrl || !supabaseServiceKey || !googleCredsRaw) return res.status(500).json({ error: 'Missing env vars' });
+  const { file, email, docType } = req.body;
+  try {
+    let auth;
+    const clientId = process.env.GOOGLE_CLIENT_ID;
+    const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+    const refreshToken = process.env.GOOGLE_REFRESH_TOKEN;
+    if (clientId && clientSecret && refreshToken) {
+      const oauth2Client = new google.auth.OAuth2(clientId, clientSecret);
+      oauth2Client.setCredentials({ refresh_token: refreshToken });
+      auth = oauth2Client;
+    } else {
+      const creds = safeAuthParse(googleCredsRaw);
+      auth = new google.auth.JWT({ email: creds.client_email, key: creds.private_key.replace(/\\n/g, '\n'), scopes: ['https://www.googleapis.com/auth/drive.file'] });
+      await auth.authorize();
+    }
+    const drive = google.drive({ version: 'v3', auth });
+    const buffer = Buffer.from(file.split(';base64,').pop(), 'base64');
+    const bufferStream = new Readable(); bufferStream.push(buffer); bufferStream.push(null);
+    const driveRes = await drive.files.create({ requestBody: { name: `${email.split('@')[0]}-${docType || 'ID'}-${Date.now()}`, parents: [folderId || ''] }, media: { mimeType: 'application/octet-stream', body: bufferStream }, fields: 'id, webViewLink' });
+    await drive.permissions.create({ fileId: driveRes.data.id!, requestBody: { role: 'reader', type: 'anyone' } });
+    const supabase = createClient(supabaseUrl, supabaseServiceKey);
+    await supabase.from('pending_registrations').update({ id_proof_url: driveRes.data.webViewLink, id_proof_drive_id: driveRes.data.id }).eq('email', email);
+    return res.status(200).json({ success: true, link: driveRes.data.webViewLink });
+  } catch (err: any) { return res.status(500).json({ error: err.message }); }
+}
+
+async function handleUnbindingApproved(req: VercelRequest, res: VercelResponse) {
+  const { requestId, userId } = req.body;
+  const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+  try {
+    await supabase.from('devices').delete().eq('user_id', userId);
+    await supabase.from('profiles').update({ hardware_uid: null }).eq('id', userId);
+    await supabase.from('unbinding_requests').update({ status: 'approved', resolved_at: new Date().toISOString() }).eq('id', requestId);
+    return res.status(200).json({ success: true });
+  } catch (err: any) { return res.status(400).json({ error: err.message }); }
+}
+
+async function handleUnbindingRejected(req: VercelRequest, res: VercelResponse) {
+  const { requestId } = req.body;
+  const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+  try {
+    await supabase.from('unbinding_requests').update({ status: 'rejected', resolved_at: new Date().toISOString() }).eq('id', requestId);
+    return res.status(200).json({ success: true });
+  } catch (err: any) { return res.status(400).json({ error: err.message }); }
+}
+
+async function handleUnbindingRequest(req: VercelRequest, res: VercelResponse) {
+  const { email } = req.body;
+  const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+  try {
+    const { data: profile } = await supabase.from('profiles').select('id').eq('email', email).single();
+    if (!profile) throw new Error("IDENT_NOT_FOUND");
+    await supabase.from('unbinding_requests').insert({ user_id: profile.id, status: 'pending' });
+    return res.status(200).json({ success: true });
+  } catch (err: any) { return res.status(400).json({ error: err.message }); }
+}
+
+async function handleOtpSend(req: VercelRequest, res: VercelResponse) {
+  const { email } = req.body;
+  const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+  const { error } = await supabase.auth.signInWithOtp({ email, options: { shouldCreateUser: false } });
+  if (error) return res.status(500).json({ error: error.message });
+  return res.status(200).json({ success: true });
+}
+
+async function handlePreLoginCheck(req: VercelRequest, res: VercelResponse) {
+  const { email, deviceId } = req.body;
+  const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+  try {
+    const { data: profile } = await supabase.from('profiles').select('id, is_admin').eq('email', email).single();
+    if (!profile) throw new Error("IDENT_NOT_FOUND");
+    if (profile.is_admin) return res.status(200).json({ success: true });
+    const { data: deviceRecord } = await supabase.from('devices').select('*').eq('user_id', profile.id).maybeSingle();
+    if (!deviceRecord) {
+      await supabase.from('devices').insert({ user_id: profile.id, mac_address: deviceId, status: 'active' });
+      return res.status(200).json({ success: true });
+    } else if (deviceRecord.status === 'blocked') throw new Error("HARDWARE_BLOCKED");
+    else if (deviceRecord.mac_address !== deviceId) throw new Error("NODE_MISMATCH");
+    return res.status(200).json({ success: true });
+  } catch (err: any) { return res.status(400).json({ error: err.message }); }
+}
+
+async function handleCreateOrder(req: VercelRequest, res: VercelResponse) {
+  const { amount, currency = 'INR', receipt = 'receipt_' + Date.now() } = req.body;
+  const instance = new Razorpay({ key_id: process.env.RAZORPAY_KEY_ID!, key_secret: process.env.RAZORPAY_KEY_SECRET! });
+  try {
+    const order = await instance.orders.create({ amount: Math.round(Number(amount) * 100), currency, receipt });
+    return res.status(200).json(order);
+  } catch (error: any) { return res.status(500).json({ error: 'Failed to create order' }); }
+}
+
+async function handleVerifyPayment(req: VercelRequest, res: VercelResponse) {
+  const { razorpay_order_id, razorpay_payment_id, razorpay_signature, plan } = req.body;
+  const expectedSignature = crypto.createHmac('sha256', process.env.RAZORPAY_KEY_SECRET!).update(razorpay_order_id + '|' + razorpay_payment_id).digest('hex');
+  if (expectedSignature !== razorpay_signature) return res.status(400).json({ error: 'Invalid signature' });
+  const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+  const token = req.headers.authorization?.split(' ')[1];
+  const { data: { user } } = await supabase.auth.getUser(token!);
+  if (!user) return res.status(401).json({ error: 'Unauthorized' });
+  try {
+    if (plan.credits) await supabase.rpc('add_credits', { p_user_id: user.id, p_amount: plan.credits });
+    else if (plan.monthlyCredits) await supabase.rpc('activate_subscription', { p_user_id: user.id, p_level: plan.level, p_bonus_credits: plan.monthlyCredits });
+    await supabase.from('payments').insert({ user_id: user.id, amount: plan.price, credits_added: plan.credits || plan.monthlyCredits || 0, plan_name: plan.label || plan.type, status: 'completed', razorpay_payment_id, razorpay_order_id });
+    return res.status(200).json({ success: true });
+  } catch (error: any) { return res.status(500).json({ error: error.message }); }
+}
+
+// --- MAIN HANDLER ---
+
+export default async function handler(req: VercelRequest, res: VercelResponse) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+
+  if (req.method === 'OPTIONS') return res.status(200).end();
+
+  const url = req.url || '';
+  const cleanPath = url.split('?')[0].replace(/\/$/, '');
+
+  // Route Mapping
+  if (cleanPath === '/api/proxy') return handleProxy(req, res);
+  if (cleanPath === '/api/admin/approve-user') return handleApproveUser(req, res);
+  if (cleanPath === '/api/admin/create-user') return handleCreateUser(req, res);
+  if (cleanPath === '/api/admin/delete-user') return handleDeleteUser(req, res);
+  if (cleanPath === '/api/admin/list-admins') return handleListAdmins(req, res);
+  if (cleanPath === '/api/admin/list-subjects') return handleListSubjects(req, res);
+  if (cleanPath === '/api/admin/pending-users') return handlePendingUsers(req, res);
+  if (cleanPath === '/api/admin/reject-user') return handleRejectUser(req, res);
+  if (cleanPath === '/api/admin/reports-stats') return handleReportsStats(req, res);
+  if (cleanPath === '/api/admin/system-logs') return handleSystemLogs(req, res);
+  if (cleanPath === '/api/admin/upload-verification') return handleUploadVerification(req, res);
+  if (cleanPath === '/api/admin/unbinding/approved') return handleUnbindingApproved(req, res);
+  if (cleanPath === '/api/admin/unbinding/rejected') return handleUnbindingRejected(req, res);
+  if (cleanPath === '/api/admin/unbinding/request') return handleUnbindingRequest(req, res);
+  if (cleanPath === '/api/auth/otp/send') return handleOtpSend(req, res);
+  if (cleanPath === '/api/auth/pre-login-check') return handlePreLoginCheck(req, res);
+  if (cleanPath === '/api/payments/create-order') return handleCreateOrder(req, res);
+  if (cleanPath === '/api/payments/verify-payment') return handleVerifyPayment(req, res);
+
+  // Fallback to Express app (if configured in vercel.json, but here as a code fallback)
+  // Note: Since this is a serverless function, we can't easily "fall back" to another file 
+  // without re-exporting it or using a router.
+  // However, for routes like /api/execute, we will handle them in vercel.json.
+  
+  return res.status(404).json({ error: `Route ${cleanPath} not found in central handler.` });
+}
