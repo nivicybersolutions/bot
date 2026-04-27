@@ -36,6 +36,23 @@ const UTILITY_SEARCH = [
   { keywords: ["email", "mail", "gmail", "outlook"], name: "Email Intelligence", path: "/email-intel", icon: Mail },
 ];
 
+// Search State
+interface SubModule {
+  id: string;
+  name: string;
+  module_id: string;
+}
+
+interface SearchResult {
+  type: string;
+  name: string;
+  path?: string;
+  id?: string;
+  icon?: React.ComponentType<{ className?: string }>;
+  subtitle?: string;
+  preview?: string | null;
+}
+
 export function DashboardLayout() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -62,8 +79,20 @@ export function DashboardLayout() {
     };
 
     fetchUnreadCount();
-    const interval = setInterval(fetchUnreadCount, 30000);
-    return () => clearInterval(interval);
+
+    // REALTIME PROTOCOL: Subscribe to administrative alerts
+    const channel = supabase
+      .channel('admin-alerts')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'admin_notifications' },
+        () => fetchUnreadCount()
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
   }, [profile]);
 
   // Admin Route Guard: block non-admins from /admin/* paths
@@ -93,29 +122,12 @@ export function DashboardLayout() {
     );
   }
 
-  // Search State
-  interface SubModule {
-    id: string;
-    name: string;
-    module_id: string;
-  }
-  interface SearchResult {
-    type: string;
-    name: string;
-    path?: string;
-    id?: string;
-    icon?: React.ComponentType<{ className?: string }>;
-    subtitle?: string;
-    preview?: string | null;
-  }
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [subModules, setSubModules] = useState<SubModule[]>([]);
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const searchRef = useRef<HTMLDivElement>(null);
-
-  const [subModulesError, setSubModulesError] = useState<string | null>(null);
 
   // Fetch sub-modules for deep search
   useEffect(() => {
@@ -127,7 +139,6 @@ export function DashboardLayout() {
       } catch (err: any) {
         console.error('[DashboardLayout] Failed to fetch sub_modules:', err.message);
         setSubModules([]);
-        setSubModulesError(err.message);
       }
     };
     fetchSubModules();

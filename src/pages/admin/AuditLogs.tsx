@@ -4,14 +4,42 @@ import { supabase } from "@/lib/supabase";
 import { motion } from "framer-motion";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from "recharts";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+
+interface AuditLogItem {
+  profiles?: { full_name?: string; role?: string } | null;
+  module: string;
+  query: string;
+  mac_address?: string | null;
+  ip_address?: string | null;
+  created_at: string;
+  status: string;
+  result_summary?: { preview?: string } | null;
+}
+
+interface TransformedLog {
+  action: string;
+  user: string;
+  role: string;
+  module: string;
+  query: string;
+  details: string;
+  mac: string;
+  ip: string;
+  fullDate: string;
+  time: string;
+  type: string;
+  status: string;
+  errorMsg: string | null;
+}
 
 const iconMap = { search: Search, login: LogIn, alert: AlertTriangle, api: Key };
 
 const AuditLogs = () => {
-  const [liveLogs, setLiveLogs] = useState<any[]>([]);
+  const [liveLogs, setLiveLogs] = useState<TransformedLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [selectedLog, setSelectedLog] = useState<any | null>(null);
+  const [selectedLog, setSelectedLog] = useState<TransformedLog | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
 
   useEffect(() => {
@@ -32,18 +60,7 @@ const AuditLogs = () => {
         }
 
         if (data) {
-          interface AuditLogItem {
-            profiles?: { full_name?: string; role?: string } | null;
-            module: string;
-            query: string;
-            mac_address?: string | null;
-            ip_address?: string | null;
-            created_at: string;
-            status: string;
-            result_summary?: { preview?: string } | null;
-          }
-
-          const transformed = data.map((log: AuditLogItem) => ({
+          const transformed: TransformedLog[] = data.map((log: AuditLogItem) => ({
             action: "Search Query",
             user: log.profiles?.full_name || "Unknown Agent",
             role: log.profiles?.role || "Operational Unit",
@@ -308,65 +325,71 @@ const AuditLogs = () => {
     </div>
 
       <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
-        <DialogContent className={`bg-[#0a0a0a]/95 backdrop-blur-2xl text-white rounded-[2.5rem] max-w-md p-8 overflow-hidden shadow-[0_0_50px_rgba(0,0,0,0.5)] border ${selectedLog?.status === 'failed' ? 'border-rose-500/20' : 'border-emerald-500/20'}`}>
-          <DialogHeader className="mb-6">
-            <div className="flex items-center gap-4">
-              <div className={`w-12 h-12 rounded-2xl flex items-center justify-center border ${selectedLog?.status === 'failed' ? 'bg-rose-500/10 border-rose-500/20 shadow-[0_0_15px_rgba(244,63,94,0.1)]' : 'bg-emerald-500/10 border-emerald-500/20 shadow-[0_0_15px_rgba(16,185,129,0.1)]'}`}>
-                {selectedLog?.status === 'failed' ? <XCircle className="w-6 h-6 text-rose-500" /> : <CheckCircle className="w-6 h-6 text-emerald-500" />}
+        {selectedLog && (
+          <DialogContent className={`bg-[#0a0a0a]/95 backdrop-blur-2xl text-white rounded-[2.5rem] max-w-md p-8 overflow-hidden shadow-[0_0_50px_rgba(0,0,0,0.5)] border ${selectedLog.status === 'failed' ? 'border-rose-500/20' : 'border-emerald-500/20'}`}>
+            <DialogHeader className="mb-6">
+              <div className="flex items-center gap-4">
+                <div className={`w-12 h-12 rounded-2xl flex items-center justify-center border ${selectedLog.status === 'failed' ? 'bg-rose-500/10 border-rose-500/20 shadow-[0_0_15px_rgba(244,63,94,0.1)]' : 'bg-emerald-500/10 border-emerald-500/20 shadow-[0_0_15px_rgba(16,185,129,0.1)]'}`}>
+                  {selectedLog.status === 'failed' ? <XCircle className="w-6 h-6 text-rose-500" /> : <CheckCircle className="w-6 h-6 text-emerald-500" />}
+                </div>
+                <div>
+                  <DialogTitle className="text-lg font-black uppercase tracking-tight">
+                    Audit Entry Details
+                  </DialogTitle>
+                  <DialogDescription className={`text-[10px] uppercase font-bold tracking-widest ${selectedLog.status === 'failed' ? 'text-rose-400' : 'text-emerald-400'}`}>
+                    {selectedLog.status === 'failed' ? 'Failed Handshake' : 'Synchronized'}
+                  </DialogDescription>
+                </div>
               </div>
-              <div>
-                <DialogTitle className="text-lg font-black uppercase tracking-tight">
-                  Audit Entry Details
-                </DialogTitle>
-                <DialogDescription className={`text-[10px] uppercase font-bold tracking-widest ${selectedLog?.status === 'failed' ? 'text-rose-400' : 'text-emerald-400'}`}>
-                  {selectedLog?.status === 'failed' ? 'Failed Handshake' : 'Synchronized'}
-                </DialogDescription>
-              </div>
-            </div>
-          </DialogHeader>
+            </DialogHeader>
 
-          <div className="space-y-4">
-            <div className="p-4 bg-white/5 border border-white/10 rounded-2xl">
-              <p className="text-[9px] font-black uppercase text-muted-foreground tracking-[0.2em] mb-1">Operator</p>
-              <p className="text-sm font-bold text-white">{selectedLog?.user}</p>
-              <p className="text-[10px] text-muted-foreground">{selectedLog?.role}</p>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-4">
               <div className="p-4 bg-white/5 border border-white/10 rounded-2xl">
-                <p className="text-[9px] font-black uppercase text-muted-foreground tracking-[0.2em] mb-1">Timestamp</p>
-                <p className="text-xs font-bold text-white">{selectedLog?.fullDate}</p>
-                <p className="text-[10px] text-muted-foreground">{selectedLog?.time}</p>
+                <p className="text-[9px] font-black uppercase text-muted-foreground tracking-[0.2em] mb-1">Operator</p>
+                <p className="text-sm font-bold text-white">{selectedLog.user}</p>
+                <p className="text-[10px] text-muted-foreground">{selectedLog.role}</p>
               </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="p-4 bg-white/5 border border-white/10 rounded-2xl">
+                  <p className="text-[9px] font-black uppercase text-muted-foreground tracking-[0.2em] mb-1">Timestamp</p>
+                  <p className="text-xs font-bold text-white">{selectedLog.fullDate}</p>
+                  <p className="text-[10px] text-muted-foreground">{selectedLog.time}</p>
+                </div>
+                <div className="p-4 bg-white/5 border border-white/10 rounded-2xl">
+                  <p className="text-[9px] font-black uppercase text-muted-foreground tracking-[0.2em] mb-1">Node Details</p>
+                  <p className="text-xs font-mono font-bold text-indigo-300 truncate" title={selectedLog.mac}>{selectedLog.mac}</p>
+                  <p className="text-[10px] font-mono text-muted-foreground truncate" title={selectedLog.ip}>{selectedLog.ip}</p>
+                </div>
+              </div>
+
               <div className="p-4 bg-white/5 border border-white/10 rounded-2xl">
-                <p className="text-[9px] font-black uppercase text-muted-foreground tracking-[0.2em] mb-1">Node Details</p>
-                <p className="text-xs font-mono font-bold text-indigo-300 truncate" title={selectedLog?.mac}>{selectedLog?.mac}</p>
-                <p className="text-[10px] font-mono text-muted-foreground truncate" title={selectedLog?.ip}>{selectedLog?.ip}</p>
+                <p className="text-[9px] font-black uppercase text-muted-foreground tracking-[0.2em] mb-1">Module Vector</p>
+                <p className="text-sm font-mono font-bold text-white/90 break-all">{selectedLog.details}</p>
               </div>
+
+              {selectedLog.status === 'failed' && selectedLog.errorMsg && (
+                <div className="p-4 bg-rose-500/10 border border-rose-500/20 rounded-2xl">
+                  <p className="text-[9px] font-black uppercase text-rose-500/70 tracking-[0.2em] mb-1">Error Trace</p>
+                  <p className="text-xs font-mono text-rose-400 break-all whitespace-pre-wrap">
+                    {selectedLog.errorMsg.length > 200 
+                      ? `${selectedLog.errorMsg.substring(0, 200)}... [TRUNCATED]` 
+                      : selectedLog.errorMsg}
+                  </p>
+                </div>
+              )}
             </div>
 
-            <div className="p-4 bg-white/5 border border-white/10 rounded-2xl">
-              <p className="text-[9px] font-black uppercase text-muted-foreground tracking-[0.2em] mb-1">Module Vector</p>
-              <p className="text-sm font-mono font-bold text-white/90 break-all">{selectedLog?.details}</p>
-            </div>
-
-            {selectedLog?.status === 'failed' && selectedLog?.errorMsg && (
-              <div className="p-4 bg-rose-500/10 border border-rose-500/20 rounded-2xl">
-                <p className="text-[9px] font-black uppercase text-rose-500/70 tracking-[0.2em] mb-1">Error Trace</p>
-                <p className="text-xs font-mono text-rose-400 break-all whitespace-pre-wrap">{selectedLog?.errorMsg}</p>
-              </div>
-            )}
-          </div>
-
-          <DialogFooter className="mt-8">
-            <button 
-              onClick={() => setIsModalOpen(false)}
-              className="w-full px-6 py-4 rounded-2xl bg-white/5 text-[10px] font-black uppercase tracking-widest hover:bg-white/10 transition-all border border-white/10"
-            >
-              Close Record
-            </button>
-          </DialogFooter>
-        </DialogContent>
+            <DialogFooter className="mt-8">
+              <Button 
+                onClick={() => setIsModalOpen(false)}
+                className="w-full px-6 py-4 h-auto rounded-2xl bg-white/5 text-[10px] font-black uppercase tracking-widest hover:bg-white/10 transition-all border border-white/10"
+              >
+                Close Record
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        )}
       </Dialog>
     </>
   );

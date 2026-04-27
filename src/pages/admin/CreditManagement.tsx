@@ -166,10 +166,9 @@ const CreditManagement = () => {
 
   const loadMoreHistory = () => {
     if (selectedAdjUser && hasMoreHistory) {
-      setHistoryPage(prevPage => {
-        handleViewHistory(selectedAdjUser, prevPage + 1);
-        return prevPage + 1; // Opt-in to closure safety pattern
-      });
+      const nextPage = historyPage + 1;
+      setHistoryPage(nextPage);
+      handleViewHistory(selectedAdjUser, nextPage);
     }
   };
 
@@ -182,24 +181,25 @@ const CreditManagement = () => {
 
     try {
       setIsBulkLoading(true);
-      // Re-fetch latest profiles to ensure accuracy
-      const { data: latestProfiles, error: fetchError } = await supabase.from('profiles').select('id');
-      if (fetchError) throw fetchError;
-      if (!latestProfiles) return;
+      const response = await fetch('/api/admin/bulk-credits', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          amount: Number(amount),
+          reason: "Bulk allocation by admin",
+          targetType: "all"
+        })
+      });
 
-      const results = await Promise.allSettled(
-        latestProfiles.map(p => handleAdjustCredits(p.id, amount, "Bulk allocation by admin"))
-      );
-
-      const failed = results.filter(r => r.status === 'rejected' || (r.status === 'fulfilled' && !r.value));
-      if (failed.length > 0) {
-        toast.error(`Completed with ${failed.length} failures.`);
-      } else {
-        toast.success(`Bulk allocation of ${amount} credits completed for all users.`);
+      if (!response.ok) {
+        const errData = await response.json();
+        throw new Error(errData.error || "Bulk allocation failed");
       }
-      
+
+      toast.success(`Bulk allocation of ${amount} credits initiated successfully.`);
       setIsBulkOpen(false);
       setBulkAmount("");
+      fetchProfiles();
     } catch (err: any) {
       toast.error("Bulk allocation fault: " + err.message);
     } finally {
@@ -299,13 +299,13 @@ const CreditManagement = () => {
                       <td className="px-6 py-4">
                         <div className="flex gap-2 items-center">
                           <button 
-                            onClick={() => handleAdjustCredits(u.id, 50, u.credits || 0)}
+                            onClick={() => handleAdjustCredits(u.id, 50, "Quick add via table")}
                             className="w-10 h-10 rounded-xl bg-success/5 text-success hover:bg-success/10 border border-success/10 transition-all font-black text-[10px]"
                           >
                             +50
                           </button>
                           <button 
-                            onClick={() => handleAdjustCredits(u.id, -50, u.credits || 0)}
+                            onClick={() => handleAdjustCredits(u.id, -50, "Quick deduct via table")}
                             className="w-10 h-10 rounded-xl bg-destructive/5 text-destructive hover:bg-destructive/10 border border-destructive/10 transition-all font-black text-[10px]"
                           >
                             -50

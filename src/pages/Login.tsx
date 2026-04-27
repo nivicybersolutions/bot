@@ -25,6 +25,7 @@ const Login = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [isOtpMode, setIsOtpMode] = useState(false);
   const [otp, setOtp] = useState("");
+  const [resendTimer, setResendTimer] = useState(0);
 
   // Register Specific States
   const [fullName, setFullName] = useState("");
@@ -57,6 +58,42 @@ const Login = () => {
     const yPct = (e.clientY - rect.top) / rect.height - 0.5;
     x.set(xPct);
     y.set(yPct);
+  };
+
+  useEffect(() => {
+    let interval: NodeJS.Timeout;
+    if (resendTimer > 0) {
+      interval = setInterval(() => {
+        setResendTimer((prev) => prev - 1);
+      }, 1000);
+    }
+    return () => clearInterval(interval);
+  }, [resendTimer]);
+
+  const handleResendOtp = async () => {
+    if (resendTimer > 0) return;
+    
+    setIsProcessing(true);
+    const toastId = toast.loading("Re-issuing challenge...");
+    
+    try {
+      const { error } = await supabase.auth.signInWithOtp({
+        email,
+        options: {
+          shouldCreateUser: false,
+          data: {},
+        },
+      });
+
+      if (error) throw error;
+
+      setResendTimer(60);
+      toast.success("Identity Challenged. New code dispatched.", { id: toastId });
+    } catch (error: any) {
+      toast.error(error?.message || "Protocol Failure", { id: toastId });
+    } finally {
+      setIsProcessing(false);
+    }
   };
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
@@ -102,6 +139,7 @@ const Login = () => {
       if (error) throw error;
 
       setIsOtpMode(true);
+      setResendTimer(60);
       toast.success("Identity Challenged. Awaiting 6-digit code.", { id: toastId });
     } catch (error: any) {
       if (error?.message === 'NODE_MISMATCH') {
@@ -148,7 +186,7 @@ const Login = () => {
       const { data, error } = await supabase.auth.verifyOtp({
         email,
         token: otp,
-        type: 'magiclink', // Fix: For email codes, Supabase often requires 'magiclink' type
+        type: 'email', // Standard for email OTP codes
       });
 
       if (error) throw error;
@@ -160,9 +198,17 @@ const Login = () => {
       sessionStorage.setItem("intel_handshake_complete", "true");
       setIsHandshaking(false); // Release the redirect lock
       
-      const { data: { user: verifiedUser } } = await supabase.auth.getUser();
-      if (verifiedUser) {
-        const uProfile = await fetchProfile(verifiedUser.id);
+      const [{ data: adminData }, { data: profileData }, { data: accessData }] = await Promise.race([
+        Promise.all([
+          supabase.from("admins").select("*").eq("id", data.user.id).maybeSingle(),
+          supabase.from("profiles").select("*").eq("id", data.user.id).maybeSingle(),
+          supabase.from("access_control").select("*")
+        ]),
+        new Promise<any[]>((_, reject) => setTimeout(() => reject(new Error("fetchProfile Handshake Timeout (10s)")), 10000))
+      ]);
+      
+      const uProfile = profileData || adminData;
+      if (uProfile) {
         navigate(uProfile?.is_admin ? "/admin" : "/dashboard", { replace: true });
       } else {
         window.location.reload();
@@ -308,9 +354,25 @@ const Login = () => {
                     <motion.button whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }} type="submit" disabled={isProcessing} className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] hover:brightness-110 flex items-center justify-center gap-3 shadow-[0_0_30px_rgba(182,230,206,0.2)]" >
                       {isProcessing ? <RefreshCcw className="w-4 h-4 animate-spin" /> : "Verify Identity"}
                     </motion.button>
-                    <button type="button" onClick={() => { setIsOtpMode(false); setIsHandshaking(false); sessionStorage.removeItem("intel_handshake_complete"); }} className="w-full text-[9px] font-black text-white/40 hover:text-white transition-colors uppercase tracking-[0.2em]" >
-                      Abort Handshake
-                    </button>
+                    
+                    <div className="flex flex-col gap-3">
+                      <button 
+                        type="button" 
+                        disabled={resendTimer > 0 || isProcessing}
+                        onClick={handleResendOtp}
+                        className="w-full text-[10px] font-black text-primary hover:text-primary/80 transition-colors uppercase tracking-[0.2em] disabled:opacity-30 flex items-center justify-center gap-2"
+                      >
+                        {resendTimer > 0 ? (
+                          <>Re-Challenge available in {resendTimer}s</>
+                        ) : (
+                          <>Issue New Challenge (Resend OTP)</>
+                        )}
+                      </button>
+                      
+                      <button type="button" onClick={() => { setIsOtpMode(false); setIsHandshaking(false); sessionStorage.removeItem("intel_handshake_complete"); }} className="w-full text-[9px] font-black text-white/40 hover:text-white transition-colors uppercase tracking-[0.2em]" >
+                        Abort Handshake
+                      </button>
+                    </div>
                   </form>
                 )}
 

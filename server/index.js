@@ -9,11 +9,23 @@ import Razorpay from 'razorpay';
 import crypto from 'crypto';
 import { google } from 'googleapis';
 import { Readable } from 'stream';
+import Redis from 'ioredis';
 
 
 // Load .env.local if not in production
 const __dirname = dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: resolve(__dirname, '..', '.env') });
+
+// PROTCOL HARDENING: Required Security Constants
+const PII_HASH_KEY = process.env.PII_HASH_KEY;
+if (!PII_HASH_KEY && process.env.NODE_ENV === 'production') {
+  throw new Error('CRITICAL_SECURITY_FAULT: PII_HASH_KEY must be defined in production environments.');
+}
+
+const redis = process.env.REDIS_URL ? new Redis(process.env.REDIS_URL) : null;
+if (!redis) {
+  console.warn('[SECURITY] Redis not detected. Falling back to non-shared in-memory rate limiting.');
+}
 
 // ─── INFRASTRUCTURE HARDENING ─────────────────────────────────────────
 const ADMIN_API_KEY = process.env.ADMIN_API_KEY;
@@ -824,17 +836,14 @@ app.post('/api/execute', async (req, res) => {
     }
 
     // Log history
-    let safeQuery = input;
-    if (inputType === 'phone' || inputType === 'email' || inputType === 'upi') {
-      safeQuery = crypto.createHash('sha256').update(input).digest('hex');
-    }
-    const safePreview = 'Data redacted for privacy';
+    const safeQuery = input.trim(); // Restored to plaintext as per user requirement
+    const safePreview = `Target: ${input.trim().substring(0, 4)}...${input.trim().slice(-2)}`; // Partial mask for summary
     await supabaseAdmin.from('search_history').insert({
       user_id: userId, module: node.module, action: node.action, query: safeQuery,
       case_id: caseId || null, cost: creditsCharged, status: 'success', 
       node_id: nodeId, latency: result.latency,
       ip_address: req.ip.replace('::ffff:', ''), mac_address: deviceId || 'UNKNOWN',
-      result_summary: { preview: safePreview, type: inputType, pii_masked: true }
+      result_summary: { preview: safePreview, type: inputType, pii_masked: false }
     });
 
     return res.status(200).json({ 
@@ -921,35 +930,66 @@ app.post('/api/auth/pre-login-check', async (req, res) => {
 });
 
 // ─── AUTH PROTOCOL: OTP DISPATCH ──────────────────────────────────
-const otpLimitMap = new Map();
-const cleanupOtpLimits = () => {
-  const now = Date.now();
-  for (const [key, val] of otpLimitMap.entries()) {
-    if (now > val.resetTime) otpLimitMap.delete(key);
+const otpLimitMap = new Map(); // Local fallback
+
+async function checkRateLimit(key, limit, windowSeconds) {
+  if (redis) {
+    const count = await redis.incr(key);
+    if (count === 1) {
+      await redis.expire(key, windowSeconds);
+    }
+    return count > limit;
+  } else {
+    const now = Date.now();
+    const record = otpLimitMap.get(key) || { count: 0, expiresAt: now + (windowSeconds * 1000) };
+    if (now > record.expiresAt) {
+      record.count = 1;
+      record.expiresAt = now + (windowSeconds * 1000);
+    } else {
+      record.count++;
+    }
+    otpLimitMap.set(key, record);
+    return record.count > limit;
   }
+}
+
+// FAILSAFE: Capture interval for manual cleanup if needed
+const cleanupIntervalId = setInterval(() => {
+  const now = Date.now();
+  for (const [key, record] of otpLimitMap.entries()) {
+    if (now > record.expiresAt) otpLimitMap.delete(key);
+  }
+}, 60000);
+
+// GRACEFUL SHUTDOWN HANDLER
+const shutdown = async (signal) => {
+  console.log(`[SYSTEM] Received ${signal}. Terminating handshake listeners...`);
+  if (redis) {
+    await redis.quit();
+    console.log('[SYSTEM] Redis connection terminated.');
+  }
+  process.exit(0);
 };
-setInterval(cleanupOtpLimits, 60000);
+
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
 
 app.post('/api/auth/otp/send', async (req, res) => {
   try {
     const { email } = req.body;
     const clientIp = req.ip || req.connection.remoteAddress;
-    const limitKey = `${email}_${clientIp}`;
-    const now = Date.now();
-    const windowMs = 60000; // 1 minute window
+    const limitKey = `otp_limit:${email}_${clientIp}`;
     
-    let record = otpLimitMap.get(limitKey);
-    if (!record || now > record.resetTime) {
-      record = { count: 0, resetTime: now + windowMs };
+    // HARDENED RATE LIMITING: 3 attempts per minute
+    const isLimited = await checkRateLimit(limitKey, 3, 60);
+    
+    if (isLimited) {
+      return res.status(429).json({ 
+        error: 'RATE_LIMIT_EXCEEDED',
+        message: 'Security Protocol: Too many OTP requests. Please wait 60 seconds.' 
+      });
     }
-    
-    if (record.count >= 3) {
-      res.setHeader('Retry-After', Math.ceil((record.resetTime - now) / 1000));
-      return res.status(429).json({ error: 'Too many OTP requests. Please try again later.' });
-    }
-    
-    record.count++;
-    otpLimitMap.set(limitKey, record);
+
     const { error } = await supabaseAdmin.auth.signInWithOtp({ 
        email,
        options: { shouldCreateUser: false }

@@ -63,8 +63,15 @@ import { ThemeProvider } from "@/contexts/ThemeContext";
 
 const ProtectedGuard = ({ children }: { children: React.ReactNode }) => {
   const { user, profile, isLoading } = useAuth();
-  if (isLoading) return null;
-  if (!user || !profile) return <Navigate to="/login" replace />;
+  
+  if (isLoading) {
+    return <GlobalLoader onComplete={() => {}} />;
+  }
+  
+  if (!user || !profile) {
+    return <Navigate to="/login" replace />;
+  }
+  
   return <>{children}</>;
 };
 

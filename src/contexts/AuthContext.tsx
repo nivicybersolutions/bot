@@ -150,15 +150,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     
     try {
-      // 2. NUKE STORAGE: Fixes "The lock request is aborted" in multi-tab scenarios
-      localStorage.clear();
-      sessionStorage.clear();
+      // 2. TARGETED STORAGE CLEARING: Only remove auth-related keys
+      const authPatterns = ['supabase', 'sb-', 'auth', 'chitragupta-session'];
       
-      // Clear cookies if possible (optional but recommended)
+      const clearTargeted = (storage: Storage) => {
+        const keys = Object.keys(storage);
+        keys.forEach(key => {
+          if (authPatterns.some(pattern => key.toLowerCase().includes(pattern))) {
+            storage.removeItem(key);
+          }
+        });
+      };
+
+      clearTargeted(localStorage);
+      clearTargeted(sessionStorage);
+      
+      // Clear targeted cookies
       document.cookie.split(";").forEach((c) => {
-        document.cookie = c
-          .replace(/^ +/, "")
-          .replace(/=.*/, "=;expires=" + new Date().toUTCString() + ";path=/");
+        const name = c.split("=")[0].trim();
+        if (authPatterns.some(pattern => name.toLowerCase().includes(pattern))) {
+          document.cookie = name + "=;expires=" + new Date().toUTCString() + ";path=/";
+        }
       });
     } catch (e) {
       console.warn("Storage wipe failed.");
@@ -225,7 +237,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           supabase.from("profiles").select("*").eq("id", userId).maybeSingle(),
           supabase.from("access_control").select("*")
         ]),
-        new Promise<any[]>((_, reject) => setTimeout(() => reject(new Error("Timeout")), 4000))
+        new Promise<any[]>((_, reject) => setTimeout(() => reject(new Error("fetchProfile Handshake Timeout (10s)")), 10000))
       ]);
 
       let finalProfile: DatabaseProfile | null = null;
@@ -234,11 +246,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (adminData) {
         finalProfile = {
           id: adminData.id,
-          full_name: adminData.full_name || "Master Admin",
+          full_name: adminData.full_name || profileData?.full_name || "Master Admin",
           phone: adminData.phone || profileData?.phone || "",
-          role: "digital_forensic" as UserRole,
-          level: 3 as UserLevel,
-          status: "active" as UserStatus,
+          role: profileData?.role || "digital_forensic",
+          level: (profileData?.level || 3) as UserLevel,
+          status: (profileData?.status || "active") as UserStatus,
           is_admin: true,
           credits: profileData?.credits ?? 1000000,
           hardware_uid: profileData?.hardware_uid || "",
@@ -251,11 +263,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         finalProfile = { 
           ...profileData, 
           phone: profileData.phone || user?.phone || "",
-          is_admin: profileData.is_admin || false 
+          is_admin: false
         };
         const p = accessData?.find((r: any) => r.level === ('L' + finalProfile!.level));
         finalPermissions = p?.permissions || {};
       }
+
+      if (!finalProfile) return null;
 
       if (finalProfile) {
         // ─── HARDWARE PROTOCOL: ADMIN BYPASS ───────────────────────────
