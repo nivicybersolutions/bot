@@ -56,7 +56,7 @@ const maskTarget = (query: string) => {
 
 
 export function RecentSearches() {
-  const { user, profile } = useAuth();
+  const { user } = useAuth();
   const [searches, setSearches] = useState<SearchRecord[]>([]);
   const [loading, setLoading] = useState(true);
 

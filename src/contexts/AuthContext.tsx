@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, ReactNode } from "react";
+import { createContext, useContext, useState, useEffect, ReactNode, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
 import { User } from "@supabase/supabase-js";
 import { toast } from "sonner";
@@ -139,13 +139,50 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       supabase.removeChannel(channel);
     };
   }, [user?.id]);
-  
+  const logout = useCallback(async () => {
+    try {
+      // 1. Attempt official sign out
+      await supabase.auth.signOut().catch((err) => {
+        console.error("Supabase sign out error caught:", err);
+      });
+    } catch (e) {
+      console.error("SignOut Failed, continuing forceful sequence.");
+    }
+    
+    try {
+      // 2. NUKE STORAGE: Fixes "The lock request is aborted" in multi-tab scenarios
+      localStorage.clear();
+      sessionStorage.clear();
+      
+      // Clear cookies if possible (optional but recommended)
+      document.cookie.split(";").forEach((c) => {
+        document.cookie = c
+          .replace(/^ +/, "")
+          .replace(/=.*/, "=;expires=" + new Date().toUTCString() + ";path=/");
+      });
+    } catch (e) {
+      console.warn("Storage wipe failed.");
+    }
+
+    if (typeof window !== 'undefined') {
+       if ((window as any).electronAPI) {
+          await ((window as any).electronAPI).clearProxySession().catch(() => {});
+       }
+       // 3. FORCE REDIRECT: Ensure all state is truly gone
+       window.location.href = '/login';
+    }
+
+    setUser(null);
+    setProfile(null);
+    setPermissions(null);
+  }, []);
+
   // ─── IDLE TIMEOUT PROTOCOL ──────────────────────────────────────
   // Automatically logs the user out after 5 minutes of inactivity.
   useEffect(() => {
     if (!user) return;
 
-    let timeoutId: any;
+    let timeoutId: ReturnType<typeof setTimeout>;
     const TIMEOUT_DURATION = 5 * 60 * 1000; // 5 minutes
 
     const resetTimer = () => {
@@ -158,7 +195,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
 
     // Listen for high-level user interaction vectors
-    const events = ['mousedown', 'mousemove', 'keypress', 'scroll', 'touchstart', 'click'];
+    const events = ['mousedown', 'mousemove', 'keydown', 'scroll', 'touchstart', 'click'];
     
     // Throttle the event listeners to reduce CPU load while tracking activity
     let lastActivity = Date.now();
@@ -170,14 +207,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     };
 
-    events.forEach(event => window.addEventListener(event, handleActivity));
+    events.forEach(event => window.addEventListener(event, handleActivity, { passive: true }));
     resetTimer(); // Start the initial countdown
 
     return () => {
       if (timeoutId) clearTimeout(timeoutId);
       events.forEach(event => window.removeEventListener(event, handleActivity));
     };
-  }, [user]);
+  }, [user, logout]);
 
   const fetchProfile = async (userId: string) => {
     try {
@@ -377,43 +414,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const logout = async () => {
-    try {
-      // 1. Attempt official sign out
-      await supabase.auth.signOut().catch((err) => {
-        console.error("Supabase sign out error caught:", err);
-      });
-    } catch (e) {
-      console.error("SignOut Failed, continuing forceful sequence.");
-    }
-    
-    try {
-      // 2. NUKE STORAGE: Fixes "The lock request is aborted" in multi-tab scenarios
-      localStorage.clear();
-      sessionStorage.clear();
-      
-      // Clear cookies if possible (optional but recommended)
-      document.cookie.split(";").forEach((c) => {
-        document.cookie = c
-          .replace(/^ +/, "")
-          .replace(/=.*/, "=;expires=" + new Date().toUTCString() + ";path=/");
-      });
-    } catch (e) {
-      console.warn("Storage wipe failed.");
-    }
 
-    if (typeof window !== 'undefined') {
-       if (window.electronAPI) {
-          await window.electronAPI.clearProxySession().catch(() => {});
-       }
-       // 3. FORCE REDIRECT: Ensure all state is truly gone
-       window.location.href = '/login';
-    }
-
-    setUser(null);
-    setProfile(null);
-    setPermissions(null);
-  };
 
   if (isLoading) {
     return (

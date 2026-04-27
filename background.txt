@@ -32,8 +32,8 @@ Intelligence retrieval is managed via a central "Proxy Vector" to protect upstre
 
 OPERATIONAL FLOW (SubModule Execution):
 1. INITIALIZATION: Handshake generates a monotonic request idempotency key (per interaction) and checks balance.
-2. PROXY VECTOR: Request routed to `/api-proxy` with secure target headers.
-3. ATOMIC DEDUCTION: The `/api-proxy` executes Supabase RPC `deduct_credits` on the server before calling the upstream node. DB transactional guarantees + idempotency key prevent double-deductions on concurrent requests.
+2. PROXY VECTOR: Request routed to `/api/execute` (previously `/api-proxy`) with secure target headers. Note: `/api-proxy` is deprecated; new integrations should use `/api/execute` exclusively for server-side latency tracking and Intelligence Hub proxying.
+3. ATOMIC DEDUCTION: The proxy executes Supabase RPC `deduct_credits` on the server before calling the upstream node. DB transactional guarantees + idempotency key prevent double-deductions on concurrent requests.
    - If deduction fails (insufficient balance), the proxy aborts the request immediately and returns an error.
 4. NODE HANDSHAKE: Proxy executes the intelligence query with the provider node.
 5. PAYLOAD SANITIZATION: Upstream results are scrubbed of provider branding and metadata before delivery.
@@ -145,8 +145,13 @@ SECTION 9: OMNI-SEARCH ENGINE & BACKEND CONSOLIDATION (v5.0)
 -----------------------------------------------------------
 1. OMNI-SEARCH ENGINE (DASHBOARD):
    - **Fuzzy Similarity**: Implemented custom subsequence matching (`isFuzzyMatch`) for "similar keystroke" search across modules, sub-modules, profiles, and history.
-   - **Real-time Previews**: Intelligence results are extracted from history and previewed directly in the search dropdown for admins (PII-masked).
+   - **Real-time Previews**: Intelligence results are extracted from history and previewed directly in the search dropdown. Previews are restricted: users viewing their own data see unmasked results, while admins see PII-masked previews (e.g., full names, phone numbers, email addresses, national IDs, and device identifiers are masked) when viewing others' data, governed by the privacy controls in Section 8.
    - **Discovery Engine**: Deep-search into sub-modules (e.g., WhatsApp, Vehicle Breach) enables instant navigation from the main search bar.
+   - **RLS Exceptions & Security (OMNI-SEARCH POLICY)**: Omni-search is strictly **user-scoped** by default. Standard operators querying the omni-search bar only receive `search_history` matching their `auth.uid()`. 
+     - **Admin RLS Bypass**: Admins intentionally bypass RLS to perform global searches across all entity types (modules, profiles, search_history). 
+     - **Security Justification**: This exception enables emergency audit oversight and incident response. 
+     - **Compensating Controls**: Any admin performing global omni-search triggers a mandatory write to `audit_logs`. The `isFuzzyMatch` handler and `omni-search` queries strictly enforce `scope limits` by validating the actor's role before dropping the `auth.uid() = user_id` filter.
+   - **Performance Considerations**: Fuzzy matching (`isFuzzyMatch`) can impact scalability. Mitigations include query optimization strategies (indexes, search scoping), result limits/pagination, caching strategies for frequent queries drawn from `searchHistory`, and UI-side throttling/debouncing for the `searchDropdown` input.
 
 2. EXPRESS BACKEND REFACTOR (PORT 3001):
    - **Intelligence Hub**: Consolidated all proxy logic into the Express backend (`/api/execute`). Vite now purely proxies `/api/*` requests.
@@ -154,8 +159,8 @@ SECTION 9: OMNI-SEARCH ENGINE & BACKEND CONSOLIDATION (v5.0)
    - **Precision Latency**: Latency is now measured server-side and returned in the payload to ensure dossier accuracy.
 
 3. SECURITY & PRIVACY HARDENING:
-   - **PII Sanitization**: All console logging of user profiles (AuthContext) is sanitized to include only `user_id`, preventing accidental exposure of sensitive emails, roles, or phone numbers in development logs.
-   - **Dossier Scrubbing**: Automatic suppression of `API Developer` and `Result Wrapper` keys at the rendering layer to deliver a pure, branded intelligence output.
+   - **PII Sanitization**: All console logging of user profiles (e.g., in AuthContext) must be sanitized. PROD-only environments require the use of a shared sanitizer utility (e.g., `sanitizeProfile` or `logProfile`) that returns only `user_id` for production and full profile with a DEV warning otherwise. This should be enforced via an ESLint custom rule (e.g., `no-console-profile`) plus a PR checklist entry. Example usage: `console.log(sanitizeProfile(userProfile))` in AuthContext and rendering components.
+   - **Dossier Scrubbing**: Automatic suppression of `API Developer` and `Result Wrapper` keys at the rendering layer to deliver a pure, branded intelligence output. Developers must use the sanitizer before any console.log or render output in the dossier rendering pipeline.
 
 ================================================================================
 REPORT ENDS.

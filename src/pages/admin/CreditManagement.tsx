@@ -165,8 +165,11 @@ const CreditManagement = () => {
   };
 
   const loadMoreHistory = () => {
-    if (selectedAdjUser) {
-      handleViewHistory(selectedAdjUser, historyPage + 1);
+    if (selectedAdjUser && hasMoreHistory) {
+      setHistoryPage(prevPage => {
+        handleViewHistory(selectedAdjUser, prevPage + 1);
+        return prevPage + 1; // Opt-in to closure safety pattern
+      });
     }
   };
 
@@ -618,6 +621,13 @@ const CreditManagement = () => {
                     </div>
                  </motion.div>
               ))}
+              {hasMoreHistory && !isHistoryLoading && historyData.length > 0 && (
+                  <div className="flex justify-center mt-4 pt-4 border-t border-white/5 pb-2">
+                     <button onClick={loadMoreHistory} className="px-6 py-2 bg-white/5 border border-white/10 rounded-xl text-[9px] font-black uppercase text-muted-foreground hover:text-white transition-all">
+                        Load More Records
+                     </button>
+                  </div>
+               )}
            </div>
 
            <div className="p-6 bg-secondary/20 border-t border-white/5 flex justify-end">

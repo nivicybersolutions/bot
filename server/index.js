@@ -20,6 +20,9 @@ const ADMIN_API_KEY = process.env.ADMIN_API_KEY;
 if (process.env.NODE_ENV === 'production' && !ADMIN_API_KEY) {
   throw new Error('CRITICAL: ADMIN_API_KEY is missing in production environment.');
 }
+if (process.env.NODE_ENV !== 'production' && !ADMIN_API_KEY) {
+  console.warn('[SERVER] Warning: Using development admin key without explicit DEV_MODE flag.');
+}
 const EFFECTIVE_ADMIN_KEY = ADMIN_API_KEY || 'ADMIN_DEV_KEY';
 
 /**
@@ -620,9 +623,15 @@ async function executeNode(node, input) {
       // Extraction attempt for HTML-wrapped JSON
       const start = text.indexOf('{'), end = text.lastIndexOf('}');
       const startArr = text.indexOf('['), endArr = text.lastIndexOf(']');
-      if (start !== -1 && end !== -1) data = JSON.parse(text.substring(start, end + 1));
-      else if (startArr !== -1 && endArr !== -1) data = JSON.parse(text.substring(startArr, endArr + 1));
-      else throw new Error('Invalid JSON format');
+      if (start !== -1 && end !== -1) {
+        console.warn(`[SERVER] JSON parse fallback (object) triggered. Original error: ${e.message}. Context length: ${text.length}, Indices: ${start}-${end}`);
+        data = JSON.parse(text.substring(start, end + 1));
+      } else if (startArr !== -1 && endArr !== -1) {
+        console.warn(`[SERVER] JSON parse fallback (array) triggered. Original error: ${e.message}. Context length: ${text.length}, Indices: ${startArr}-${endArr}`);
+        data = JSON.parse(text.substring(startArr, endArr + 1));
+      } else {
+        throw new Error('Invalid JSON format');
+      }
     }
 
     return { data, latency };
@@ -664,6 +673,14 @@ app.post('/api/admin/upload-verification', async (req, res) => {
     const { file, fileName, email, docType } = req.body;
     if (!file || !email) return res.status(400).json({ error: 'Missing file or email' });
 
+    const match = file.match(/^data:(image\/jpeg|image\/png|application\/pdf);base64,(.+)$/);
+    if (!match) return res.status(400).json({ error: 'Invalid file format or missing data URL header' });
+    const contentType = match[1];
+    const payload = match[2];
+
+    const fileBuffer = Buffer.from(payload, 'base64');
+    if (fileBuffer.length > 5 * 1024 * 1024) return res.status(400).json({ error: 'File size exceeds 5MB limit' });
+
     // OAuth 2.0 / Service Account Logic
     let auth;
     const clientId = process.env.GOOGLE_CLIENT_ID;
@@ -675,21 +692,25 @@ app.post('/api/admin/upload-verification', async (req, res) => {
        oauth2Client.setCredentials({ refresh_token: refreshToken });
        auth = oauth2Client;
     } else if (process.env.GOOGLE_SERVICE_ACCOUNT_KEY) {
-       const creds = JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT_KEY);
-       auth = new google.auth.JWT({
-          email: creds.client_email,
-          key: creds.private_key.replace(/\\n/g, '\n'),
-          scopes: ['https://www.googleapis.com/auth/drive.file']
-       });
-       await auth.authorize();
+       try {
+         const creds = JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT_KEY);
+         auth = new google.auth.JWT({
+            email: creds.client_email,
+            key: creds.private_key.replace(/\\n/g, '\n'),
+            scopes: ['https://www.googleapis.com/auth/drive.file']
+         });
+         await auth.authorize();
+       } catch (authParseError) {
+         console.error('[SERVER] Service account parsing/auth failed:', authParseError);
+         return res.status(500).json({ error: 'Service account authorization failed' });
+       }
     } else {
        throw new Error("CRITICAL DRIVE AUTH FAULT: No credentials found.");
     }
     
     const drive = google.drive({ version: 'v3', auth });
-    const buffer = Buffer.from(file.split(';base64,').pop(), 'base64');
     const bufferStream = new Readable();
-    bufferStream.push(buffer);
+    bufferStream.push(fileBuffer);
     bufferStream.push(null);
 
     const driveRes = await drive.files.create({
@@ -697,16 +718,19 @@ app.post('/api/admin/upload-verification', async (req, res) => {
         name: `${email.split('@')[0]}-${docType || 'ID'}-${Date.now()}`,
         parents: [process.env.GOOGLE_DRIVE_FOLDER_ID || ''],
       },
-      media: { mimeType: 'application/octet-stream', body: bufferStream },
+      media: { mimeType: contentType || 'application/octet-stream', body: bufferStream },
       fields: 'id, webViewLink',
       supportsAllDrives: true,
     });
 
-    await drive.permissions.create({
-      fileId: driveRes.data.id,
-      requestBody: { role: 'reader', type: 'anyone' },
-      supportsAllDrives: true,
-    });
+    const allowedEmail = process.env.GOOGLE_ADMIN_EMAIL;
+    if (allowedEmail) {
+      await drive.permissions.create({
+        fileId: driveRes.data.id,
+        requestBody: { role: 'reader', type: 'user', emailAddress: allowedEmail },
+        supportsAllDrives: true,
+      });
+    }
 
     await supabaseAdmin.from('pending_registrations').update({ 
       id_proof_url: driveRes.data.webViewLink,
@@ -723,12 +747,15 @@ app.post('/api/admin/upload-verification', async (req, res) => {
 app.post('/api/admin/bulk-credits', async (req, res) => {
   try {
     const { amount, reason, targetType, targetValue } = req.body;
-    if (!amount) return res.status(400).json({ error: 'Amount required' });
+    const parsedAmount = Number(amount);
+    if (Number.isNaN(parsedAmount) || !Number.isFinite(parsedAmount)) {
+      return res.status(400).json({ error: 'Invalid amount' });
+    }
 
-    console.log(`[BULK] Adjustment: ${amount} | Target: ${targetType}`);
+    console.log(`[BULK] Adjustment: ${parsedAmount} | Target: ${targetType}`);
     
     const { error } = await supabaseAdmin.rpc('bulk_adjust_credits', {
-      p_amount: amount,
+      p_amount: parsedAmount,
       p_reason: reason || 'Bulk adjustment',
       p_target_type: targetType || 'all',
       p_target_value: targetValue || null
@@ -797,12 +824,17 @@ app.post('/api/execute', async (req, res) => {
     }
 
     // Log history
+    let safeQuery = input;
+    if (inputType === 'phone' || inputType === 'email' || inputType === 'upi') {
+      safeQuery = crypto.createHash('sha256').update(input).digest('hex');
+    }
+    const safePreview = 'Data redacted for privacy';
     await supabaseAdmin.from('search_history').insert({
-      user_id: userId, module: node.module, action: node.action, query: input,
+      user_id: userId, module: node.module, action: node.action, query: safeQuery,
       case_id: caseId || null, cost: creditsCharged, status: 'success', 
       node_id: nodeId, latency: result.latency,
       ip_address: req.ip.replace('::ffff:', ''), mac_address: deviceId || 'UNKNOWN',
-      result_summary: { preview: JSON.stringify(result.data).substring(0, 200), type: inputType }
+      result_summary: { preview: safePreview, type: inputType, pii_masked: true }
     });
 
     return res.status(200).json({ 
@@ -889,9 +921,35 @@ app.post('/api/auth/pre-login-check', async (req, res) => {
 });
 
 // ─── AUTH PROTOCOL: OTP DISPATCH ──────────────────────────────────
+const otpLimitMap = new Map();
+const cleanupOtpLimits = () => {
+  const now = Date.now();
+  for (const [key, val] of otpLimitMap.entries()) {
+    if (now > val.resetTime) otpLimitMap.delete(key);
+  }
+};
+setInterval(cleanupOtpLimits, 60000);
+
 app.post('/api/auth/otp/send', async (req, res) => {
   try {
     const { email } = req.body;
+    const clientIp = req.ip || req.connection.remoteAddress;
+    const limitKey = `${email}_${clientIp}`;
+    const now = Date.now();
+    const windowMs = 60000; // 1 minute window
+    
+    let record = otpLimitMap.get(limitKey);
+    if (!record || now > record.resetTime) {
+      record = { count: 0, resetTime: now + windowMs };
+    }
+    
+    if (record.count >= 3) {
+      res.setHeader('Retry-After', Math.ceil((record.resetTime - now) / 1000));
+      return res.status(429).json({ error: 'Too many OTP requests. Please try again later.' });
+    }
+    
+    record.count++;
+    otpLimitMap.set(limitKey, record);
     const { error } = await supabaseAdmin.auth.signInWithOtp({ 
        email,
        options: { shouldCreateUser: false }
@@ -908,8 +966,9 @@ app.get('/api/admin/reports-stats', async (req, res) => {
   try {
     const { data: history, error: hError } = await supabaseAdmin
       .from('search_history')
-      .select('*')
-      .order('created_at', { ascending: true });
+      .select('user_id, status, latency, module, cost, created_at')
+      .order('created_at', { ascending: false })
+      .limit(2000);
 
     if (hError) throw hError;
 
@@ -1009,9 +1068,18 @@ app.post('/api/register-vector', async (req, res) => {
   try {
     const vectorData = req.body;
     // Harden against prototype pollution
-    const safeKeys = Object.keys(vectorData).filter(k => !k.startsWith('__'));
-    const sanitizedData = {};
-    safeKeys.forEach(k => sanitizedData[k] = vectorData[k]);
+    const safeKeys = Object.keys(vectorData).filter(k => 
+      !k.startsWith('__') && 
+      k !== 'constructor' && 
+      k !== 'prototype' && 
+      k !== '__proto__'
+    );
+    const sanitizedData = Object.create(null);
+    safeKeys.forEach(k => {
+      if (Object.prototype.hasOwnProperty.call(vectorData, k)) {
+        sanitizedData[k] = vectorData[k];
+      }
+    });
 
     const { data, error } = await supabaseAdmin.from('api_nodes').insert(sanitizedData).select().single();
     if (error) throw error;
@@ -1027,7 +1095,7 @@ app.get('/api/health', (req, res) => {
     status: 'ONLINE',
     version: '5.0.2-hardened',
     razorpay: !!process.env.RAZORPAY_KEY_ID ? 'CONFIGURED' : 'MISSING',
-    admin_key: !!ADMIN_API_KEY ? 'SECURE' : 'DEV_MODE'
+    admin_key_present: !!ADMIN_API_KEY
   });
 });
 

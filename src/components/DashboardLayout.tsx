@@ -94,18 +94,41 @@ export function DashboardLayout() {
   }
 
   // Search State
+  interface SubModule {
+    id: string;
+    name: string;
+    module_id: string;
+  }
+  interface SearchResult {
+    type: string;
+    name: string;
+    path?: string;
+    id?: string;
+    icon?: React.ComponentType<{ className?: string }>;
+    subtitle?: string;
+    preview?: string | null;
+  }
   const [isSearchFocused, setIsSearchFocused] = useState(false);
-  const [subModules, setSubModules] = useState<any[]>([]);
-  const [searchResults, setSearchResults] = useState<{ type: string; name: string; path?: string; id?: string; icon?: any; subtitle?: string; preview?: string | null }[]>([]);
+  const [subModules, setSubModules] = useState<SubModule[]>([]);
+  const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const searchRef = useRef<HTMLDivElement>(null);
 
+  const [subModulesError, setSubModulesError] = useState<string | null>(null);
+
   // Fetch sub-modules for deep search
   useEffect(() => {
     const fetchSubModules = async () => {
-      const { data } = await supabase.from('sub_modules').select('id, name, module_id');
-      if (data) setSubModules(data);
+      try {
+        const { data, error } = await supabase.from('sub_modules').select('id, name, module_id');
+        if (error) throw error;
+        if (data) setSubModules(data);
+      } catch (err: any) {
+        console.error('[DashboardLayout] Failed to fetch sub_modules:', err.message);
+        setSubModules([]);
+        setSubModulesError(err.message);
+      }
     };
     fetchSubModules();
   }, []);
@@ -247,10 +270,14 @@ export function DashboardLayout() {
           );
         }
 
-        // History Search (Broadened for Admins to find "who" and "similar numbers")
+        // History Search (OMNI-SEARCH RLS EXCEPTION)
+        // Admins intentionally bypass Row-Level Security (RLS) to perform global searches 
+        // across all user history for incident response and oversight.
+        // Compensating Controls: Audit logging is triggered on the backend for admin actions. 
+        // For standard operators, we strictly enforce scope limits by applying user_id.
         let historyQuery = supabase
           .from('search_history')
-          .select('id, query, module, created_at, profiles(full_name)')
+          .select('id, query, module, created_at, result_summary, profiles(full_name)')
           .or(`query.ilike.%${sanitizedQuery}%,module.ilike.%${sanitizedQuery}%,ip_address.ilike.%${sanitizedQuery}%,mac_address.ilike.%${sanitizedQuery}%`)
           .order('created_at', { ascending: false })
           .limit(10);
@@ -281,21 +308,30 @@ export function DashboardLayout() {
         
         // E. Payment & Subscription History
         if (profile?.id) {
+          let subsQuery = supabase
+            .from('subscriptions')
+            .select('id, amount, status, created_at, plan_name')
+            .or(`plan_name.ilike.%${sanitizedQuery}%,status.ilike.%${sanitizedQuery}%`)
+            .order('created_at', { ascending: false })
+            .limit(3);
+            
+          if (!profile.is_admin) {
+            subsQuery = subsQuery.eq('user_id', profile.id);
+          }
+
           queries.push(
-            (supabase
-              .from('subscriptions')
-              .select('id, amount, status, created_at, plan_name')
-              .or(`plan_name.ilike.%${sanitizedQuery}%,status.ilike.%${sanitizedQuery}%`)
-              .order('created_at', { ascending: false })
-              .limit(3) as any).then(({ data, error }: any) => {
+            (subsQuery as any).then(({ data, error }: any) => {
                 if (error) return [];
-                return (data || []).map((s: any) => ({
-                  type: "Payment",
-                  name: `₹${s.amount} - ${s.plan_name}`,
-                  subtitle: `${s.status.toUpperCase()} • ${new Date(s.created_at).toLocaleDateString()}`,
-                  path: profile?.is_admin ? `/admin/credits` : `/credit-management`,
-                  icon: CreditCard
-                }));
+                return (data || []).map((s: any) => {
+                  const safeStatus = s.status || 'UNKNOWN';
+                  return {
+                    type: "Payment",
+                    name: `₹${s.amount} - ${s.plan_name}`,
+                    subtitle: `${safeStatus.toUpperCase()} • ${new Date(s.created_at).toLocaleDateString()}`,
+                    path: profile?.is_admin ? `/admin/credits` : `/credit-management`,
+                    icon: CreditCard
+                  };
+                });
               })
           );
         }
@@ -317,8 +353,10 @@ export function DashboardLayout() {
         }
 
         setSearchResults(allResults);
-      } catch (err) {
+      } catch (err: any) {
+        console.error('[DashboardLayout] Search queries failed:', err.message);
         setSearchResults([
+          ...results,
           ...subModuleMatches,
           ...utilityMatches,
           ...navMatches
@@ -333,7 +371,7 @@ export function DashboardLayout() {
     }, 200);
 
     return () => clearTimeout(delayDebounceFn);
-  }, [searchQuery, profile?.id, profile?.is_admin]);
+  }, [searchQuery, profile?.id, profile?.is_admin, subModules, hasAccess]);
 
   // Click outside listener for search dropdown
   useEffect(() => {
@@ -470,12 +508,12 @@ export function DashboardLayout() {
                                  ))}
                                </div>
                              )}
-                             {searchQuery && searchResults.length === 0 && !isSearching ? (
+                             {searchQuery && !isSearching && searchResults.length === 0 ? (
                                <div className="px-4 py-6 text-center">
                                  <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-widest">No mainframe matches</p>
                                </div>
                              ) : (
-                               searchResults.map((res, i) => (
+                               searchQuery ? searchResults.map((res, i) => (
                                  <button 
                                   key={`${res.name}-${i}`} 
                                   onClick={() => { navigate(res.path || "/"); setSearchQuery(""); }}
@@ -504,7 +542,7 @@ export function DashboardLayout() {
                                    </div>
                                    <ChevronRight className="w-3 h-3 text-muted-foreground group-hover:translate-x-1 transition-transform" />
                                  </button>
-                               ))
+                               )) : null
                              )}
                            </div>
                          </div>

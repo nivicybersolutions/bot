@@ -73,7 +73,7 @@ export function LeftPanel() {
   useEffect(() => {
     const checkHealth = async () => {
       try {
-        const { error } = await supabase.from('profiles').select('id', { count: 'exact', head: true }).limit(1);
+        const { error } = await supabase.from('profiles').select('id', { count: 'exact', head: true });
         if (error) setHealthStatus('degraded');
         else setHealthStatus('healthy');
       } catch {
@@ -81,8 +81,19 @@ export function LeftPanel() {
       }
     };
     checkHealth();
-    const interval = setInterval(checkHealth, 30000);
-    return () => clearInterval(interval);
+    const interval = setInterval(() => {
+      if (!document.hidden) checkHealth();
+    }, 60000);
+    
+    const handleVisibilityChange = () => {
+      if (!document.hidden) checkHealth();
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
   }, []);
 
   const handleLogout = async () => {
