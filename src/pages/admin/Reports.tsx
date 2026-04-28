@@ -224,8 +224,8 @@ const Reports = () => {
 
       // Security Report
       const blockedUsers = users.filter(u => u.status === 'blocked').length;
-      const flaggedUsers = users.filter(u => u.failed_otp_attempts >= otpThreshold).length;
-      const lockedUsers = users.filter(u => u.lockout_until && new Date(u.lockout_until) > now).length;
+      const flaggedUsers = blockedUsers; // Simplified as failed_otp_attempts column is missing
+      const lockedUsers = 0; // Column lockout_until is missing
 
       // Section 10: Charts Data Population
       const last7DaysData: any[] = [];
@@ -341,11 +341,11 @@ const Reports = () => {
           recentTx: txs.slice(0, 50)
         },
         security: {
-          otpFailed: users.filter(u => u.failed_otp_attempts > 0).length,
-          locked: lockedUsers,
+          otpFailed: 0,
+          locked: 0,
           hardwareMismatch: logs.filter(l => l.action === 'hardware_mismatch').length,
           pendingUnbinds: pendingUnbinds.length,
-          flaggedList: users.filter(u => u.failed_otp_attempts > 0 || u.status === 'blocked').slice(0, 20)
+          flaggedList: users.filter(u => u.status === 'blocked').slice(0, 20)
         },
         charts: {
           trend: last7DaysData,
@@ -440,7 +440,6 @@ const Reports = () => {
           downloadCSV(data.security.flaggedList.map((u: any) => ({
             Name: u.full_name,
             Email: u.email,
-            Failed_OTP: u.failed_otp_attempts,
             Status: u.status
           })), `CHITRAGUPTA_SECURITY_${timestamp}.csv`);
           break;

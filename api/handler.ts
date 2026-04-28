@@ -302,11 +302,26 @@ async function handleCreateUser(req: VercelRequest, res: VercelResponse) {
   const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!supabaseUrl || !supabaseServiceKey) return res.status(500).json({ error: 'Missing environment variables.' });
   const supabase = createClient(supabaseUrl, supabaseServiceKey);
-  const { email, password, full_name, phone, role, ncs_id, id_proof_url, id_proof_drive_id, level } = req.body;
+  const { email, password, full_name, phone, role, ncs_id, id_proof_url, id_proof_drive_id, level, department } = req.body;
   if (!email || !password) return res.status(400).json({ error: 'Missing email or password' });
 
   try {
-    if (role === 'digital_forensic') {
+    // 1. Identify Requester: Is this an Admin creating a user?
+    const authHeader = req.headers.authorization;
+    let isAdminCreation = false;
+    
+    if (authHeader) {
+      const token = authHeader.split(' ')[1];
+      const { data: { user: requester }, error: authCheckError } = await supabase.auth.getUser(token);
+      if (requester && !authCheckError) {
+        // Check if requester is in the admins table
+        const { data: adminCheck } = await supabase.from('admins').select('id').eq('id', requester.id).maybeSingle();
+        if (adminCheck) isAdminCreation = true;
+      }
+    }
+
+    // 2. Logic: If Admin-Created OR Forensic Role, bypass pending queue
+    if (role === 'digital_forensic' || isAdminCreation) {
       const { data: authData, error: authErr } = await supabase.auth.admin.createUser({
         email, password, email_confirm: true, user_metadata: { full_name, role }
       });
@@ -319,20 +334,41 @@ async function handleCreateUser(req: VercelRequest, res: VercelResponse) {
       if (!userId) throw new Error("IDENT_AUTH_FAULT: Could not establish auth link.");
 
       const { error: profErr } = await supabase.from('profiles').upsert({
-        id: userId, full_name, email, phone: phone || '', role: role || 'digital_forensic', level: level || 3, status: 'active', credits: 1000000,
-        ncs_id: ncs_id || null, id_proof_url: id_proof_url || null, id_proof_drive_id: id_proof_drive_id || null
+        id: userId, 
+        full_name, 
+        email, 
+        phone: phone || '', 
+        role: role || 'digital_forensic', 
+        level: level || (role === 'digital_forensic' ? 3 : 1), 
+        status: 'active', 
+        credits: role === 'digital_forensic' ? 1000000 : 100,
+        ncs_id: ncs_id || null, 
+        id_proof_url: id_proof_url || null, 
+        id_proof_drive_id: id_proof_drive_id || null,
+        is_admin: role === 'digital_forensic',
+        department: department || (role === 'digital_forensic' ? 'L3' : 'GLOBAL HUB')
       }, { onConflict: 'id' });
       if (profErr) throw profErr;
 
-      const { error: adminErr } = await supabase.from('admins').upsert({ id: userId, full_name, email, phone: phone || null }, { onConflict: 'id' });
-      if (adminErr) throw adminErr;
+      if (role === 'digital_forensic') {
+        const { error: adminErr } = await supabase.from('admins').upsert({ 
+          id: userId, 
+          full_name, 
+          email, 
+          phone: phone || null,
+          department: department || 'L3'
+        }, { onConflict: 'id' });
+        if (adminErr) throw adminErr;
+      }
 
       return res.status(200).json({ success: true, user: { id: userId, email } });
     }
 
+    // 3. Logic: Regular Self-Registration goes to Pending queue
     const { data: pData, error: pError } = await supabase.from('pending_registrations').insert({
       email, password, full_name, phone, role: role || 'student', level: level || 1,
-      ncs_id: ncs_id || null, id_proof_url: id_proof_url || null, id_proof_drive_id: id_proof_drive_id || null
+      ncs_id: ncs_id || null, id_proof_url: id_proof_url || null, id_proof_drive_id: id_proof_drive_id || null,
+      department: department || 'GLOBAL HUB'
     }).select().single();
 
     if (pError) {
@@ -396,7 +432,14 @@ async function handleListSubjects(req: VercelRequest, res: VercelResponse) {
   const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const supabase = createClient(supabaseUrl!, supabaseServiceKey!);
   const { level } = req.query;
-  let query = supabase.from('profiles').select('*').order('created_at', { ascending: false });
+  
+  // Filter for regular users only (not admins)
+  let query = supabase
+    .from('profiles')
+    .select('*')
+    .eq('is_admin', false)
+    .order('created_at', { ascending: false });
+
   if (level && level !== 'all') query = query.eq('level', parseInt(level as string));
   const { data, error } = await query;
   if (error) return res.status(500).json({ error: error.message });
@@ -578,15 +621,23 @@ async function handlePreLoginCheck(req: VercelRequest, res: VercelResponse) {
   try {
     // Check both tables for identity (Case-Insensitive)
     const [{ data: profile, error: pError }, { data: adminRecord, error: aError }] = await Promise.all([
-      supabase.from('profiles').select('id, is_admin').ilike('email', email).maybeSingle(),
+      supabase.from('profiles').select('id, is_admin, status').ilike('email', email).maybeSingle(),
       supabase.from('admins').select('id').ilike('email', email).maybeSingle()
     ]);
 
     console.log(`[AUTH] Checking: ${email}`);
-    console.log(`[AUTH] Profile: ${profile ? 'FOUND' : 'MISSING'} (Error: ${pError?.message || 'NONE'})`);
-    console.log(`[AUTH] Admin: ${adminRecord ? 'FOUND' : 'MISSING'} (Error: ${aError?.message || 'NONE'})`);
-
+    
     if (!profile && !adminRecord) {
+      // Check if it's a pending registration
+      const { data: pending } = await supabase.from('pending_registrations').select('id').ilike('email', email).maybeSingle();
+      
+      if (pending) {
+        return res.status(403).json({
+          error: "IDENTITY_PENDING_APPROVAL",
+          message: "Identity Verification Required. Please wait for Central Command approval."
+        });
+      }
+
       return res.status(404).json({ 
         error: "IDENT_NOT_FOUND", 
         message: `Identity not recognized by Central Command. [Debug: P:${!!profile} A:${!!adminRecord}]` 
@@ -595,6 +646,14 @@ async function handlePreLoginCheck(req: VercelRequest, res: VercelResponse) {
     
     // Admins bypass hardware checks
     if (adminRecord || profile?.is_admin) return res.status(200).json({ success: true });
+
+    // Check profile status
+    if (profile?.status !== 'active') {
+       return res.status(403).json({
+          error: "IDENTITY_INACTIVE",
+          message: `Access Denied: Your account status is '${profile?.status}'. Contact admin.`
+       });
+    }
 
     const targetId = profile?.id;
     if (!targetId) throw new Error("CRITICAL_MAPPING_FAILURE");

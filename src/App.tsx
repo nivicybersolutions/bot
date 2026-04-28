@@ -42,6 +42,7 @@ const AuditLogs = lazy(() => import("./pages/admin/AuditLogs"));
 const Reports = lazy(() => import("./pages/admin/Reports"));
 const Themes = lazy(() => import("./pages/admin/Themes"));
 const AddModules = lazy(() => import("./pages/admin/AddModules"));
+const UserDossier = lazy(() => import("./pages/admin/UserDossier"));
 
 import { AdminGuard } from "./components/AdminGuard";
 import GlobalBackground from "@/components/GlobalBackground";
@@ -163,6 +164,7 @@ const App = () => {
                       {/* Admin Routes */}
                       <Route path="/admin" element={<AdminGuard><AdminDashboard /></AdminGuard>} />
                       <Route path="/admin/users" element={<AdminGuard><UserManagement /></AdminGuard>} />
+                      <Route path="/admin/dossier/:userId" element={<AdminGuard><UserDossier /></AdminGuard>} />
                       <Route path="/admin/mac-binding" element={<AdminGuard><MACBinding /></AdminGuard>} />
                       <Route path="/admin/access-control" element={<AdminGuard><AccessControl /></AdminGuard>} />
                       <Route path="/admin/access-control/:level" element={<AdminGuard><LevelAccessControl /></AdminGuard>} />

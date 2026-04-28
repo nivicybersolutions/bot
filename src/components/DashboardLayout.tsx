@@ -4,7 +4,7 @@ import { RightPanel } from "./RightPanel";
 import { 
   Search, Bell, User, Settings, LogOut, Menu, 
   ChevronRight, LayoutGrid, Shield, Clock, Zap, 
-  CreditCard, Loader2, Database, Globe, Phone, Mail, Hash, FileText
+  CreditCard, Loader2, Database, Globe, Phone, Mail, Hash, FileText, Activity
 } from 'lucide-react';
 import { useLocation, Outlet, useNavigate, Navigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
@@ -243,19 +243,27 @@ export function DashboardLayout() {
         // Search Profiles and Admins (Admins only for deep search)
         if (profile?.is_admin) {
           // Profiles
+          let profileQuery = supabase
+            .from('profiles')
+            .select('id, full_name, email, role');
+          
+          // Use .or for text fields. UUIDs cannot use ilike in Postgres without casting.
+          const orFilter = `full_name.ilike.%${sanitizedQuery}%,email.ilike.%${sanitizedQuery}%`;
+          
           queries.push(
-            (supabase
-              .from('profiles')
-              .select('id, full_name, email, role')
-              .or(`full_name.ilike.%${sanitizedQuery}%,id.ilike.%${sanitizedQuery}%,email.ilike.%${sanitizedQuery}%`)
+            (profileQuery
+              .or(orFilter)
               .limit(5) as any).then(({ data, error }: any) => {
-                if (error) return [];
+                if (error) {
+                  console.error("[Search] Profile Query Error:", error);
+                  return [];
+                }
                 return (data || []).map((u: any) => ({
-                  type: "Subject",
+                  type: 'Subject',
                   name: u.full_name,
                   subtitle: u.email || u.role,
                   id: u.id,
-                  path: `/admin/users`,
+                  path: `/admin/dossier/${u.id}`,
                   icon: User
                 }));
               })
@@ -266,15 +274,18 @@ export function DashboardLayout() {
             (supabase
               .from('admins')
               .select('id, full_name, role')
-              .or(`full_name.ilike.%${sanitizedQuery}%,id.ilike.%${sanitizedQuery}%`)
+              .ilike('full_name', `%${sanitizedQuery}%`)
               .limit(3) as any).then(({ data, error }: any) => {
-                if (error) return [];
+                if (error) {
+                  console.error("[Search] Admin Query Error:", error);
+                  return [];
+                }
                 return (data || []).map((u: any) => ({
                   type: "Staff",
                   name: u.full_name,
                   subtitle: `Command Personnel • ${u.role}`,
                   id: u.id,
-                  path: `/admin/users`,
+                  path: `/admin/dossier/${u.id}`,
                   icon: Shield
                 }));
               })
@@ -429,7 +440,7 @@ export function DashboardLayout() {
         initial={{ opacity: 0, scale: 0.95, y: 30 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ duration: 1.2, ease: [0.22, 1, 0.36, 1], delay: 0.3 }}
-        className={`${maxWidth} w-full ${heightClass} ${layoutClass} flex ${isImmersive ? 'p-4 md:p-10 gap-6 md:gap-12' : 'p-3 md:p-5 gap-3 md:gap-5'} ${borderRadius} relative z-10 highlight-dashboard transition-all duration-700`}
+        className={`${maxWidth} w-full ${heightClass} ${layoutClass} flex ${isImmersive ? 'p-4 md:p-10 gap-6 md:gap-12' : 'p-5 gap-5'} ${borderRadius} relative z-10 highlight-dashboard transition-all duration-700`}
       >
         {/* Mobile Sidebar Overlay */}
         <AnimatePresence>
@@ -445,21 +456,21 @@ export function DashboardLayout() {
         </AnimatePresence>
 
         {/* Sidebar Navigation */}
-        <div className={`absolute inset-y-0 left-0 z-[200] w-64 md:w-auto transform transition-transform duration-300 ease-in-out bg-background/95 backdrop-blur-2xl md:bg-transparent md:backdrop-blur-none md:relative md:transform-none md:flex h-full ${isLeftOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}`}>
-          <div className="w-full relative">
+        <div className={`absolute inset-y-0 left-0 z-[200] w-[200px] transform transition-all duration-500 ease-[0.22, 1, 0.36, 1] bg-black/90 backdrop-blur-3xl md:bg-transparent md:backdrop-blur-none md:relative md:transform-none md:flex h-full border-r border-white/5 md:border-none ${isLeftOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}`}>
+          <div className="w-full relative h-full flex flex-col">
             <LeftPanel />
-            {/* Mobile Close Button */}
+            {/* Mobile Close Button - Enhanced */}
             <button 
               onClick={() => setIsLeftOpen(false)} 
-              className="md:hidden absolute top-4 right-4 p-2 bg-white/5 rounded-full text-white/40"
+              className="md:hidden absolute top-6 -right-5 w-10 h-10 bg-primary/20 border border-primary/20 backdrop-blur-xl rounded-full text-primary flex items-center justify-center shadow-[0_0_20px_rgba(var(--primary),0.2)]"
             >
               <ChevronRight className="w-5 h-5 rotate-180" />
             </button>
           </div>
         </div>
 
-        <div className="flex-1 flex flex-col min-w-0 h-full gap-3 md:gap-5 relative">
-          <header className={`glass-panel rounded-full flex items-center justify-between px-2 md:px-3 py-2 flex-shrink-0 border border-white/5 relative z-[100] !overflow-visible ${isLoading ? 'opacity-90' : ''}`}>
+        <div className="flex-1 flex flex-col min-w-0 h-full gap-5 relative">
+          <header className={`glass-panel rounded-full flex items-center justify-between px-3 py-2 flex-shrink-0 border border-white/5 relative z-[100] !overflow-visible ${isLoading ? 'opacity-90' : ''}`}>
             {isLoading ? (
                <div className="flex items-center gap-2 w-full px-2">
                  <div className="flex gap-2"><div className="animate-pulse h-8 w-48 rounded-full bg-white/10" /></div>
@@ -467,136 +478,117 @@ export function DashboardLayout() {
                </div>
             ) : (
               <>
-                <div className="flex items-center gap-2 pl-2 md:pl-3 py-1 flex-shrink-0">
-                  <button onClick={() => setIsLeftOpen(true)} className="md:hidden p-2 rounded-full hover:bg-white/10 text-white flex-shrink-0"><Menu className="w-5 h-5" /></button>
+                <div className="flex items-center gap-1.5 md:gap-2 pl-1 md:pl-3 py-1 flex-shrink-0">
+                  <button onClick={() => setIsLeftOpen(true)} className="md:hidden p-2 rounded-xl hover:bg-white/10 text-white flex-shrink-0 transition-all active:scale-90"><Menu className="w-5 h-5" /></button>
                   <div className="flex items-center gap-2 md:gap-3 font-bold tracking-widest uppercase relative group">
-                     <span className="w-2 h-2 md:w-2.5 md:h-2.5 rounded-full bg-primary shadow-[0_0_12px_rgba(176,228,204,0.6)] animate-pulse flex-shrink-0" title="System Operational" />
-                     <span className="text-xs md:text-[16px] text-white tracking-[0.2em] md:tracking-[0.25em] font-black font-mono whitespace-nowrap overflow-hidden text-ellipsis max-w-[140px] sm:max-w-none">CYBER CHITRAGUPTA</span>
+                     <span className="w-2 h-2 md:w-2.5 md:h-2.5 rounded-full bg-primary shadow-[0_0_12px_rgba(var(--primary),0.6)] animate-pulse flex-shrink-0" title="System Operational" />
+                     <span className="text-[10px] sm:text-xs md:text-[16px] text-white tracking-[0.1em] md:tracking-[0.2em] font-black font-mono whitespace-nowrap overflow-hidden text-ellipsis max-w-[100px] xs:max-w-[140px] sm:max-w-none transition-all">CYBER CHITRAGUPTA</span>
                   </div>
                 </div>
                 
-                <div className="flex items-center gap-2 px-4 flex-1 max-w-2xl justify-center relative" ref={searchRef}>
-                  <div className="flex flex-1 items-center gap-3 bg-black/60 rounded-full px-4 py-2 border border-white/10 focus-within:border-primary/50 transition-all shadow-[inset_0_2px_4px_rgba(0,0,0,0.3)] w-full overflow-hidden">
-                    <Search className="w-3.5 h-3.5 text-primary" />
+                <div className="flex-1 flex justify-center px-4" ref={searchRef}>
+                  <div className={`
+                    relative flex items-center gap-3 h-10 transition-all duration-300
+                    ${isSearchFocused ? 'w-full max-w-xl' : 'w-full max-w-md'}
+                    bg-white/5 border border-white/10 rounded-xl px-4
+                    focus-within:border-primary/40 focus-within:bg-white/[0.08]
+                    focus-within:shadow-[0_0_20px_rgba(var(--primary),0.15)]
+                  `} onClick={() => setIsSearchFocused(true)}>
+                    <Search className={`w-4 h-4 transition-colors ${isSearchFocused ? 'text-primary' : 'text-muted-foreground'}`} />
                     <input
-                      placeholder="Search Targets, Engines, History..."
+                      placeholder="Search Intelligence..."
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       onFocus={() => setIsSearchFocused(true)}
                       onBlur={() => setTimeout(() => setIsSearchFocused(false), 200)}
-                      className="bg-transparent text-[11px] font-mono w-full text-foreground placeholder:text-muted-foreground outline-none tracking-widest border-none focus:ring-0"
+                      className="bg-transparent text-xs font-mono w-full text-foreground placeholder:text-muted-foreground/50 outline-none tracking-widest border-none focus:ring-0"
                     />
-                    {isSearching && <Loader2 className="w-3 h-3 animate-spin text-primary opacity-50" />}
+                    {isSearching && <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />}
+                    
+                    {/* Tactical Edge Accent */}
+                    <div className="absolute inset-y-2 right-0 w-px bg-white/10" />
+
+                    {/* SEARCH RESULTS DROPDOWN */}
+                    <AnimatePresence>
+                      {searchQuery && (
+                        <motion.div 
+                          initial={{ opacity: 0, y: 10 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: 10 }}
+                          className="absolute top-[calc(100%+8px)] left-0 right-0 bg-[#0a0a0a]/95 backdrop-blur-3xl border border-white/10 rounded-2xl shadow-[0_20px_50px_rgba(0,0,0,0.5)] overflow-hidden z-[999]"
+                        >
+                          <div className="p-2 max-h-[400px] overflow-y-auto no-scrollbar">
+                            {isSearching ? (
+                              <div className="py-8 text-center">
+                                <Loader2 className="w-5 h-5 animate-spin text-primary mx-auto mb-2" />
+                                <p className="text-[9px] uppercase font-black text-primary/40 tracking-[0.3em]">Scanning Matrix...</p>
+                              </div>
+                            ) : searchResults.length > 0 ? (
+                              <div className="space-y-1">
+                                {searchResults.map((res, i) => (
+                                  <button 
+                                    key={i}
+                                    onClick={() => { 
+                                      if (res.path && (res.type === 'Subject' || res.type === 'Staff')) {
+                                        window.open(res.path, '_blank');
+                                      } else {
+                                        navigate(res.path || "/");
+                                      }
+                                      setSearchQuery(""); 
+                                    }}
+                                    className="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-white/5 rounded-xl transition-all group border border-transparent hover:border-white/5"
+                                  >
+                                    <div className={`p-2 rounded-lg ${
+                                      res.type === 'Directive' ? 'bg-success/10 text-success' : 
+                                      res.type === 'Subject' ? 'bg-orange-500/10 text-orange-400' :
+                                      'bg-primary/10 text-primary'
+                                    }`}>
+                                      {res.icon ? <res.icon className="w-3.5 h-3.5" /> : <Zap className="w-3.5 h-3.5" />}
+                                    </div>
+                                    <div className="text-left">
+                                      <p className="text-xs font-bold text-foreground group-hover:text-primary transition-colors">{res.name}</p>
+                                      <p className="text-[8px] text-muted-foreground uppercase tracking-widest font-black mt-0.5">{res.type}</p>
+                                    </div>
+                                    <ChevronRight className="w-3 h-3 ml-auto text-muted-foreground group-hover:translate-x-0.5 transition-transform" />
+                                  </button>
+                                ))}
+                              </div>
+                            ) : (
+                              <div className="py-8 text-center opacity-40">
+                                <p className="text-[9px] font-black uppercase tracking-[0.3em]">No mainframe matches</p>
+                              </div>
+                            )}
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
                   </div>
+                </div>
 
-                  {/* HIGH-Z SEARCH DROPWDOWN */}
-                  <AnimatePresence>
-                    {(searchQuery || isSearchFocused) && (
-                      <motion.div 
-                        initial={{ opacity: 0, y: 10 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: 10 }}
-                        className="absolute top-[120%] left-0 right-0 bg-[#0a0a0a] border border-white/10 rounded-2xl shadow-[0_20px_50px_rgba(0,0,0,0.5)] overflow-hidden z-[999] backdrop-blur-3xl min-w-[320px]"
-                      >
-                         <div className="p-2">
-                           <div className="flex items-center justify-between px-3 py-2 border-b border-white/5 mb-1">
-                              <p className="text-[9px] uppercase font-black text-primary tracking-[0.2em]">Omni-Search Hub</p>
-                              {isSearching && <Loader2 className="w-3 h-3 animate-spin text-primary" />}
-                           </div>
-                           <div className="max-h-[350px] overflow-y-auto no-scrollbar space-y-1 p-1">
-                             {!searchQuery && (
-                               <div className="px-2 py-1">
-                                 <p className="text-[7px] text-muted-foreground uppercase tracking-widest font-bold mb-2 ml-2">Contextual Suggestions</p>
-                                 {NAV_ITEMS.slice(0, 3).map((nav, i) => (
-                                   <button 
-                                     key={nav.name} 
-                                     onClick={() => { navigate(nav.path); setSearchQuery(""); }}
-                                     className="w-full flex items-center gap-3 px-3 py-2 hover:bg-white/5 rounded-xl transition-all"
-                                   >
-                                     <nav.icon className="w-3 h-3 text-primary/40" />
-                                     <span className="text-[10px] text-foreground/80 font-bold">{nav.name}</span>
-                                   </button>
-                                 ))}
-                               </div>
-                             )}
-                             {searchQuery && !isSearching && searchResults.length === 0 ? (
-                               <div className="px-4 py-6 text-center">
-                                 <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-widest">No mainframe matches</p>
-                               </div>
-                             ) : (
-                               searchQuery ? searchResults.map((res, i) => (
-                                 <button 
-                                  key={`${res.name}-${i}`} 
-                                  onClick={() => { navigate(res.path || "/"); setSearchQuery(""); }}
-                                  className="w-full flex items-center justify-between px-4 py-3 hover:bg-white/5 rounded-2xl transition-all group border border-transparent hover:border-white/5"
-                                 >
-                                   <div className="flex items-center gap-3">
-                                     <div className={`p-2 rounded-lg ${
-                                        res.type === 'Directive' ? 'bg-success/10 text-success' : 
-                                        res.type === 'Subject' ? 'bg-orange-500/10 text-orange-400' :
-                                        res.type === 'History' ? 'bg-white/10 text-white/40' :
-                                        'bg-primary/10 text-primary'
-                                      }`}>
-                                       {res.icon ? <res.icon className="w-3.5 h-3.5" /> : <Zap className="w-3.5 h-3.5" />}
-                                     </div>
-                                     <div className="text-left">
-                                       <p className="text-xs font-bold text-foreground group-hover:text-primary transition-colors">{res.name}</p>
-                                       <p className="text-[8px] text-muted-foreground uppercase tracking-widest font-black mt-0.5">
-                                          {res.type} {res.subtitle && `• ${res.subtitle}`}
-                                        </p>
-                                       {res.preview && (
-                                         <p className="text-[7px] text-primary/60 font-mono mt-1 italic max-w-[200px] truncate">
-                                           {res.preview}
-                                         </p>
-                                       )}
-                                     </div>
-                                   </div>
-                                   <ChevronRight className="w-3 h-3 text-muted-foreground group-hover:translate-x-1 transition-transform" />
-                                 </button>
-                               )) : null
-                             )}
-                           </div>
-                         </div>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-
+                <div className="flex items-center gap-2 pr-2">
                   <button 
                     onClick={() => setIsRightOpen(true)} 
-                    className="lg:hidden p-2 rounded-full hover:bg-white/10 text-foreground relative flex-shrink-0 ml-1"
+                    className="p-2 rounded-xl hover:bg-white/10 text-foreground relative flex-shrink-0 group transition-all active:scale-95"
                   >
                     {unreadCount > 0 && (
-                      <div className="absolute top-2 right-2 w-3.5 h-3.5 bg-destructive rounded-full flex items-center justify-center text-[7px] font-black text-white shadow-[0_0_8px_#ef4444] z-10">
+                      <div className="absolute top-1.5 right-1.5 w-3.5 h-3.5 bg-destructive rounded-full flex items-center justify-center text-[7px] font-black text-white shadow-[0_0_10px_#ef4444] group-hover:scale-110 transition-transform z-10 border border-black">
                         {unreadCount > 99 ? '99+' : unreadCount}
                       </div>
                     )}
-                    <Bell className="w-5 h-5" />
+                    <Bell className="w-4.5 h-4.5" />
                   </button>
-
-                  <div className="hidden lg:flex items-center gap-1 ml-2">
-                    <button 
-                      onClick={() => setIsRightOpen(true)} 
-                      className="p-2 rounded-full hover:bg-white/10 text-foreground relative flex-shrink-0 group"
-                    >
-                      {unreadCount > 0 && (
-                        <div className="absolute top-1.5 right-1.5 w-3.5 h-3.5 bg-destructive rounded-full flex items-center justify-center text-[7px] font-black text-white shadow-[0_0_8px_#ef4444] group-hover:scale-110 transition-transform z-10">
-                          {unreadCount > 99 ? '99+' : unreadCount}
-                        </div>
-                      )}
-                      <Bell className="w-5 h-5" />
-                    </button>
-                    
-                    <div className="flex flex-col items-end pr-3 border-l border-white/10 ml-2 h-8 justify-center min-w-[100px]">
-                      <span className="text-[11px] font-mono font-bold text-white tracking-widest leading-none">{currentTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })}</span>
-                      <span className="text-[8px] font-bold text-primary/60 tracking-tighter uppercase mt-0.5">NODE_STATUS: OPERATIONAL</span>
-                    </div>
+                  
+                  <div className="hidden lg:flex flex-col items-end pl-3 border-l border-white/10 h-8 justify-center min-w-[80px]">
+                    <span className="text-[11px] font-mono font-bold text-white tracking-widest leading-none">
+                      {currentTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })}
+                    </span>
                   </div>
                 </div>
               </>
             )}
           </header>
 
-          <div className="glass-panel rounded-[2rem] flex-1 overflow-hidden flex flex-col relative w-full shadow-inner border border-white/5 no-scrollbar">
+          <div className="glass-panel rounded-2xl flex-1 overflow-hidden flex flex-col relative w-full shadow-inner border border-white/5 no-scrollbar">
             <div className="flex-1 px-4 md:px-6 pb-6 pt-4 overflow-y-auto no-scrollbar relative z-10 w-full h-full">
               <motion.div key={location.pathname} initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.25, ease: "easeOut" }} className="h-full w-full">
                 <Outlet />
@@ -605,15 +597,18 @@ export function DashboardLayout() {
           </div>
         </div>
 
-        <AnimatePresence>
-          {isRightOpen && (
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setIsRightOpen(false)} className="absolute inset-0 bg-black/50 z-40 lg:hidden rounded-[2rem]" />
-          )}
-        </AnimatePresence>
-
         {!(isCompact || isMinimal) && (
           <div className={`absolute inset-y-0 right-0 z-50 transform transition-transform duration-300 ease-in-out bg-background/90 backdrop-blur-xl lg:bg-transparent lg:backdrop-blur-none lg:relative lg:transform-none lg:flex h-full ${isImmersive ? 'p-0' : 'p-3 lg:p-0'} ${isRightOpen ? 'translate-x-0' : 'translate-x-full lg:translate-x-0'}`}>
-            <RightPanel />
+            <div className="relative h-full flex flex-col">
+               <RightPanel />
+               {/* Mobile Close Button - Enhanced */}
+               <button 
+                 onClick={() => setIsRightOpen(false)} 
+                 className="lg:hidden absolute top-6 -left-5 w-10 h-10 bg-primary/20 border border-primary/20 backdrop-blur-xl rounded-full text-primary flex items-center justify-center shadow-[0_0_20px_rgba(var(--primary),0.2)]"
+               >
+                 <ChevronRight className="w-5 h-5" />
+               </button>
+            </div>
           </div>
         )}
       </motion.div>

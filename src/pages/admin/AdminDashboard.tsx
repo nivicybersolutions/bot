@@ -119,26 +119,25 @@ const AdminDashboard = () => {
       // Fetch Security Config
       const { data: secConfig, error: secError } = await supabase.from('security_config').select('value').eq('key', 'otp_failure_alert_threshold').single();
       if (secError) console.error("[DIAGNOSTIC] Security Config Fetch Error:", secError);
-      const otpThreshold = (secConfig?.value as any)?.attempts || 3;
-
-      // 1. INTEL QUERIES -> audit_logs count
-      const { count: auditCount } = await supabase.from('audit_logs').select('*', { count: 'exact', head: true });
+      const otpThreshold = (secConfig?.value as any)?.attempts || 3;      // 1. INTEL QUERIES -> search_history count (Real searches)
+      const { count: searchCount } = await supabase.from('search_history').select('*', { count: 'exact', head: true });
       
       // 2. ACTIVE NODES -> api_nodes live count
       const { count: nodeCount } = await supabase.from('api_nodes').select('*', { count: 'exact', head: true }).eq('status', 'live');
       
-      // 3. SECURITY FLAGS -> blocked OR failed_otp_attempts >= threshold
+      // 3. SECURITY FLAGS -> blocked status
       const { count: flaggedCount } = await supabase.from('profiles').select('*', { count: 'exact', head: true })
-        .or(`status.eq.blocked,failed_otp_attempts.gte.${otpThreshold}`);
+        .eq('status', 'blocked');
       
       // 4. CREDITS USED -> sum of debits
       const { data: creditDebits } = await supabase.from('credit_transactions').select('amount').eq('type', 'debit');
       const totalDebits = creditDebits?.reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0) || 0;
+      const totalDebitsK = (totalDebits / 1000).toFixed(1);
 
       // 5. TOTAL REVENUE -> sum of successful payments (Real money)
-      // Credits granted by admin are NOT counted here as they have no payment record
       const { data: paymentsData } = await supabase.from('payments').select('amount').eq('status', 'completed');
       const totalRevenue = paymentsData?.reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0) || 0;
+      const totalRevenueK = (totalRevenue / 1000).toFixed(1);0;
 
       // Fetch Pending for UI list
       const pendingRes = await fetch('/api/admin/pending-users');
@@ -219,11 +218,11 @@ const AdminDashboard = () => {
       const { count: totalUsers } = await supabase.from('profiles').select('*', { count: 'exact', head: true });
 
       const updatedStats = initialStats.map(s => ({ ...s }));
-      updatedStats[0].value = (auditCount || 0).toString();
+      updatedStats[0].value = (searchCount || 0).toString();
       updatedStats[1].value = (nodeCount || 0).toString();
       updatedStats[2].value = (flaggedCount || 0).toString();
-      updatedStats[3].value = `₹${(totalDebits / 1000).toFixed(1)}k`;
-      updatedStats[4].value = `₹${(totalRevenue / 1000).toFixed(1)}k`;
+      updatedStats[3].value = `₹${totalDebitsK}k`;
+      updatedStats[4].value = `₹${totalRevenueK}k`;
 
       // Real User Level Distribution
       const { data: levelData } = await supabase.from('profiles').select('level');
@@ -253,7 +252,7 @@ const AdminDashboard = () => {
       setTacticalEvents([
         { time: 'T-02m', msg: `System Growth velocity: ${userGrowth}%`, type: 'growth' },
         { time: 'T-05m', msg: `Handshake Integrity optimized for node [${nodeCount || 0}]`, type: 'system' },
-        { time: 'T-12m', msg: `Credit liquidity sync completed: ₹${(totalDebits/1000).toFixed(1)}k`, type: 'credit' },
+        { time: 'T-12m', msg: `Credit liquidity sync completed: ₹${totalDebitsK}k`, type: 'credit' },
         { time: 'T-18m', msg: 'New clearance audits initialized in main terminal', type: 'security' },
         { time: 'T-24m', msg: `Latency deviation baseline: ${avgLatency}ms`, type: 'warning' },
       ]);
@@ -340,65 +339,67 @@ const AdminDashboard = () => {
             <motion.div
               initial={{ opacity: 0, y: -10 }}
               animate={{ opacity: 1, y: 0 }}
-              className="glass-panel-subtle p-8 border border-white/5 relative overflow-hidden"
+              className="glass-panel-subtle p-5 md:p-8 border border-white/5 relative overflow-hidden"
             >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-6">
-                  <div className="w-14 h-14 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center flex-shrink-0">
-                    <Shield className="w-7 h-7 text-primary" />
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
+                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 md:gap-6 w-full sm:w-auto">
+                  <div className="w-12 h-12 md:w-14 md:h-14 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center flex-shrink-0">
+                    <Shield className="w-6 h-6 md:w-7 md:h-7 text-primary" />
                   </div>
                   {isEditingProfile ? (
-                    <div className="flex flex-wrap items-center gap-4">
+                    <div className="flex flex-col gap-3 w-full sm:w-auto">
                       <input
                         value={editedName}
                         onChange={e => setEditedName(e.target.value)}
-                        className="bg-secondary/40 border border-border rounded-xl px-4 py-2.5 text-sm font-bold text-foreground outline-none focus:border-primary transition-all"
+                        className="bg-secondary/40 border border-border rounded-xl px-4 py-2 text-sm font-bold text-foreground outline-none focus:border-primary transition-all w-full"
                         placeholder="Full Name"
                       />
-                      <select
-                        value={editedDepartment}
-                        onChange={e => setEditedDepartment(e.target.value)}
-                        className="bg-secondary/40 border border-border rounded-xl px-4 py-2.5 text-[11px] font-bold font-mono text-foreground outline-none focus:border-primary transition-all"
-                      >
-                        <option value="Cyber Cell">Cyber Cell</option>
-                        <option value="Intelligence Wing">Intelligence Wing</option>
-                        <option value="Forensic Dept">Forensic Dept</option>
-                        <option value="Elite Force">Elite Force</option>
-                      </select>
-                      <input
-                        value={editedPhone}
-                        onChange={e => setEditedPhone(e.target.value)}
-                        className="bg-secondary/40 border border-border rounded-xl px-4 py-2.5 text-[11px] font-mono text-foreground outline-none focus:border-primary transition-all"
-                        placeholder="+91 XXXXX XXXXX"
-                      />
+                      <div className="flex flex-col xs:flex-row gap-2">
+                        <select
+                          value={editedDepartment}
+                          onChange={e => setEditedDepartment(e.target.value)}
+                          className="bg-secondary/40 border border-border rounded-xl px-3 py-2 text-[10px] font-bold font-mono text-foreground outline-none focus:border-primary transition-all flex-1"
+                        >
+                          <option value="Cyber Cell">Cyber Cell</option>
+                          <option value="Intelligence Wing">Intelligence Wing</option>
+                          <option value="Forensic Dept">Forensic Dept</option>
+                          <option value="Elite Force">Elite Force</option>
+                        </select>
+                        <input
+                          value={editedPhone}
+                          onChange={e => setEditedPhone(e.target.value)}
+                          className="bg-secondary/40 border border-border rounded-xl px-3 py-2 text-[10px] font-mono text-foreground outline-none focus:border-primary transition-all flex-1"
+                          placeholder="+91 XXXXX XXXXX"
+                        />
+                      </div>
                     </div>
                   ) : (
-                    <div>
-                      <p className="text-base font-black text-foreground uppercase tracking-widest leading-none">{profile?.full_name || "Master Admin"}</p>
-                      <div className="flex items-center gap-4 mt-2.5">
-                        <span className="text-[10px] font-black text-primary uppercase tracking-[0.2em] px-3 py-1 rounded-full bg-primary/10 border border-primary/20">L3 • Master Admin</span>
-                        <div className="flex items-center gap-2">
+                    <div className="space-y-2">
+                      <p className="text-sm md:text-base font-black text-foreground uppercase tracking-widest leading-none">{profile?.full_name || "Master Admin"}</p>
+                      <div className="flex flex-wrap items-center gap-2 md:gap-4">
+                        <span className="text-[8px] md:text-[10px] font-black text-primary uppercase tracking-[0.2em] px-2 md:px-3 py-1 rounded-full bg-primary/10 border border-primary/20 whitespace-nowrap">L3 • Master Admin</span>
+                        <div className="flex items-center gap-1.5">
                            <div className="w-1 h-1 rounded-full bg-primary/40" />
-                           <span className="text-[10px] text-muted-foreground font-black uppercase tracking-widest">{profile?.phone || "No phone set"}</span>
+                           <span className="text-[8px] md:text-[10px] text-muted-foreground font-black uppercase tracking-widest">{profile?.phone || "No phone set"}</span>
                         </div>
                       </div>
                     </div>
                   )}
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2 md:gap-3 w-full sm:w-auto justify-end sm:justify-start">
                   {isEditingProfile ? (
                     <>
                       <button
                         onClick={handleSaveProfile}
                         disabled={isSavingProfile}
-                        className="flex items-center gap-2 px-6 py-3 rounded-2xl bg-success/10 text-success border border-success/20 text-[10px] font-black uppercase tracking-widest hover:bg-success hover:text-black transition-all shadow-lg shadow-success/5"
+                        className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 md:px-6 py-2.5 md:py-3 rounded-xl md:rounded-2xl bg-success/10 text-success border border-success/20 text-[9px] md:text-[10px] font-black uppercase tracking-widest hover:bg-success hover:text-black transition-all shadow-lg shadow-success/5"
                       >
-                        {isSavingProfile ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                        {isSavingProfile ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
                         Save Identity
                       </button>
                       <button
                         onClick={() => setIsEditingProfile(false)}
-                        className="p-3 rounded-2xl bg-secondary/40 text-muted-foreground hover:text-foreground border border-border transition-all"
+                        className="p-2.5 md:p-3 rounded-xl md:rounded-2xl bg-secondary/40 text-muted-foreground hover:text-foreground border border-border transition-all"
                       >
                         <X className="w-4 h-4" />
                       </button>
@@ -406,9 +407,9 @@ const AdminDashboard = () => {
                   ) : (
                     <button
                       onClick={handleEditProfile}
-                      className="flex items-center gap-2 px-5 py-3 rounded-2xl bg-secondary/40 text-muted-foreground border border-border text-[10px] font-black uppercase tracking-[0.15em] hover:text-foreground hover:border-primary/40 transition-all active:scale-95"
+                      className="w-full sm:w-auto flex items-center justify-center gap-2 px-4 md:px-5 py-2.5 md:py-3 rounded-xl md:rounded-2xl bg-secondary/40 text-muted-foreground border border-border text-[9px] md:text-[10px] font-black uppercase tracking-[0.15em] hover:text-foreground hover:border-primary/40 transition-all active:scale-95"
                     >
-                      <Edit2 className="w-3.5 h-3.5" /> Edit Profile
+                      <Edit2 className="w-3 h-3 md:w-3.5 md:h-3.5" /> Edit Profile
                     </button>
                   )}
                 </div>

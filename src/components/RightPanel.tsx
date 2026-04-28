@@ -245,7 +245,7 @@ export function RightPanel() {
           <Bell className="w-3 h-3 text-primary" />
           <h4 className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">Alerts</h4>
           {adminNotifications.filter(n => !n.read).length > 0 && (
-            <span className="ml-auto w-4 h-4 rounded-full bg-destructive flex items-center justify-center text-[8px] font-bold text-white shadow-[0_0_5px_rgba(239,68,68,0.4)]">
+            <span className="ml-auto w-4 h-4 rounded-full bg-destructive flex items-center justify-center text-[7px] font-black text-white shadow-[0_0_5px_rgba(239,68,68,0.4)]">
               {adminNotifications.filter(n => !n.read).length}
             </span>
           )}

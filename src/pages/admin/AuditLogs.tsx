@@ -197,17 +197,17 @@ const AuditLogs = () => {
          </div>
 
          {/* TACTICAL ALERT BANNER */}
-         <div className="lg:col-span-3 glass-panel-subtle p-8 bg-indigo-500/5 border border-indigo-500/10 flex items-center justify-between group">
-            <div className="flex items-center gap-6">
-               <div className="w-14 h-14 rounded-2xl bg-indigo-500/10 flex items-center justify-center border border-indigo-500/20 shadow-[0_0_30px_rgba(99,102,241,0.15)] group-hover:scale-105 transition-transform">
-                  <Zap className="w-7 h-7 text-indigo-400 animate-pulse" />
+         <div className="lg:col-span-3 glass-panel-subtle p-6 md:p-8 bg-indigo-500/5 border border-indigo-500/10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6 group">
+            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 md:gap-6">
+               <div className="w-12 h-12 md:w-14 md:h-14 rounded-2xl bg-indigo-500/10 flex items-center justify-center border border-indigo-500/20 shadow-[0_0_30px_rgba(99,102,241,0.15)] group-hover:scale-105 transition-transform">
+                  <Zap className="w-6 h-6 md:w-7 md:h-7 text-indigo-400 animate-pulse" />
                </div>
                <div>
                   <div className="flex items-center gap-3">
-                     <h2 className="text-xl font-black text-white uppercase tracking-tight">Handshake Integrity</h2>
-                     <span className="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-400 text-[8px] font-black uppercase tracking-widest">L3 Monitored</span>
+                     <h2 className="text-lg md:text-xl font-black text-white uppercase tracking-tight">Handshake Integrity</h2>
+                     <span className="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-400 text-[7px] md:text-[8px] font-black uppercase tracking-widest">L3 Monitored</span>
                   </div>
-                  <p className="text-[10px] text-muted-foreground leading-relaxed mt-2 max-w-xl">
+                  <p className="text-[9px] md:text-[10px] text-muted-foreground leading-relaxed mt-2 max-w-xl">
                      Neural pathways are currently processing <span className="text-white font-bold">{liveLogs.length} recent interaction vectors</span>. 
                      {stats.failed > 0 
                         ? ` Warning: ${stats.failed} handshake anomalies detected in the last cycle.` 
@@ -215,18 +215,19 @@ const AuditLogs = () => {
                   </p>
                </div>
             </div>
-            <div className="flex flex-col items-end gap-2">
+            <div className="flex flex-row sm:flex-col items-center sm:items-end justify-between sm:justify-start w-full sm:w-auto gap-2 border-t sm:border-t-0 border-white/5 pt-4 sm:pt-0">
                <div className="flex items-center gap-2">
                   <div className="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-ping" />
-                  <span className="text-[9px] font-black text-indigo-400 uppercase tracking-[0.2em]">Matrix Live</span>
+                  <span className="text-[8px] md:text-[9px] font-black text-indigo-400 uppercase tracking-[0.2em]">Matrix Live</span>
                </div>
-               <p className="text-[8px] text-muted-foreground/40 font-mono italic">SYNC_CODE: {syncCode}</p>
+               <p className="text-[7px] md:text-[8px] text-muted-foreground/40 font-mono italic">SYNC_CODE: {syncCode}</p>
             </div>
          </div>
       </div>
 
-      <div className="glass-panel overflow-hidden border border-white/[0.03] shadow-2xl bg-black/20">
-        <div className="overflow-x-auto">
+      <div className="glass-panel overflow-hidden border border-white/[0.03] shadow-2xl bg-black/20 mx-2">
+        {/* DESKTOP TABLE VIEW */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full">
             <thead>
               <tr className="bg-white/[0.02] border-b border-white/[0.05]">
@@ -328,6 +329,52 @@ const AuditLogs = () => {
               )}
             </tbody>
           </table>
+        </div>
+
+        {/* MOBILE CARD VIEW */}
+        <div className="md:hidden p-4 space-y-4">
+          {loading ? (
+            <div className="py-20 text-center text-muted-foreground">
+               <Loader2 className="w-8 h-8 animate-spin text-indigo-400 mx-auto mb-4" />
+               <p className="text-[8px] font-black uppercase tracking-widest opacity-40">Syncing Matrix...</p>
+            </div>
+          ) : liveLogs.length === 0 ? (
+            <div className="py-20 text-center opacity-40">
+               <p className="text-[8px] font-black uppercase tracking-widest">No Interaction Vectors</p>
+            </div>
+          ) : (
+            liveLogs.map((l, i) => (
+              <motion.div 
+                key={i} 
+                initial={{ opacity: 0, x: -10 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ delay: i * 0.02 }}
+                onClick={() => { setSelectedLog(l); setIsModalOpen(true); }}
+                className="p-4 rounded-2xl bg-white/[0.03] border border-white/5 active:bg-white/[0.08] transition-all relative overflow-hidden"
+              >
+                <div className="flex items-center justify-between mb-3">
+                  <div className="flex items-center gap-3">
+                    <div className={`w-8 h-8 rounded-lg border flex items-center justify-center ${
+                      l.status === 'success' ? 'bg-emerald-500/10 border-emerald-500/20' : 'bg-rose-500/10 border-rose-500/20'
+                    }`}>
+                      {l.status === "success" ? <CheckCircle className="w-3.5 h-3.5 text-emerald-400" /> : <XCircle className="w-3.5 h-3.5 text-rose-400" />}
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-black text-white uppercase">{l.action}</p>
+                      <p className="text-[7px] font-black text-muted-foreground uppercase opacity-40">{l.time} • {l.fullDate}</p>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-[10px] font-bold text-white">{l.user}</p>
+                    <p className="text-[7px] uppercase font-black text-primary/60 tracking-widest">{l.role}</p>
+                  </div>
+                </div>
+                <div className="pl-11 py-2 border-l border-white/5">
+                   <p className="text-[10px] font-mono text-white/60 truncate">{l.details}</p>
+                </div>
+              </motion.div>
+            ))
+          )}
         </div>
       </div>
     </div>
