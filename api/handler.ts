@@ -605,7 +605,6 @@ async function handleOtpSend(req: VercelRequest, res: VercelResponse) {
 }
 
 async function handlePreLoginCheck(req: VercelRequest, res: VercelResponse) {
-  const { email, deviceId } = req.body;
   const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
   const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
@@ -617,25 +616,29 @@ async function handlePreLoginCheck(req: VercelRequest, res: VercelResponse) {
     });
   }
 
-  const email = req.body.email?.trim();
-  const { deviceId } = req.body;
+  const emailInput = req.body.email?.trim();
+  const deviceIdInput = req.body.deviceId;
 
-  if (!email) return res.status(400).json({ error: "Email required" });
+  if (!emailInput) return res.status(400).json({ error: "Email required" });
 
   const supabase = createClient(supabaseUrl!, supabaseKey!);
 
   try {
     // Check both tables for identity (Case-Insensitive)
     const [{ data: profile }, { data: adminRecord }] = await Promise.all([
-      supabase.from('profiles').select('id, is_admin, status, full_name').ilike('email', email).maybeSingle(),
-      supabase.from('admins').select('id, full_name').ilike('email', email).maybeSingle()
+      supabase.from('profiles').select('id, is_admin, status, full_name').ilike('email', emailInput),
+      supabase.from('admins').select('id, full_name').ilike('email', emailInput)
     ]);
-
-    console.log(`[AUTH_HANDSHAKE] Querying: ${email}`);
     
-    if (!profile && !adminRecord) {
+    // Convert to single objects
+    const profileData = profile?.[0];
+    const adminData = adminRecord?.[0];
+
+    console.log(`[AUTH_HANDSHAKE] Querying: ${emailInput}`);
+    
+    if (!profileData && !adminData) {
       // Check if it's a pending registration
-      const { data: pending } = await supabase.from('pending_registrations').select('id').ilike('email', email).maybeSingle();
+      const { data: pending } = await supabase.from('pending_registrations').select('id').ilike('email', emailInput).maybeSingle();
       
       if (pending) {
         return res.status(403).json({
@@ -646,7 +649,7 @@ async function handlePreLoginCheck(req: VercelRequest, res: VercelResponse) {
 
       // Check if user exists in AUTH but missing Profile (Half-registered)
       const { data: { users }, error: authErr } = await supabase.auth.admin.listUsers();
-      const authExists = users?.find(u => u.email?.toLowerCase() === email.toLowerCase());
+      const authExists = users?.find(u => u.email?.toLowerCase() === emailInput.toLowerCase());
 
       return res.status(404).json({ 
         error: "IDENT_NOT_FOUND", 
@@ -657,17 +660,17 @@ async function handlePreLoginCheck(req: VercelRequest, res: VercelResponse) {
     }
     
     // Admins bypass hardware checks
-    if (adminRecord || profile?.is_admin) return res.status(200).json({ success: true });
+    if (adminData || profileData?.is_admin) return res.status(200).json({ success: true });
 
     // Check profile status
-    if (profile?.status !== 'active') {
+    if (profileData?.status !== 'active') {
        return res.status(403).json({
           error: "IDENTITY_INACTIVE",
-          message: `Access Denied: Your account status is '${profile?.status}'. Contact admin.`
+          message: `Access Denied: Your account status is '${profileData?.status}'. Contact admin.`
        });
     }
 
-    const targetId = profile?.id;
+    const targetId = profileData?.id;
     if (!targetId) throw new Error("CRITICAL_MAPPING_FAILURE");
 
     const { data: deviceRecord, error: devError } = await supabase.from('devices').select('*').eq('user_id', targetId).maybeSingle();
@@ -676,7 +679,7 @@ async function handlePreLoginCheck(req: VercelRequest, res: VercelResponse) {
 
     if (!deviceRecord) {
       // First time registration of this hardware
-      await supabase.from('devices').insert({ user_id: profile.id, mac_address: deviceId, status: 'active' });
+      await supabase.from('devices').insert({ user_id: profileData.id, mac_address: deviceIdInput, status: 'active' });
       return res.status(200).json({ success: true });
     } 
     
@@ -687,19 +690,19 @@ async function handlePreLoginCheck(req: VercelRequest, res: VercelResponse) {
     // IDENTITY UPGRADE LOGIC:
     // If the record is the old generic 'SERVER_NODE' and we have a new 'WEB_NODE' pattern, allow the upgrade.
     const isLegacyNode = deviceRecord.mac_address === 'SERVER_NODE';
-    const isNewWebNode = String(deviceId).startsWith('WEB_NODE_');
+    const isNewWebNode = String(deviceIdInput).startsWith('WEB_NODE_');
 
     if (isLegacyNode && isNewWebNode) {
-      await supabase.from('devices').update({ mac_address: deviceId }).eq('id', deviceRecord.id);
+      await supabase.from('devices').update({ mac_address: deviceIdInput }).eq('id', deviceRecord.id);
       return res.status(200).json({ success: true, message: "Web Identity Upgraded" });
     }
 
-    if (deviceRecord.mac_address !== deviceId) {
+    if (deviceRecord.mac_address !== deviceIdInput) {
       return res.status(401).json({ 
         error: "NODE_MISMATCH", 
         message: "HARDWARE_VIOLATION: Access attempted from an unregistered node.",
         registered_node: deviceRecord.mac_address,
-        current_node: deviceId
+        current_node: deviceIdInput
       });
     }
 
