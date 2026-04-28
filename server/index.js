@@ -1080,9 +1080,26 @@ app.post('/api/admin/unbinding/request', async (req, res) => {
 app.post('/api/admin/unbinding/approved', async (req, res) => {
   try {
     const { requestId, userId } = req.body;
+    // 🛡️ HARDENED PURGE: Delete from devices and clear hardware_uid
+    await supabaseAdmin.from('devices').delete().eq('user_id', userId);
     await supabaseAdmin.from('profiles').update({ hardware_uid: null }).eq('id', userId);
     await supabaseAdmin.from('unbinding_requests').update({ status: 'approved', resolved_at: new Date().toISOString() }).eq('id', requestId);
     return res.status(200).json({ success: true });
+  } catch (err) {
+    return res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/unbind-direct', async (req, res) => {
+  try {
+    const { userId } = req.body;
+    if (!userId) return res.status(400).json({ error: 'Identity ID required' });
+    
+    // 🛡️ DIRECT REVOCATION: Atomic purge
+    await supabaseAdmin.from('devices').delete().eq('user_id', userId);
+    await supabaseAdmin.from('profiles').update({ hardware_uid: null }).eq('id', userId);
+    
+    return res.status(200).json({ success: true, message: 'Node access revoked.' });
   } catch (err) {
     return res.status(400).json({ error: err.message });
   }

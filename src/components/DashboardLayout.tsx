@@ -58,6 +58,8 @@ export function DashboardLayout() {
   const navigate = useNavigate();
   const [isLeftOpen, setIsLeftOpen] = useState(false);
   const [isRightOpen, setIsRightOpen] = useState(false);
+  const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+  const [adminNotifications, setAdminNotifications] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [currentTime, setCurrentTime] = useState(new Date());
   const { hasAccess } = useAccessControl();
@@ -76,6 +78,14 @@ export function DashboardLayout() {
         .eq('read', false);
       
       setUnreadCount(count || 0);
+
+      const { data: notifications } = await supabase
+        .from('admin_notifications')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(10);
+      
+      setAdminNotifications(notifications || []);
     };
 
     fetchUnreadCount();
@@ -168,11 +178,39 @@ export function DashboardLayout() {
       }
 
       setIsSearching(true);
-      const query = searchQuery.toLowerCase().trim();
+      const query = searchQuery.trim();
       
+      // SECURITY SHIELD: Detect and Intercept Malicious Payloads
+      const threatPatterns = [
+        /<script/i, /javascript:/i, /onerror=/i, /onload=/i, 
+        /UNION SELECT/i, /DROP TABLE/i, /DELETE FROM/i, /--/i, /;/i,
+        /\/\*/i, /\*\//i, /xp_/i
+      ];
+      
+      const isThreat = threatPatterns.some(pattern => pattern.test(query));
+      
+      if (isThreat) {
+        console.error("[SECURITY] Malicious payload detected in search vector.");
+        // Log alert to admin_notifications
+        await supabase.from('admin_notifications').insert({
+          type: 'SECURITY_THREAT',
+          node_name: 'Search Firewall',
+          reason: `High-risk payload detected from user ${profile?.id || 'Unknown'}: "${query.substring(0, 50)}..."`,
+          read: false
+        });
+        setSearchResults([{
+          type: "Security",
+          name: "THREAT INTERCEPTED",
+          subtitle: "Payload logged for administrative review",
+          icon: Shield
+        }]);
+        setIsSearching(false);
+        return;
+      }
+
       // A. Sub-Module Matches (Deep Linking)
       const subModuleMatches = subModules
-        .filter(sm => sm.name.toLowerCase().includes(query))
+        .filter(sm => sm.name.toLowerCase().includes(query.toLowerCase()))
         .map(sm => ({
           type: "Sub-Module",
           name: sm.name,
@@ -181,8 +219,9 @@ export function DashboardLayout() {
           icon: Zap
         }));
 
-      // Sanitize query for ilike filters (escape %, _, \)
-      const sanitizedQuery = query.replace(/[\\%_]/g, '\\$&');
+      const sanitizedQuery = query.toLowerCase()
+        .replace(/[\\%_]/g, '\\$&') // SQL Escape
+        .replace(/[<>]/g, ''); // Basic XSS Scrub
       const results: any[] = [];
 
       // A. Intelligent Routing Detection
@@ -395,11 +434,17 @@ export function DashboardLayout() {
     return () => clearTimeout(delayDebounceFn);
   }, [searchQuery, profile?.id, profile?.is_admin, subModules, hasAccess]);
 
-  // Click outside listener for search dropdown
+  // Click outside listener for search and notifications
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (searchRef.current && !searchRef.current.contains(event.target as Node)) {
         setSearchQuery("");
+      }
+      
+      const bellBtn = document.getElementById('notification-bell-btn');
+      const dropdown = document.getElementById('notification-dropdown');
+      if (bellBtn && dropdown && !bellBtn.contains(event.target as Node) && !dropdown.contains(event.target as Node)) {
+        setIsNotificationsOpen(false);
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
@@ -565,18 +610,88 @@ export function DashboardLayout() {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 pr-2">
+                <div className="flex items-center gap-2 pr-2 relative">
                   <button 
-                    onClick={() => setIsRightOpen(true)} 
-                    className="p-2 rounded-xl hover:bg-white/10 text-foreground relative flex-shrink-0 group transition-all active:scale-95"
+                    id="notification-bell-btn"
+                    onClick={() => setIsNotificationsOpen(!isNotificationsOpen)} 
+                    className={`p-2 rounded-xl transition-all relative flex-shrink-0 group active:scale-95 ${isNotificationsOpen ? 'bg-primary/20 text-primary' : 'hover:bg-white/10 text-foreground'}`}
                   >
                     {unreadCount > 0 && (
                       <div className="absolute top-1.5 right-1.5 w-3.5 h-3.5 bg-destructive rounded-full flex items-center justify-center text-[7px] font-black text-white shadow-[0_0_10px_#ef4444] group-hover:scale-110 transition-transform z-10 border border-black">
                         {unreadCount > 99 ? '99+' : unreadCount}
                       </div>
                     )}
-                    <Bell className="w-4.5 h-4.5" />
+                    <Bell className={`w-4.5 h-4.5 ${isNotificationsOpen ? 'animate-none' : 'group-hover:rotate-12 transition-transform'}`} />
                   </button>
+
+                  <AnimatePresence>
+                    {isNotificationsOpen && (
+                      <motion.div 
+                        id="notification-dropdown"
+                        initial={{ opacity: 0, y: 15, scale: 0.95 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: 15, scale: 0.95 }}
+                        className="absolute top-[calc(100%+12px)] right-0 w-80 bg-[#0a0a0a]/95 backdrop-blur-3xl border border-white/10 rounded-[2.5rem] shadow-[0_20px_50px_rgba(0,0,0,0.5)] overflow-hidden z-[1000]"
+                      >
+                        <div className="p-6 border-b border-white/5 flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            <Activity className="w-3.5 h-3.5 text-primary" />
+                            <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-white">Neural Alerts</h3>
+                          </div>
+                          <span className="text-[9px] font-black text-white/20 uppercase tracking-widest">{adminNotifications.length} Signal{adminNotifications.length !== 1 ? 's' : ''}</span>
+                        </div>
+
+                        <div className="max-h-[400px] overflow-y-auto cyber-scroll p-3 space-y-2">
+                          {adminNotifications.length === 0 ? (
+                            <div className="py-12 text-center opacity-30">
+                              <Bell className="w-8 h-8 mx-auto mb-3 text-white/20" />
+                              <p className="text-[9px] font-black uppercase tracking-[0.3em]">No incoming signals</p>
+                            </div>
+                          ) : (
+                            adminNotifications.map((n, i) => (
+                              <motion.button 
+                                key={n.id}
+                                initial={{ opacity: 0, x: 10 }}
+                                animate={{ opacity: 1, x: 0 }}
+                                transition={{ delay: i * 0.05 }}
+                                onClick={async () => {
+                                  const { error } = await supabase.from('admin_notifications').update({ read: true }).eq('id', n.id);
+                                  if (!error) {
+                                    setAdminNotifications(prev => prev.map(notif => notif.id === n.id ? { ...notif, read: true } : notif));
+                                    setUnreadCount(prev => Math.max(0, prev - 1));
+                                  }
+                                }}
+                                className={`w-full text-left p-4 rounded-[1.5rem] border transition-all group relative overflow-hidden ${n.read ? 'bg-black/20 border-white/5 opacity-50' : 'bg-primary/5 border-primary/20 hover:border-primary/40'}`}
+                              >
+                                {!n.read && <div className="absolute top-0 left-0 w-1 h-full bg-primary" />}
+                                <div className="flex items-center justify-between mb-2">
+                                  <span className={`text-[8px] font-black uppercase tracking-widest ${n.read ? 'text-zinc-500' : 'text-primary'}`}>
+                                    {n.type?.replace(/_/g, ' ') || 'SYSTEM ALERT'}
+                                  </span>
+                                  <span className="text-[7px] text-zinc-600 font-mono">
+                                    {new Date(n.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                  </span>
+                                </div>
+                                <p className={`text-[10px] leading-tight font-black uppercase tracking-tight ${n.read ? 'text-zinc-400' : 'text-white'}`}>
+                                  {n.node_name || 'Central Command'}
+                                </p>
+                                <p className="text-[9px] text-muted-foreground line-clamp-2 mt-1.5 font-bold">
+                                  {n.reason}
+                                </p>
+                              </motion.button>
+                            ))
+                          )}
+                        </div>
+
+                        <button 
+                          onClick={() => { navigate('/admin/audit'); setIsNotificationsOpen(false); }}
+                          className="w-full py-4 bg-white/[0.02] hover:bg-white/[0.05] border-t border-white/5 text-[9px] font-black uppercase tracking-[0.3em] text-white/40 hover:text-white transition-all"
+                        >
+                          Access Audit Logs
+                        </button>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                   
                   <div className="hidden lg:flex flex-col items-end pl-3 border-l border-white/10 h-8 justify-center min-w-[80px]">
                     <span className="text-[11px] font-mono font-bold text-white tracking-widest leading-none">

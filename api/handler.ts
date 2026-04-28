@@ -617,15 +617,21 @@ async function handlePreLoginCheck(req: VercelRequest, res: VercelResponse) {
     });
   }
 
-  const supabase = createClient(supabaseUrl, supabaseKey);
+  const email = req.body.email?.trim();
+  const { deviceId } = req.body;
+
+  if (!email) return res.status(400).json({ error: "Email required" });
+
+  const supabase = createClient(supabaseUrl!, supabaseKey!);
+
   try {
     // Check both tables for identity (Case-Insensitive)
-    const [{ data: profile, error: pError }, { data: adminRecord, error: aError }] = await Promise.all([
-      supabase.from('profiles').select('id, is_admin, status').ilike('email', email).maybeSingle(),
-      supabase.from('admins').select('id').ilike('email', email).maybeSingle()
+    const [{ data: profile }, { data: adminRecord }] = await Promise.all([
+      supabase.from('profiles').select('id, is_admin, status, full_name').ilike('email', email).maybeSingle(),
+      supabase.from('admins').select('id, full_name').ilike('email', email).maybeSingle()
     ]);
 
-    console.log(`[AUTH] Checking: ${email}`);
+    console.log(`[AUTH_HANDSHAKE] Querying: ${email}`);
     
     if (!profile && !adminRecord) {
       // Check if it's a pending registration
@@ -634,13 +640,19 @@ async function handlePreLoginCheck(req: VercelRequest, res: VercelResponse) {
       if (pending) {
         return res.status(403).json({
           error: "IDENTITY_PENDING_APPROVAL",
-          message: "Identity Verification Required. Please wait for Central Command approval."
+          message: "Identity Verification Required. Central Command is reviewing your credentials."
         });
       }
 
+      // Check if user exists in AUTH but missing Profile (Half-registered)
+      const { data: { users }, error: authErr } = await supabase.auth.admin.listUsers();
+      const authExists = users?.find(u => u.email?.toLowerCase() === email.toLowerCase());
+
       return res.status(404).json({ 
         error: "IDENT_NOT_FOUND", 
-        message: `Identity not recognized by Central Command. [Debug: P:${!!profile} A:${!!adminRecord}]` 
+        message: authExists 
+          ? `Identity exists in Mainframe but Profile is missing. Please contact Admin to re-sync your account.`
+          : `Identity not recognized by Central Command. Please ensure you have completed the registration protocol.`
       });
     }
     

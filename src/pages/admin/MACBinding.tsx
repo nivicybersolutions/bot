@@ -13,6 +13,12 @@ const MACBinding = () => {
   const [bindings, setBindings] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
+  const [confirmConfig, setConfirmConfig] = useState<{
+    isOpen: boolean;
+    title: string;
+    message: string;
+    onConfirm: () => void;
+  }>({ isOpen: false, title: "", message: "", onConfirm: () => {} });
 
   const fetchRequests = async () => {
     try {
@@ -105,23 +111,30 @@ const MACBinding = () => {
   };
 
   const handleManualUnbind = async (userId: string, name: string) => {
-    if (!confirm(`MANUAL REVOCATION: Unbind hardware for ${name}?`)) return;
-    
-    const toastId = toast.loading("Revoking Node Access...");
-    try {
-      const res = await fetch('/api/admin/unbind-direct', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId })
-      });
-      const data = await res.json();
-      if (data.error) throw new Error(data.error);
+    const targetName = name || "IDENT_UNKNOWN";
+    setConfirmConfig({
+      isOpen: true,
+      title: "SIGNAL_REVOCATION",
+      message: `Unbind hardware for identity: ${targetName}?`,
+      onConfirm: async () => {
+        const toastId = toast.loading("Revoking Node Access...");
+        try {
+          const res = await fetch('/api/admin/unbind-direct', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ userId })
+          });
+          const data = await res.json();
+          if (data.error) throw new Error(data.error);
 
-      toast.success(`NODE REVOKED: ${name} is now unbound.`, { id: toastId });
-      refreshAll();
-    } catch (err: any) {
-      toast.error(`REVOCATION FAILED: ${err.message}`, { id: toastId });
-    }
+          toast.success(`NODE REVOKED: ${targetName} is now unbound.`, { id: toastId });
+          refreshAll();
+        } catch (err: any) {
+          toast.error(`REVOCATION FAILED: ${err.message}`, { id: toastId });
+        }
+        setConfirmConfig(prev => ({ ...prev, isOpen: false }));
+      }
+    });
   };
 
   const filteredBindings = (bindings || []).filter(b => {
@@ -297,6 +310,53 @@ const MACBinding = () => {
            ))}
         </div>
       </section>
+      {/* NEURAL CONFIRMATION MATRIX */}
+      <AnimatePresence>
+        {confirmConfig.isOpen && (
+          <div className="fixed inset-0 z-[100] flex items-center justify-center p-6">
+            <motion.div 
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setConfirmConfig(prev => ({ ...prev, isOpen: false }))}
+              className="absolute inset-0 bg-black/80 backdrop-blur-sm"
+            />
+            <motion.div 
+              initial={{ opacity: 0, scale: 0.9, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.9, y: 20 }}
+              className="relative w-full max-w-md bg-[#111118] border border-white/10 rounded-[2.5rem] overflow-hidden shadow-[0_0_100px_rgba(0,0,0,0.8)]"
+            >
+              <div className="p-8 text-center">
+                 <div className="w-20 h-20 rounded-3xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center mx-auto mb-6 shadow-[0_0_40px_rgba(244,63,94,0.1)]">
+                    <Unplug className="w-10 h-10 text-rose-500" />
+                 </div>
+                 <h2 className="text-xl font-black text-white uppercase tracking-tighter mb-2">{confirmConfig.title}</h2>
+                 <p className="text-xs text-zinc-400 font-medium leading-relaxed mb-10 px-4">
+                   {confirmConfig.message}
+                   <br />
+                   <span className="text-[10px] text-rose-500/60 font-black uppercase tracking-widest mt-2 block">Warning: This action is irreversible</span>
+                 </p>
+
+                 <div className="flex flex-col gap-3">
+                    <button 
+                      onClick={confirmConfig.onConfirm}
+                      className="h-14 w-full rounded-2xl bg-rose-500 text-white text-[11px] font-black uppercase tracking-[0.2em] hover:bg-rose-600 transition-all shadow-[0_0_30px_rgba(244,63,94,0.3)]"
+                    >
+                       Confirm Revocation
+                    </button>
+                    <button 
+                      onClick={() => setConfirmConfig(prev => ({ ...prev, isOpen: false }))}
+                      className="h-14 w-full rounded-2xl bg-white/5 text-zinc-400 text-[10px] font-black uppercase tracking-[0.2em] hover:bg-white/10 hover:text-white transition-all"
+                    >
+                       Abort Command
+                    </button>
+                 </div>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

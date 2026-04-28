@@ -9,7 +9,7 @@ import GlobalBackground from "@/components/GlobalBackground";
 import { getHardwareId } from "@/lib/device";
 import logo from "@/assets/logo.png";
 
-type AuthMode = "login" | "register";
+type AuthMode = "login" | "register" | "forgot" | "reset";
 
 const Login = () => {
   const [mode, setMode] = useState<AuthMode>("login");
@@ -34,9 +34,16 @@ const Login = () => {
   const [ncsId, setNcsId] = useState("");
   const [idProof, setIdProof] = useState<File | null>(null);
   const [nodeId, setNodeId] = useState<string>("");
+  const [loginError, setLoginError] = useState<{ title: string; message: string } | null>(null);
 
   useEffect(() => {
     getHardwareId().then(setNodeId);
+    
+    // Check for recovery mode in URL
+    const searchParams = new URLSearchParams(window.location.search);
+    if (searchParams.get("mode") === "reset" || window.location.hash.includes("type=recovery")) {
+      setMode("reset");
+    }
   }, []);
 
   // Redirect if already authenticated - WITH HANDSHAKE PROTECTION
@@ -162,6 +169,9 @@ const Login = () => {
       setResendTimer(60);
       toast.success("Identity Challenged. Awaiting 6-digit code.", { id: toastId });
     } catch (error: any) {
+      setIsHandshaking(false);
+      await supabase.auth.signOut();
+
       if (error?.message === 'NODE_MISMATCH') {
          toast.error("HARDWARE VIOLATION", { 
            id: toastId, 
@@ -186,10 +196,16 @@ const Login = () => {
            }
          });
       } else {
-         toast.error(error?.message || "Protocol Error", { id: toastId });
+        const errorMsg = error?.message || "Protocol Error";
+        if (errorMsg === "Invalid login credentials") {
+          setLoginError({ title: "LOGIN FAILED", message: "Identity check failed. Verify credentials." });
+        } else if (errorMsg.includes("PENDING_APPROVAL")) {
+          setLoginError({ title: "ACCESS DENIED", message: "Identity Pending Admin Approval." });
+        } else {
+          setLoginError({ title: "SYSTEM ERROR", message: errorMsg });
+        }
+        toast.dismiss(toastId);
       }
-      setIsHandshaking(false);
-      await logout();
     } finally {
       setIsProcessing(false);
     }
@@ -306,6 +322,44 @@ const Login = () => {
       setIsProcessing(false);
     }
   };
+  
+  const handleForgotPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!email) return toast.error("Enter your email address.");
+    setIsProcessing(true);
+    const toastId = toast.loading("Initiating identity recovery...");
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: window.location.origin + '/login?mode=reset',
+      });
+      if (error) throw error;
+      toast.success("RECOVERY DISPATCHED", { id: toastId, description: "Check your email for the reset link." });
+      setMode("login");
+    } catch (err: any) {
+      toast.error("RECOVERY FAILED", { id: toastId, description: err.message });
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const handleUpdatePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (password.length < 6) return toast.error("Passcode must be 6+ characters.");
+    setIsProcessing(true);
+    const toastId = toast.loading("Encrypting new credentials...");
+    try {
+      const { error } = await supabase.auth.updateUser({ password });
+      if (error) throw error;
+      toast.success("IDENTITY RESTORED", { id: toastId, description: "New passcode accepted. You may now login." });
+      setMode("login");
+      // Clean URL
+      window.history.replaceState({}, document.title, window.location.pathname);
+    } catch (err: any) {
+      toast.error("RESTORATION FAILED", { id: toastId, description: err.message });
+    } finally {
+      setIsProcessing(false);
+    }
+  };
 
     const nextStep = () => {
       if (step === 1 && (!fullName || !email || !phone)) return toast.error("Complete mandatory fields.");
@@ -404,10 +458,43 @@ const Login = () => {
                     Create New Account
                   </button>
                   <div className="w-1 h-1 rounded-full bg-white/10" />
-                  <button className="text-[9px] font-black text-white/40 hover:text-white transition-colors uppercase tracking-[0.2em]" >
+                  <button onClick={() => setMode("forgot")} className="text-[9px] font-black text-white/40 hover:text-white transition-colors uppercase tracking-[0.2em]" >
                     Forgot Passcode
                   </button>
                 </div>
+              </motion.div>
+            ) : mode === "forgot" ? (
+              <motion.div key="forgot" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-6" >
+                <form onSubmit={handleForgotPassword} className="space-y-5">
+                  <div className="space-y-2">
+                    <label className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Identity Matrix (Email)</label>
+                    <div className="relative group">
+                      <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
+                      <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="mail@mainframe.intel" className="w-full bg-black/60 rounded-2xl pl-12 pr-4 py-4 text-xs text-white placeholder:text-muted-foreground/30 outline-none border border-white/5 focus:border-primary/40 transition-all font-mono" required />
+                    </div>
+                  </div>
+                  <motion.button whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }} type="submit" disabled={isProcessing} className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] flex items-center justify-center gap-3 shadow-[0_0_30px_rgba(182,230,206,0.2)] disabled:opacity-50" >
+                    {isProcessing ? <RefreshCcw className="w-4 h-4 animate-spin" /> : "Request Reset"}
+                  </motion.button>
+                  <button type="button" onClick={() => setMode("login")} className="w-full text-[9px] font-black text-white/40 hover:text-white transition-colors uppercase tracking-[0.2em] pt-2" >
+                    Back to Login
+                  </button>
+                </form>
+              </motion.div>
+            ) : mode === "reset" ? (
+              <motion.div key="reset" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-6" >
+                <form onSubmit={handleUpdatePassword} className="space-y-5">
+                  <div className="space-y-2">
+                    <label className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">New Access Passcode</label>
+                    <div className="relative group">
+                      <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
+                      <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" className="w-full bg-black/60 rounded-2xl pl-12 pr-4 py-4 text-xs text-white placeholder:text-muted-foreground/30 outline-none border border-white/5 focus:border-primary/40 transition-all font-mono" required />
+                    </div>
+                  </div>
+                  <motion.button whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }} type="submit" disabled={isProcessing} className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] flex items-center justify-center gap-3 shadow-[0_0_30px_rgba(182,230,206,0.2)] disabled:opacity-50" >
+                    {isProcessing ? <RefreshCcw className="w-4 h-4 animate-spin" /> : "Update Passcode"}
+                  </motion.button>
+                </form>
               </motion.div>
             ) : (
               <motion.div key="register" initial="hidden" animate="visible" exit="exit" className="space-y-6" >
@@ -533,6 +620,68 @@ const Login = () => {
           <p className="text-[7px] text-white/50 mt-1 font-bold">Node Hardware ID: {nodeId || 'CALCULATING...'}</p>
         </div>
       </motion.div>
+
+      {/* Login Failure Modal */}
+      <AnimatePresence>
+        {loginError && (
+          <motion.div 
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
+            onClick={() => setLoginError(null)}
+          >
+            <motion.div 
+              initial={{ scale: 0.9, opacity: 0, y: 20 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              exit={{ scale: 0.9, opacity: 0, y: 20 }}
+              className="w-full max-w-[400px] bg-[#0a0a0a]/90 border border-red-500/10 rounded-[3rem] p-10 text-center shadow-[0_0_100px_rgba(239,68,68,0.1)] relative overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Tactical Scanning Effect */}
+              <motion.div 
+                animate={{ y: [-300, 300] }}
+                transition={{ duration: 4, repeat: Infinity, ease: "linear" }}
+                className="absolute inset-0 w-full h-[1px] bg-red-500/10 z-0"
+              />
+
+              <div className="relative mb-8 flex justify-center z-10">
+                <motion.div 
+                  initial={{ scale: 0 }}
+                  animate={{ scale: 1 }}
+                  transition={{ type: "spring", damping: 12, stiffness: 200 }}
+                  className="w-20 h-20 rounded-full border-2 border-red-500/20 flex items-center justify-center bg-red-500/5 shadow-[0_0_30px_rgba(239,68,68,0.1)]"
+                >
+                  <svg className="w-10 h-10 text-red-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round">
+                    <motion.line 
+                      initial={{ pathLength: 0 }}
+                      animate={{ pathLength: 1 }}
+                      transition={{ duration: 0.4, delay: 0.2 }}
+                      x1="18" y1="6" x2="6" y2="18" 
+                    />
+                    <motion.line 
+                      initial={{ pathLength: 0 }}
+                      animate={{ pathLength: 1 }}
+                      transition={{ duration: 0.4, delay: 0.4 }}
+                      x1="6" y1="6" x2="18" y2="18" 
+                    />
+                  </svg>
+                </motion.div>
+              </div>
+
+              <h2 className="text-2xl font-black text-white uppercase tracking-tighter mb-2 z-10">{loginError.title}</h2>
+              <p className="text-[10px] text-white/40 font-bold uppercase tracking-[0.2em] leading-relaxed mb-10 z-10">{loginError.message}</p>
+
+              <button 
+                onClick={() => setLoginError(null)}
+                className="w-full bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 text-red-500 py-4 rounded-2xl font-black text-[9px] uppercase tracking-[0.4em] transition-all z-10"
+              >
+                Dismiss Signal
+              </button>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };
