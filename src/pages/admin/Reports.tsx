@@ -99,6 +99,7 @@ const Reports = () => {
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<any>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const otpThreshold = 3; // Number of failed attempts before flagging as critical
 
   const fetchAllData = async (force = false) => {
     setLoading(true);
