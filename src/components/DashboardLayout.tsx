@@ -575,7 +575,13 @@ export function DashboardLayout() {
                                     key={i}
                                     onClick={() => { 
                                       if (res.path && (res.type === 'Subject' || res.type === 'Staff')) {
-                                        window.open(res.path, '_blank');
+                                        if (profile?.is_admin) {
+                                          window.open(res.path, '_blank');
+                                        } else {
+                                          toast.error("ACCESS DENIED", { 
+                                            description: "Neural clearance insufficient for dossier access." 
+                                          });
+                                        }
                                       } else {
                                         navigate(res.path || "/");
                                       }

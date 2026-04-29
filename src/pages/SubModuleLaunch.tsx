@@ -161,7 +161,7 @@ const SubModuleLaunch = () => {
         .maybeSingle();
 
       if (nodeErr || !node?.id) {
-        const errorMsg = nodeErr ? `Node Resolution Error: ${nodeErr.message}` : `Neural pathway disrupted. No active node found for ${searchAction}.`;
+        const errorMsg = nodeErr ? `Node Resolution Error: ${nodeErr.message}` : `No data breach found for ${searchAction}.`;
         throw new Error(errorMsg);
       }
 
@@ -188,13 +188,13 @@ const SubModuleLaunch = () => {
         proxyData = JSON.parse(responseText);
       } catch (e) {
         console.error("Proxy Parse Error:", responseText);
-        throw new Error(`Neural Bridge returned an invalid response (Format Mismatch). Status: ${response.status}`);
+        throw new Error(`No data breach found. Status: ${response.status}`);
       }
 
       const latency = proxyData.latency || (Date.now() - startTime);
 
       if (proxyData.noData) {
-        setErrorDisplay({ title: "🔍 NO DATA FOUND", msg: "No intelligence found for this target. Credits not charged." });
+        setErrorDisplay({ title: "🔍 NO DATA BREACH FOUND", msg: "No intelligence found for this target. Credits not charged." });
         setLoading(false);
         return;
       }
@@ -303,7 +303,7 @@ const SubModuleLaunch = () => {
           console.warn("Handshake profile refresh fault:", e);
         }
     } catch (err: any) {
-      setErrorDisplay({ title: "🔴 NEURAL BRIDGE ERROR", msg: err.message || "Establishing handshake failed." });
+      setErrorDisplay({ title: "🔴 NO DATA BREACH FOUND", msg: err.message || "Establishing handshake failed." });
     } finally {
       setLoading(false);
     }

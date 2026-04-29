@@ -90,11 +90,18 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
     setPreviewTheme(null);
     
     try {
-      await supabase
+      const { error } = await supabase
         .from('site_config')
-        .upsert({ key: 'site-theme', value: t }, { onConflict: 'key' });
+        .upsert({ 
+          key: 'site-theme', 
+          value: t,
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'key' });
+      
+      if (error) throw error;
     } catch (err) {
       console.error("Failed to save theme to Supabase:", err);
+      throw err;
     }
   };
 

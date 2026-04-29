@@ -9,7 +9,7 @@ import { useAuth } from "@/contexts/AuthContext";
 
 const initialStats = [
   { label: "Intel Queries", value: "0", icon: Search, change: "Total Volume" },
-  { label: "Active Nodes", value: "0", icon: Activity, change: "Live Sync" },
+  { label: "Active Users", value: "0", icon: Activity, change: "Live Sync" },
   { label: "Security Flags", value: "0", icon: ShieldAlert, change: "Action Required" },
   { label: "Credits Used", value: "0", icon: Database, change: "Consumption" },
   { label: "Total Revenue", value: "₹0.0k", icon: Wallet, change: "System Income" },
@@ -122,7 +122,7 @@ const AdminDashboard = () => {
       const otpThreshold = (secConfig?.value as any)?.attempts || 3;      // 1. INTEL QUERIES -> search_history count (Real searches)
       const { count: searchCount } = await supabase.from('search_history').select('*', { count: 'exact', head: true });
       
-      // 2. ACTIVE NODES -> api_nodes live count
+      // 2. ACTIVE USERS -> api_nodes live count
       const { count: nodeCount } = await supabase.from('api_nodes').select('*', { count: 'exact', head: true }).eq('status', 'live');
       
       // 3. SECURITY FLAGS -> blocked status
@@ -597,7 +597,7 @@ const AdminDashboard = () => {
                  <div className="space-y-6 overflow-y-auto max-h-[400px] pr-2 no-scrollbar">
                     <div className="space-y-2 border-l border-primary/20 pl-4 py-1">
                        <p className="text-[9px] font-black text-primary uppercase tracking-widest">Handshake Integrity</p>
-                       <p className="text-xs text-muted-foreground leading-relaxed">System has successfully validated <span className="text-white font-bold">124 active nodes</span>. All neural pathways reporting nominal stability.</p>
+                       <p className="text-xs text-muted-foreground leading-relaxed">System has successfully validated <span className="text-white font-bold">124 active users</span>. All neural pathways reporting nominal stability.</p>
                        <p className="text-[8px] text-muted-foreground/40 font-mono">TIMESTAMP: {new Date().toLocaleTimeString()}</p>
                     </div>
                     <div className="space-y-2 border-l border-white/10 pl-4 py-1">

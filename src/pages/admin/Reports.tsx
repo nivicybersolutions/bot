@@ -463,7 +463,7 @@ const Reports = () => {
           const summaryRows = [
             ['METRIC', 'VALUE', 'STATUS'],
             ['Total Queries', formatNum(data.summary.totalQueries), 'STABLE'],
-            ['Active Nodes', data.summary.activeNodes, 'LIVE'],
+            ['Active Users', data.summary.activeNodes, 'LIVE'],
             ['Security Flags', data.summary.securityFlags, data.summary.securityFlags > 0 ? 'ALERT' : 'NOMINAL'],
             ['Credits Consumed', formatNum(data.summary.creditsUsed), 'NORMAL']
           ];
@@ -568,7 +568,7 @@ const Reports = () => {
        {/* 🏙️ TOP HUD SUMMARY */}
        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
           <ReportCard title="Intel Queries" value={formatNum(summary.totalQueries)} change={summary.today.searches.change.val} icon={Search} color="text-primary" delay={0} trendUp={summary.today.searches.change.up} />
-          <ReportCard title="Active Nodes" value={formatNum(summary.activeNodes)} change="LIVE" icon={Activity} color="text-indigo-400" delay={0.05} trendUp={true} />
+          <ReportCard title="Active Users" value={formatNum(summary.activeNodes)} change="LIVE" icon={Activity} color="text-indigo-400" delay={0.05} trendUp={true} />
           <ReportCard title="Security Flags" value={formatNum(summary.securityFlags)} change={summary.securityFlags > 0 ? "ALERT" : "NOMINAL"} icon={ShieldAlert} color={summary.securityFlags > 0 ? "text-destructive" : "text-success"} delay={0.1} trendUp={summary.securityFlags === 0} />
           <ReportCard title="Credits Used" value={formatNum(summary.creditsUsed)} change={summary.today.credits.change.val} icon={Database} color="text-amber-400" delay={0.15} trendUp={!summary.today.credits.change.up} />
        </div>
@@ -745,7 +745,7 @@ const Reports = () => {
                        </div>
                        <div className="text-center">
                           <p className="text-[14px] font-black text-white group-hover:text-primary transition-colors">{summary.activeNodes}</p>
-                          <p className="text-[7px] text-muted-foreground uppercase tracking-widest">Active Nodes</p>
+                          <p className="text-[7px] text-muted-foreground uppercase tracking-widest">Active Users</p>
                        </div>
                        <div className="text-center">
                           <p className="text-[14px] font-black text-white group-hover:text-indigo-400 transition-colors">₹{rev.total > 1000 ? (rev.total/1000).toFixed(1) + 'k' : rev.total}</p>

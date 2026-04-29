@@ -560,7 +560,8 @@ async function handleUnbindingApproved(req: VercelRequest, res: VercelResponse) 
   const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
   try {
     await supabase.from('devices').delete().eq('user_id', userId);
-    await supabase.from('profiles').update({ hardware_uid: null }).eq('id', userId);
+    // Reset failed attempts as well during unbinding
+    await supabase.from('profiles').update({ failed_otp_attempts: 0 }).eq('id', userId);
     await supabase.from('unbinding_requests').update({ status: 'approved', resolved_at: new Date().toISOString() }).eq('id', requestId);
     return res.status(200).json({ success: true });
   } catch (err: any) { return res.status(400).json({ error: err.message }); }
@@ -571,7 +572,7 @@ async function handleManualUnbind(req: VercelRequest, res: VercelResponse) {
   const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
   try {
     await supabase.from('devices').delete().eq('user_id', userId);
-    await supabase.from('profiles').update({ hardware_uid: null }).eq('id', userId);
+    await supabase.from('profiles').update({ failed_otp_attempts: 0 }).eq('id', userId);
     return res.status(200).json({ success: true });
   } catch (err: any) { return res.status(400).json({ error: err.message }); }
 }
