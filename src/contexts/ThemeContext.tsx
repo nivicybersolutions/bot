@@ -65,16 +65,25 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
   useEffect(() => {
     const fetchTheme = async () => {
       try {
+        // Check local cache first for immediate UI responsiveness
+        const cachedTheme = localStorage.getItem('intel_site_theme_cache');
+        if (cachedTheme) {
+          try {
+            setTheme(JSON.parse(cachedTheme));
+          } catch (e) {}
+        }
+
         const { data } = await Promise.race([
           supabase.from('site_config').select('value').eq('key', 'site-theme').maybeSingle(),
-          new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout")), 3000))
+          new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout")), 10000))
         ]) as any;
 
         if (data?.value) {
           setTheme(data.value as Theme);
+          localStorage.setItem('intel_site_theme_cache', JSON.stringify(data.value));
         }
       } catch (err) {
-        console.warn("[THEME] DB handshake timeout, using default theme.");
+        console.warn("[THEME] DB handshake timeout, using cached/default theme.");
       }
     };
     fetchTheme();

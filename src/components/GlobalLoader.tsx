@@ -24,7 +24,6 @@ const GlobalLoader = ({ onComplete }: { onComplete: () => void }) => {
       setProgress(prev => {
         if (prev >= 100) {
           clearInterval(loader);
-          onComplete(); // Fire immediately
           return 100;
         }
         return prev + increment;
@@ -44,6 +43,15 @@ const GlobalLoader = ({ onComplete }: { onComplete: () => void }) => {
       clearInterval(statusInterval);
     };
   }, []);
+
+  useEffect(() => {
+    if (progress >= 100) {
+      const timer = setTimeout(() => {
+        onComplete();
+      }, 100);
+      return () => clearTimeout(timer);
+    }
+  }, [progress, onComplete]);
 
   return (
     <div className="fixed inset-0 z-[9999] bg-black flex flex-col items-center justify-center overflow-hidden">

@@ -1,11 +1,7 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient } from '@supabase/supabase-js';
-import { google } from 'googleapis';
 import { Readable } from 'stream';
-import fs from 'fs';
-import path from 'path';
 import crypto from 'crypto';
-import Razorpay from 'razorpay';
 
 // --- HELPERS ---
 
@@ -139,7 +135,7 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
     let primaryFailed = false;
 
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 30000);
+    const timeout = setTimeout(() => controller.abort(), 12000); // Reduce to 12s for faster failover
 
     try {
       const primaryRes = await fetch(primaryUrl, { 
@@ -171,7 +167,7 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
           const backupBody = resolveBody(node.body_template, input, node.backup_key || node.key);
 
           const backupController = new AbortController();
-          const backupTimeout = setTimeout(() => backupController.abort(), 30000);
+          const backupTimeout = setTimeout(() => backupController.abort(), 12000); // Reduce to 12s
           
           const backupRes = await fetch(backupUrl, { 
             method: node.method || 'GET',
@@ -537,6 +533,7 @@ async function handleSystemLogs(req: VercelRequest, res: VercelResponse) {
 async function handleUploadVerification(req: VercelRequest, res: VercelResponse) {
   const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
   const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const google = require('googleapis').google;
   const googleCredsRaw = process.env.GOOGLE_SERVICE_ACCOUNT_KEY;
   const folderId = process.env.GOOGLE_DRIVE_FOLDER_ID;
   if (!supabaseUrl || !supabaseServiceKey || !googleCredsRaw) return res.status(500).json({ error: 'Missing env vars' });
@@ -582,8 +579,18 @@ async function handleManualUnbind(req: VercelRequest, res: VercelResponse) {
   const { userId } = req.body;
   const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
   try {
+    // 1. Purge hardware bindings
     await supabase.from('devices').delete().eq('user_id', userId);
-    await supabase.from('profiles').update({ failed_otp_attempts: 0 }).eq('id', userId);
+    
+    // 2. Reset security flags and failed attempts
+    await supabase.from('profiles').update({ 
+      failed_otp_attempts: 0,
+      status: 'active' // Ensure user is not locked out
+    }).eq('id', userId);
+    
+    // 3. Clear any pending unbinding requests for this user
+    await supabase.from('unbinding_requests').delete().eq('user_id', userId);
+    
     return res.status(200).json({ success: true });
   } catch (err: any) { return res.status(400).json({ error: err.message }); }
 }
@@ -636,11 +643,16 @@ async function handlePreLoginCheck(req: VercelRequest, res: VercelResponse) {
   const supabase = createClient(supabaseUrl!, supabaseKey!);
 
   try {
-    // Check both tables for identity (Case-Insensitive)
-    const [{ data: profile }, { data: adminRecord }] = await Promise.all([
+    // PHASE 1: Verify Identity (ilike for case-insensitive resilience)
+    const [{ data: profile, error: pErr }, { data: adminRecord, error: aErr }] = await Promise.all([
       supabase.from('profiles').select('id, is_admin, status, full_name').ilike('email', emailInput),
       supabase.from('admins').select('id, full_name').ilike('email', emailInput)
     ]);
+    
+    if (pErr || aErr) {
+       console.error("[AUTH_FAULT] DB Query Error:", pErr || aErr);
+       return res.status(500).json({ error: "DB_HANDSHAKE_FAILED", message: "Mainframe query aborted by database driver." });
+    }
     
     // Convert to single objects
     const profileData = profile?.[0];
@@ -659,8 +671,14 @@ async function handlePreLoginCheck(req: VercelRequest, res: VercelResponse) {
         });
       }
 
-      // Check if user exists in AUTH but missing Profile (Half-registered)
-      const { data: { users }, error: authErr } = await supabase.auth.admin.listUsers();
+      // Last ditch effort: Check Auth table directly if profile sync failed
+      // Adding a 5s timeout to listUsers to prevent hanging the whole login flow
+      const { data, error: authErr } = await Promise.race([
+        supabase.auth.admin.listUsers(),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("AUTH_LIST_TIMEOUT")), 5000))
+      ]) as any;
+      
+      const users = data?.users || [];
       const authExists = users?.find(u => u.email?.toLowerCase() === emailInput.toLowerCase());
 
       return res.status(404).json({ 
@@ -726,12 +744,33 @@ async function handlePreLoginCheck(req: VercelRequest, res: VercelResponse) {
 }
 
 async function handleCreateOrder(req: VercelRequest, res: VercelResponse) {
-  const { amount, currency = 'INR', receipt = 'receipt_' + Date.now() } = req.body;
+  const Razorpay = require('razorpay');
+  const { amount, credits, type, currency = 'INR', receipt = 'receipt_' + Date.now() } = req.body;
   const instance = new Razorpay({ key_id: process.env.RAZORPAY_KEY_ID!, key_secret: process.env.RAZORPAY_KEY_SECRET! });
+  const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+  const token = req.headers.authorization?.split(' ')[1];
+  const { data: { user } } = await supabase.auth.getUser(token!);
+  
+  if (!user) return res.status(401).json({ error: 'Unauthorized' });
+
   try {
     const order = await instance.orders.create({ amount: Math.round(Number(amount) * 100), currency, receipt });
+    
+    // Create a pending record immediately to track the attempt
+    await supabase.from('payments').insert({
+      user_id: user.id,
+      amount: amount,
+      credits_added: credits || 0,
+      plan_name: type,
+      razorpay_order_id: order.id,
+      status: 'pending'
+    });
+
     return res.status(200).json(order);
-  } catch (error: any) { return res.status(500).json({ error: 'Failed to create order' }); }
+  } catch (error: any) { 
+    console.error("[PAYMENT] Order Creation Error:", error);
+    return res.status(500).json({ error: 'Failed to create order' }); 
+  }
 }
 
 async function handleVerifyPayment(req: VercelRequest, res: VercelResponse) {
@@ -745,7 +784,31 @@ async function handleVerifyPayment(req: VercelRequest, res: VercelResponse) {
   try {
     if (plan.credits) await supabase.rpc('add_credits', { p_user_id: user.id, p_amount: plan.credits });
     else if (plan.monthlyCredits) await supabase.rpc('activate_subscription', { p_user_id: user.id, p_level: plan.level, p_bonus_credits: plan.monthlyCredits });
-    await supabase.from('payments').insert({ user_id: user.id, amount: plan.price, credits_added: plan.credits || plan.monthlyCredits || 0, plan_name: plan.label || plan.type, status: 'completed', razorpay_payment_id, razorpay_order_id });
+    
+    // Update the existing pending record to completed
+    await supabase.from('payments')
+      .update({ 
+        status: 'completed', 
+        razorpay_payment_id: razorpay_payment_id 
+      })
+      .eq('razorpay_order_id', razorpay_order_id);
+      
+    return res.status(200).json({ success: true });
+  } catch (error: any) { return res.status(500).json({ error: error.message }); }
+}
+
+async function handlePaymentFailure(req: VercelRequest, res: VercelResponse) {
+  const { razorpay_order_id, razorpay_payment_id, error_code, error_description } = req.body;
+  const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+  
+  try {
+    await supabase.from('payments')
+      .update({ 
+        status: 'failed', 
+        razorpay_payment_id: razorpay_payment_id || null 
+      })
+      .eq('razorpay_order_id', razorpay_order_id);
+      
     return res.status(200).json({ success: true });
   } catch (error: any) { return res.status(500).json({ error: error.message }); }
 }
@@ -786,6 +849,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (cleanPath === '/api/auth/pre-login-check') return handlePreLoginCheck(req, res);
   if (cleanPath === '/api/payments/create-order') return handleCreateOrder(req, res);
   if (cleanPath === '/api/payments/verify-payment') return handleVerifyPayment(req, res);
+  if (cleanPath === '/api/payments/record-failure') return handlePaymentFailure(req, res);
 
   // Fallback to Express app (if configured in vercel.json, but here as a code fallback)
   // Note: Since this is a serverless function, we can't easily "fall back" to another file 

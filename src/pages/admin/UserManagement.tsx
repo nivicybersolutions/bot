@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Search, MoreVertical, Shield, ShieldAlert, Loader2, Plus, X, UserPlus, UserCheck, ShieldCheck, Trash2, Ban, Edit2, Key, Database, Eye, EyeOff, Phone, Mail, Building2, Zap, ChevronRight } from "lucide-react";
+import { Search, MoreVertical, Shield, ShieldAlert, Loader2, Plus, X, User, UserPlus, UserCheck, ShieldCheck, Trash2, Ban, Edit2, Key, Database, Eye, EyeOff, Phone, Mail, Building2, Zap, ChevronRight } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -264,14 +264,156 @@ const UserManagement = () => {
         {isModalOpen && (
           <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setIsModalOpen(false)} className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
-             <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }} className="bg-card w-full max-w-lg p-8 rounded-[2.5rem] border border-white/10 relative z-10">
-                <form onSubmit={activeTab === 'subjects' ? handleAddUser : handleCreateAdmin} className="space-y-4">
-                   <h2 className="text-xl font-bold mb-4">{activeTab === 'subjects' ? 'Register New Subject' : 'Grant Master Authority'}</h2>
-                   <input required placeholder="Full Name" value={activeTab === 'subjects' ? newUser.full_name : newAdmin.full_name} onChange={e => activeTab === 'subjects' ? setNewUser({...newUser, full_name: e.target.value}) : setNewAdmin({...newAdmin, full_name: e.target.value})} className="w-full bg-secondary/30 border border-border rounded-2xl px-4 py-3 text-xs" />
-                   <input required type="email" placeholder="Email Matrix" value={activeTab === 'subjects' ? newUser.email : newAdmin.email} onChange={e => activeTab === 'subjects' ? setNewUser({...newUser, email: e.target.value}) : setNewAdmin({...newAdmin, email: e.target.value})} className="w-full bg-secondary/30 border border-border rounded-2xl px-4 py-3 text-xs" />
-                   <input required type="password" placeholder="Secure Passkey" value={activeTab === 'subjects' ? newUser.password : newAdmin.password} onChange={e => activeTab === 'subjects' ? setNewUser({...newUser, password: e.target.value}) : setNewAdmin({...newAdmin, password: e.target.value})} className="w-full bg-secondary/30 border border-border rounded-2xl px-4 py-3 text-xs" />
-                   <button type="submit" disabled={submitting} className="w-full py-4 bg-primary text-black rounded-2xl text-[10px] font-black uppercase tracking-widest">{submitting ? "Processing..." : "Confirm Activation"}</button>
-                </form>
+             <motion.div 
+               initial={{ opacity: 0, scale: 0.9, y: 20 }} 
+               animate={{ opacity: 1, scale: 1, y: 0 }} 
+               exit={{ opacity: 0, scale: 0.9, y: 20 }} 
+               className="bg-[#050505]/90 backdrop-blur-3xl w-full max-w-xl p-0 rounded-[2.5rem] border border-white/10 relative z-10 overflow-hidden shadow-[0_0_100px_rgba(0,0,0,1)]"
+             >
+                {/* Decorative scanning line */}
+                <div className="absolute top-0 left-0 w-full h-[2px] bg-gradient-to-r from-transparent via-primary to-transparent animate-[scan_3s_linear_infinite] opacity-50" />
+                
+                <div className="p-10">
+                   <form onSubmit={activeTab === 'subjects' ? handleAddUser : handleCreateAdmin} className="space-y-8">
+                      <div className="flex items-center justify-between mb-2">
+                         <div className="flex items-center gap-5">
+                            <div className={`w-16 h-16 rounded-2xl flex items-center justify-center relative group ${activeTab === 'subjects' ? 'bg-primary/5 border border-primary/20' : 'bg-destructive/5 border border-destructive/20'}`}>
+                               <div className={`absolute inset-0 rounded-2xl blur-xl opacity-20 group-hover:opacity-40 transition-opacity ${activeTab === 'subjects' ? 'bg-primary' : 'bg-destructive'}`} />
+                               {activeTab === 'subjects' ? <UserPlus className="w-8 h-8 text-primary" /> : <ShieldCheck className="w-8 h-8 text-destructive" />}
+                            </div>
+                            <div>
+                               <h2 className="text-2xl font-black text-white uppercase tracking-[-0.02em] leading-none">
+                                  {activeTab === 'subjects' ? 'Identity Onboarding' : 'Authority Grant'}
+                               </h2>
+                               <div className="flex items-center gap-2 mt-2">
+                                  <div className={`w-1.5 h-1.5 rounded-full animate-pulse ${activeTab === 'subjects' ? 'bg-primary' : 'bg-destructive'}`} />
+                                  <p className="text-[10px] text-muted-foreground uppercase font-black tracking-[0.3em]">Sector {activeTab === 'subjects' ? 'Alpha-9' : 'Sigma-X'}</p>
+                               </div>
+                            </div>
+                         </div>
+                         <button 
+                           type="button"
+                           onClick={() => setIsModalOpen(false)} 
+                           className="w-10 h-10 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-muted-foreground hover:text-white hover:bg-white/10 transition-all"
+                         >
+                            <X className="w-5 h-5" />
+                         </button>
+                      </div>
+
+                      <div className="space-y-6">
+                         {/* Name Field */}
+                         <div className="relative group">
+                            <label className="absolute -top-2.5 left-5 px-2 bg-[#0a0a0a] text-[9px] font-black text-muted-foreground uppercase tracking-widest z-10 group-focus-within:text-primary transition-colors">Legal Identity</label>
+                            <div className="relative">
+                               <User className="absolute left-5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
+                               <input 
+                                  required 
+                                  placeholder="Enter Full Name..." 
+                                  value={activeTab === 'subjects' ? newUser.full_name : newAdmin.full_name} 
+                                  onChange={e => activeTab === 'subjects' ? setNewUser({...newUser, full_name: e.target.value}) : setNewAdmin({...newAdmin, full_name: e.target.value})} 
+                                  className="w-full bg-white/[0.03] border border-white/10 rounded-2xl pl-14 pr-6 py-5 text-sm font-bold text-white outline-none focus:border-primary/40 focus:bg-primary/[0.02] transition-all placeholder:text-muted-foreground/30" 
+                               />
+                            </div>
+                         </div>
+                         
+                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                            {/* Email Field */}
+                            <div className="relative group">
+                               <label className="absolute -top-2.5 left-5 px-2 bg-[#0a0a0a] text-[9px] font-black text-muted-foreground uppercase tracking-widest z-10 group-focus-within:text-primary transition-colors">Communication Matrix</label>
+                               <div className="relative">
+                                  <Mail className="absolute left-5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
+                                  <input 
+                                     required 
+                                     type="email" 
+                                     placeholder="agent@matrix.gov" 
+                                     value={activeTab === 'subjects' ? newUser.email : newAdmin.email} 
+                                     onChange={e => activeTab === 'subjects' ? setNewUser({...newUser, email: e.target.value}) : setNewAdmin({...newAdmin, email: e.target.value})} 
+                                     className="w-full bg-white/[0.03] border border-white/10 rounded-2xl pl-14 pr-6 py-5 text-sm font-bold text-white outline-none focus:border-primary/40 focus:bg-primary/[0.02] transition-all placeholder:text-muted-foreground/30" 
+                                  />
+                               </div>
+                            </div>
+                            {/* Phone Field */}
+                            <div className="relative group">
+                               <label className="absolute -top-2.5 left-5 px-2 bg-[#0a0a0a] text-[9px] font-black text-muted-foreground uppercase tracking-widest z-10 group-focus-within:text-primary transition-colors">Neural Link (Phone)</label>
+                               <div className="relative">
+                                  <Phone className="absolute left-5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
+                                  <input 
+                                     required 
+                                     type="tel" 
+                                     placeholder="+91 XXXXX XXXXX" 
+                                     value={activeTab === 'subjects' ? newUser.phone : newAdmin.phone} 
+                                     onChange={e => activeTab === 'subjects' ? setNewUser({...newUser, phone: e.target.value}) : setNewAdmin({...newAdmin, phone: e.target.value})} 
+                                     className="w-full bg-white/[0.03] border border-white/10 rounded-2xl pl-14 pr-6 py-5 text-sm font-bold text-white outline-none focus:border-primary/40 focus:bg-primary/[0.02] transition-all placeholder:text-muted-foreground/30" 
+                                  />
+                               </div>
+                            </div>
+                         </div>
+
+                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                            {/* Password Field */}
+                            <div className="relative group">
+                               <label className="absolute -top-2.5 left-5 px-2 bg-[#0a0a0a] text-[9px] font-black text-muted-foreground uppercase tracking-widest z-10 group-focus-within:text-primary transition-colors">Access Key (Passkey)</label>
+                               <div className="relative">
+                                  <Key className="absolute left-5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
+                                  <input 
+                                     required 
+                                     type="password" 
+                                     placeholder="••••••••" 
+                                     value={activeTab === 'subjects' ? newUser.password : newAdmin.password} 
+                                     onChange={e => activeTab === 'subjects' ? setNewUser({...newUser, password: e.target.value}) : setNewAdmin({...newAdmin, password: e.target.value})} 
+                                     className="w-full bg-white/[0.03] border border-white/10 rounded-2xl pl-14 pr-6 py-5 text-sm font-bold text-white outline-none focus:border-primary/40 focus:bg-primary/[0.02] transition-all placeholder:text-muted-foreground/30" 
+                                  />
+                               </div>
+                            </div>
+                            
+                            {activeTab === 'subjects' && (
+                               <div className="relative group">
+                                  <label className="absolute -top-2.5 left-5 px-2 bg-[#0a0a0a] text-[9px] font-black text-muted-foreground uppercase tracking-widest z-10 group-focus-within:text-primary transition-colors">Clearance Level</label>
+                                  <div className="relative">
+                                     <Shield className="absolute left-5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
+                                     <select
+                                        value={newUser.level}
+                                        onChange={(e) => setNewUser({...newUser, level: parseInt(e.target.value)})}
+                                        className="w-full bg-white/[0.03] border border-white/10 rounded-2xl pl-14 pr-10 py-5 text-[10px] font-black uppercase tracking-widest text-primary outline-none focus:border-primary/40 focus:bg-primary/[0.02] transition-all appearance-none cursor-pointer"
+                                     >
+                                        <option value={1} className="bg-[#050505]">Field Agent (L1)</option>
+                                        <option value={2} className="bg-[#050505]">Special Officer (L2)</option>
+                                        <option value={3} className="bg-[#050505]">Master Admin (L3)</option>
+                                     </select>
+                                     <div className="absolute right-5 top-1/2 -translate-y-1/2 pointer-events-none">
+                                        <ChevronRight className="w-4 h-4 text-muted-foreground rotate-90" />
+                                     </div>
+                                  </div>
+                               </div>
+                            )}
+                         </div>
+                      </div>
+
+                      <div className="pt-4">
+                         <button 
+                            type="submit" 
+                            disabled={submitting} 
+                            className={`w-full py-6 rounded-2xl text-xs font-black uppercase tracking-[0.4em] transition-all flex items-center justify-center gap-4 relative overflow-hidden group ${activeTab === 'subjects' ? 'bg-primary text-black' : 'bg-destructive text-white'}`}
+                         >
+                            <div className="absolute inset-0 bg-white/20 translate-x-[-100%] group-hover:translate-x-[100%] transition-transform duration-700" />
+                            {submitting ? (
+                               <>
+                                  <Loader2 className="w-5 h-5 animate-spin" />
+                                  <span>Establishing Link...</span>
+                               </>
+                            ) : (
+                               <>
+                                  {activeTab === 'subjects' ? <Zap className="w-4 h-4 fill-current" /> : <ShieldAlert className="w-4 h-4" />}
+                                  <span>{activeTab === 'subjects' ? 'Authorize Identity' : 'Establish Authority'}</span>
+                               </>
+                            )}
+                         </button>
+                         <p className="text-[8px] text-center text-muted-foreground uppercase font-bold tracking-[0.2em] mt-6 opacity-30">
+                            Secure encryption active • Hardware ID will be mapped upon first login
+                         </p>
+                      </div>
+                   </form>
+                </div>
              </motion.div>
           </div>
         )}

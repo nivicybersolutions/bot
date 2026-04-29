@@ -99,7 +99,7 @@ const Login = () => {
 
       if (error) throw error;
 
-      setResendTimer(60);
+      setResendTimer(10);
       toast.success("Identity Challenged. New code dispatched.", { id: toastId });
     } catch (error: any) {
       toast.error(error?.message || "Protocol Failure", { id: toastId });
@@ -119,17 +119,20 @@ const Login = () => {
 
     setIsProcessing(true);
     setIsHandshaking(true); // Lock the redirect
-    const toastId = toast.loading("Validating primary credentials...");
+    const toastId = toast.loading("Initiating identity handshake...", { duration: 60000 });
 
     try {
       const macAddress = nodeId || await getHardwareId();
+      console.log(`[AUTH] Target Node: ${macAddress}`);
 
       // TIMEOUT PROTECTION: Prevent infinite hang if backend/supabase is down
       const handshakeTimeout = new Promise((_, reject) => 
-        setTimeout(() => reject(new Error("HANDSHAKE_TIMEOUT: The identity server is not responding.")), 15000)
+        setTimeout(() => reject(new Error("HANDSHAKE_TIMEOUT: Protocol exceeded 30s. Check network link.")), 30000)
       );
 
-      // PHASE 1 + PHASE 2 (parallel)
+      // PHASE 1: Authenticate + Hardware Check (Parallel)
+      toast.loading("Validating credentials & hardware signature...", { id: toastId });
+      
       const [authRes, checkRes] = await Promise.race([
         Promise.all([
           supabase.auth.signInWithPassword({ email, password }),
@@ -137,7 +140,13 @@ const Login = () => {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ email, deviceId: macAddress, mac_address: macAddress, hardware_id: macAddress })
-          }).then(res => res.json().then(data => ({ ok: res.ok, status: res.status, data })))
+          }).then(async res => {
+            if (!res.ok) {
+              const data = await res.json().catch(() => ({ error: 'Network Error' }));
+              return { ok: false, status: res.status, data };
+            }
+            return { ok: true, status: res.status, data: await res.json() };
+          })
         ]),
         handshakeTimeout as Promise<any>
       ]);
@@ -166,7 +175,7 @@ const Login = () => {
       if (error) throw error;
 
       setIsOtpMode(true);
-      setResendTimer(60);
+      setResendTimer(10);
       toast.success("Identity Challenged. Awaiting 6-digit code.", { id: toastId });
     } catch (error: any) {
       setIsHandshaking(false);
@@ -232,23 +241,8 @@ const Login = () => {
       
       // MARK HANDSHAKE COMPLETE
       sessionStorage.setItem("intel_handshake_complete", "true");
+      setIsOtpMode(false); // Clear OTP mode to allow normal redirect
       setIsHandshaking(false); // Release the redirect lock
-      
-      const [{ data: adminData }, { data: profileData }, { data: accessData }] = await Promise.race([
-        Promise.all([
-          supabase.from("admins").select("*").eq("id", data.user.id).maybeSingle(),
-          supabase.from("profiles").select("*").eq("id", data.user.id).maybeSingle(),
-          supabase.from("access_control").select("*")
-        ]),
-        new Promise<any[]>((_, reject) => setTimeout(() => reject(new Error("fetchProfile Handshake Timeout (10s)")), 10000))
-      ]);
-      
-      const isSystemAdmin = !!adminData || profileData?.is_admin;
-      if (profileData || adminData) {
-        navigate(isSystemAdmin ? "/admin" : "/dashboard", { replace: true });
-      } else {
-        window.location.reload();
-      }
     } catch (error: any) {
       toast.error(error?.message || "Invalid OTP", { id: toastId });
     } finally {

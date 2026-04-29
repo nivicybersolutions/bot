@@ -76,14 +76,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     initAuth();
 
-    // FAILSAFE: Force the loading screen to disappear after 15 seconds 
+    // FAILSAFE: Force the loading screen to disappear after 30 seconds 
     // to prevent infinite loading screens on extremely slow production networks.
     const failSafeTimer = setTimeout(() => {
-      if (isMounted) {
-        console.warn("[AUTH] Handshake Timeout: Forcing UI visibility.");
+      if (isMounted && isLoading) {
+        console.warn("[AUTH] Handshake Protocol Timeout: Forcing UI visibility after 30s hang.");
         setIsLoading(false);
       }
-    }, 15000);
+    }, 30000);
 
     const { data: { subscription: authSubscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
       try {
@@ -198,7 +198,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!user) return;
 
     let timeoutId: ReturnType<typeof setTimeout>;
-    const TIMEOUT_DURATION = 5 * 60 * 1000; // 5 minutes
+    const TIMEOUT_DURATION = 30 * 60 * 1000; // 30 minutes
 
     const resetTimer = () => {
       if (timeoutId) clearTimeout(timeoutId);

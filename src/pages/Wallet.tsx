@@ -151,14 +151,51 @@ const WalletPage = () => {
           color: "#00FFA3"
         },
         modal: {
-          ondismiss: () => {
+          ondismiss: async () => {
             setIsProcessing(false);
             toast.dismiss(toastId);
+            toast.error("Payment Handshake Terminated by Agent.");
+            
+            try {
+              await fetch('/api/payments/record-failure', {
+                method: 'POST',
+                headers: { 
+                  'Content-Type': 'application/json',
+                  'Authorization': `Bearer ${token}`
+                },
+                body: JSON.stringify({
+                  razorpay_order_id: order.id,
+                  status: 'failed'
+                })
+              });
+            } catch (e) {}
           }
         }
       };
 
       const rzp = new (window as any).Razorpay(options);
+      
+      rzp.on('payment.failed', async (response: any) => {
+        toast.error("Handshake Failed: " + (response.error.description || "Transaction Declined"), { id: toastId });
+        setIsProcessing(false);
+        
+        try {
+          await fetch('/api/payments/record-failure', {
+            method: 'POST',
+            headers: { 
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${token}`
+            },
+            body: JSON.stringify({
+              razorpay_order_id: order.id,
+              razorpay_payment_id: response.error.metadata?.payment_id,
+              error_code: response.error.code,
+              error_description: response.error.description
+            })
+          });
+        } catch (e) {}
+      });
+
       rzp.open();
 
     } catch (err: any) {

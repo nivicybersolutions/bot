@@ -169,6 +169,9 @@ const SubModuleLaunch = () => {
       const startTime = Date.now();
       const deviceId = await getHardwareId();
       
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 25000); // 25s failsafe
+
       const response = await fetch('/api/execute', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -178,8 +181,10 @@ const SubModuleLaunch = () => {
           userId: profile?.id,
           caseId: caseId || null,
           deviceId
-        })
+        }),
+        signal: controller.signal
       });
+      clearTimeout(timeoutId);
 
       let proxyData: any;
       const responseText = await response.text();
