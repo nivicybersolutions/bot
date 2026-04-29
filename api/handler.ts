@@ -433,17 +433,28 @@ async function handleListSubjects(req: VercelRequest, res: VercelResponse) {
   const supabase = createClient(supabaseUrl!, supabaseServiceKey!);
   const { level } = req.query;
   
-  // Filter for regular users only (not admins)
-  let query = supabase
-    .from('profiles')
-    .select('*')
-    .eq('is_admin', false)
-    .order('created_at', { ascending: false });
+  try {
+    // Get all admin IDs to exclude them from subjects
+    const { data: admins } = await supabase.from('admins').select('id');
+    const adminIds = admins?.map(a => a.id) || [];
 
-  if (level && level !== 'all') query = query.eq('level', parseInt(level as string));
-  const { data, error } = await query;
-  if (error) return res.status(500).json({ error: error.message });
-  return res.status(200).json(data || []);
+    let query = supabase
+      .from('profiles')
+      .select('*')
+      .order('created_at', { ascending: false });
+
+    if (adminIds.length > 0) {
+      query = query.not('id', 'in', adminIds);
+    }
+
+    if (level && level !== 'all') query = query.eq('level', parseInt(level as string));
+    
+    const { data, error } = await query;
+    if (error) throw error;
+    return res.status(200).json(data || []);
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
 }
 
 async function handlePendingUsers(req: VercelRequest, res: VercelResponse) {

@@ -251,7 +251,7 @@ const AdminDashboard = () => {
 
       setTacticalEvents([
         { time: 'T-02m', msg: `System Growth velocity: ${userGrowth}%`, type: 'growth' },
-        { time: 'T-05m', msg: `Handshake Integrity optimized for node [${nodeCount || 0}]`, type: 'system' },
+        { time: 'T-05m', msg: `Handshake Integrity optimized for active users [${nodeCount || 0}]`, type: 'system' },
         { time: 'T-12m', msg: `Credit liquidity sync completed: ₹${totalDebitsK}k`, type: 'credit' },
         { time: 'T-18m', msg: 'New clearance audits initialized in main terminal', type: 'security' },
         { time: 'T-24m', msg: `Latency deviation baseline: ${avgLatency}ms`, type: 'warning' },
@@ -457,7 +457,7 @@ const AdminDashboard = () => {
                       </div>
                       <div>
                          <h3 className="text-[11px] font-black text-foreground uppercase tracking-[0.2em]">Intelligence Growth Velocity</h3>
-                         <p className="text-[8px] text-muted-foreground font-black uppercase tracking-widest mt-0.5 opacity-60">Real-time Node Expansion Matrix</p>
+                         <p className="text-[8px] text-muted-foreground font-black uppercase tracking-widest mt-0.5 opacity-60">Real-time User Expansion Matrix</p>
                       </div>
                    </div>
                  </div>

@@ -76,11 +76,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     initAuth();
 
-    // FAILSAFE: Force the loading screen to disappear after 6 seconds 
-    // to prevent infinite loading screens on slow production networks.
+    // FAILSAFE: Force the loading screen to disappear after 15 seconds 
+    // to prevent infinite loading screens on extremely slow production networks.
     const failSafeTimer = setTimeout(() => {
-      if (isMounted) setIsLoading(false);
-    }, 6000);
+      if (isMounted) {
+        console.warn("[AUTH] Handshake Timeout: Forcing UI visibility.");
+        setIsLoading(false);
+      }
+    }, 15000);
 
     const { data: { subscription: authSubscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
       try {
@@ -230,15 +233,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const fetchProfile = async (userId: string) => {
     try {
-      // Execute a single simultaneous fetch for profile data and permissions without explicit FK setup
-      const [{ data: adminData }, { data: profileData }, { data: accessData }] = await Promise.race([
-        Promise.all([
-          supabase.from("admins").select("*").eq("id", userId).maybeSingle(),
-          supabase.from("profiles").select("*").eq("id", userId).maybeSingle(),
-          supabase.from("access_control").select("*")
-        ]),
-        new Promise<any[]>((_, reject) => setTimeout(() => reject(new Error("fetchProfile Handshake Timeout (10s)")), 10000))
+      // Execute resilient simultaneous fetch for profile data and permissions
+      const [adminRes, profileRes, accessRes] = await Promise.all([
+        supabase.from("admins").select("*").eq("id", userId).maybeSingle(),
+        supabase.from("profiles").select("*").eq("id", userId).maybeSingle(),
+        supabase.from("access_control").select("*")
       ]);
+
+      const adminData = adminRes.data;
+      const profileData = profileRes.data;
+      const accessData = accessRes.data;
 
       let finalProfile: DatabaseProfile | null = null;
       let finalPermissions: Record<string, boolean> = {};

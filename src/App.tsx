@@ -68,6 +68,11 @@ const ProtectedGuard = ({ children }: { children: React.ReactNode }) => {
   if (isLoading) {
     return <GlobalLoader onComplete={() => {}} />;
   }
+
+  // Handle case where user is authenticated but profile is still being fetched (resilience)
+  if (user && !profile) {
+    return <GlobalLoader onComplete={() => {}} />;
+  }
   
   if (!user || !profile) {
     return <Navigate to="/login" replace />;

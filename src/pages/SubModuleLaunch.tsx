@@ -216,7 +216,7 @@ const SubModuleLaunch = () => {
       
       // NEW: Explicit Failure Detection for Node-Level Errors
       if (executionData && (executionData.status === 'failed' || executionData.status === 'error' || executionData.success === false)) {
-        throw new Error(executionData.message || "Intelligence vector reported a handshake failure.");
+        throw new Error(executionData.message || "No data breach found for this target.");
       }
 
       // Multi-layer unpacking loop - Hoist the actual payload
@@ -250,7 +250,7 @@ const SubModuleLaunch = () => {
       let finalDossier = executionData;
       if (typeof executionData !== 'object' || executionData === null) {
         finalDossier = { 
-          "Extracted Intelligence": executionData || "No readable data found in this vector."
+          "Extracted Intelligence": executionData || "No data breach found for this target."
         };
       } else {
         // Final scrub of any remaining meta fields at the current level
@@ -263,7 +263,7 @@ const SubModuleLaunch = () => {
         
         // If we ONLY have meta keys after scrubbing, it means there's no real data
         if (Object.keys(meat).length === 0) {
-           throw new Error("No intelligence found in this vector. Node returned metadata only.");
+           throw new Error("No data breach found for this target.");
         }
         
         finalDossier = meat;
