@@ -250,7 +250,7 @@ const MACBinding = () => {
                  <MonitorSmartphone className="w-7 h-7 text-indigo-400" />
               </div>
               <div>
-                 <h1 className="text-2xl font-black text-white uppercase tracking-tight">Operational Node Bindings</h1>
+                 <h1 className="text-2xl font-black text-white uppercase tracking-tight">Operational Device Bindings</h1>
                  <p className="text-[10px] text-muted-foreground uppercase font-black tracking-[0.4em] mt-1.5 opacity-40">Active Hardware-Identity Mappings</p>
               </div>
            </div>
@@ -270,7 +270,7 @@ const MACBinding = () => {
            {loading ? (
               <div className="py-20 text-center glass-panel">
                  <Loader2 className="w-10 h-10 animate-spin text-indigo-400 mx-auto mb-4 opacity-40" />
-                 <p className="text-[9px] font-black uppercase tracking-[0.5em] text-muted-foreground opacity-30">Indexing Neural Nodes...</p>
+                 <p className="text-[9px] font-black uppercase tracking-[0.5em] text-muted-foreground opacity-30">Indexing Active Devices...</p>
               </div>
            ) : filteredBindings.length === 0 ? (
               <div className="py-20 text-center glass-panel">
@@ -304,7 +304,7 @@ const MACBinding = () => {
                   onClick={() => handleManualUnbind(bind.user_id, bind.profiles?.full_name)}
                   className="h-12 px-6 rounded-2xl bg-white/5 hover:bg-rose-500/10 text-zinc-500 hover:text-rose-500 border border-white/5 hover:border-rose-500/20 text-[10px] font-black uppercase tracking-widest transition-all flex items-center gap-2 group/btn"
                 >
-                   <Link2Off size={14} className="group-hover/btn:rotate-12 transition-transform" /> Revoke Node
+                   <Link2Off size={14} className="group-hover/btn:rotate-12 transition-transform" /> Revoke Device
                 </button>
              </motion.div>
            ))}

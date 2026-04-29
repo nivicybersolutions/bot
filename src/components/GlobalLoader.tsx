@@ -16,28 +16,28 @@ const GlobalLoader = ({ onComplete }: { onComplete: () => void }) => {
   ];
 
   useEffect(() => {
-    const duration = 3500;
-    const interval = 50;
+    const duration = 800;
+    const interval = 30;
     const increment = (100 / (duration / interval));
 
     const loader = setInterval(() => {
       setProgress(prev => {
         if (prev >= 100) {
           clearInterval(loader);
-          setTimeout(onComplete, 800);
+          onComplete(); // Fire immediately
           return 100;
         }
         return prev + increment;
       });
     }, interval);
 
-    // Dynamic Status Update
+    // Dynamic Status Update - Faster for better flow
     const statusInterval = setInterval(() => {
       setStatus(prev => {
-        const nextIdx = statusMessages.indexOf(prev) + 1;
-        return statusMessages[nextIdx] || statusMessages[statusMessages.length - 1];
+        const nextIdx = (statusMessages.indexOf(prev) + 1) % statusMessages.length;
+        return statusMessages[nextIdx];
       });
-    }, 700);
+    }, 200);
 
     return () => {
       clearInterval(loader);

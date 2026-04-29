@@ -165,7 +165,8 @@ export function DashboardLayout() {
   }, [location.pathname]);
 
   useEffect(() => {
-    const timer = setTimeout(() => setIsLoading(false), 1800);
+    // DOM Settle Period
+    const timer = setTimeout(() => setIsLoading(false), 100);
     return () => clearTimeout(timer);
   }, []);
 

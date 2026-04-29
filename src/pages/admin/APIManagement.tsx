@@ -125,7 +125,7 @@ const APIManagement = () => {
             setIsSyncing(null);
             toast.success(`PULSE NOMINAL: ${node.name} active at ${totalLatency}ms`);
             fetchData();
-        }, 1000);
+        }, 100);
     } catch (e: any) {
         if (isMountedRef.current) {
           setIsSyncing(null);

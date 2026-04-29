@@ -303,7 +303,7 @@ const SubModuleLaunch = () => {
           console.warn("Handshake profile refresh fault:", e);
         }
     } catch (err: any) {
-      setErrorDisplay({ title: "🔴 NO DATA BREACH FOUND", msg: err.message || "Establishing handshake failed." });
+      setErrorDisplay({ title: "🔴 NO DATA BREACH FOUND", msg: "No intelligence records matched this target in the current sector." });
     } finally {
       setLoading(false);
     }

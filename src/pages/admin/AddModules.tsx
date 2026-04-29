@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { Plus, Trash2, Save, Cpu, Layers, Layout, ChevronRight, Search, Type, Palette, Globe, Shield, Box, Smartphone, Hash, Database, Zap, ArrowLeft, Loader2, Mail, Phone, Car, Building2, Wrench, Edit2, X } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { supabase } from "@/lib/supabase";
@@ -91,15 +91,16 @@ const AddModules = () => {
   // Editing State
   const [editingSubId, setEditingSubId] = useState<string | null>(null);
   const [editSubData, setEditSubData] = useState<{ name: string; cost: number }>({ name: "", cost: 0 });
+  const isMountedRef = useMemo(() => ({ current: true }), []);
 
   useEffect(() => {
-    let isMounted = true;
+    isMountedRef.current = true;
     const interval = setInterval(() => {
-      if (isMounted) fetchData();
+      if (isMountedRef.current) fetchData();
     }, 15000);
     fetchData();
     return () => {
-      isMounted = false;
+      isMountedRef.current = false;
       clearInterval(interval);
     };
   }, []);
@@ -483,7 +484,11 @@ const AddModules = () => {
                                       <button 
                                         onClick={() => {
                                           toast.info(`TEST PULSE: Initiating handshake for ${sub.name}...`);
-                                          setTimeout(() => toast.success(`PULSE NOMINAL: Sub-module vector active.`), 1000);
+                                          setTimeout(() => {
+                                            if (!isMountedRef.current) return;
+                                            toast.success(`PULSE NOMINAL: Sub-module vector active.`);
+                                            fetchData();
+                                          }, 100);
                                         }}
                                         className="w-9 h-9 flex items-center justify-center text-zinc-600 hover:text-amber-400 hover:bg-amber-400/5 rounded-xl transition-all"
                                         title="Test Pulse"

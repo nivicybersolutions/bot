@@ -78,6 +78,25 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
       }
     };
     fetchTheme();
+
+    // REAL-TIME SYNC: Subscribe to theme changes
+    const channel = supabase
+      .channel('site-theme-sync')
+      .on('postgres_changes', { 
+        event: 'UPDATE', 
+        schema: 'public', 
+        table: 'site_config',
+        filter: "key=eq.site-theme"
+      }, (payload) => {
+        if (payload.new && payload.new.value) {
+          setTheme(payload.new.value as Theme);
+        }
+      })
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
   }, []);
 
   // Apply committed theme only (Ignore preview for global application)

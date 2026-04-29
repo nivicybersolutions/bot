@@ -54,7 +54,7 @@ export function LeftPanel() {
     // Synchronize skeleton timing with dashboard
     const timer = setTimeout(() => {
       setIsLoading(false);
-    }, 1800);
+    }, 100);
     return () => clearTimeout(timer);
   }, []);
 

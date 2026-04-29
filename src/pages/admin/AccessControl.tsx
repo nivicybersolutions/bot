@@ -7,7 +7,7 @@ import { toast } from "sonner";
 const AccessControl = () => {
   const navigate = useNavigate();
   const [isBypassActive, setIsBypassActive] = useState(false);
-  const [clearingNodes, setClearingNodes] = useState(false);
+  const [clearingSessions, setClearingSessions] = useState(false);
 
   const handleBypassToggle = () => {
     setIsBypassActive(!isBypassActive);
@@ -15,11 +15,11 @@ const AccessControl = () => {
   };
 
   const handleGlobalFlush = () => {
-    setClearingNodes(true);
+    setClearingSessions(true);
     setTimeout(() => {
-        setClearingNodes(false);
+        setClearingSessions(false);
         toast.error("MASTER OVERRIDE: Global Session Tokens Flushed.");
-    }, 1500);
+    }, 100);
   };
 
   return (
@@ -46,7 +46,7 @@ const AccessControl = () => {
             <div className="absolute -top-4 -right-4 p-4 opacity-5"><Lock className="w-24 h-24" /></div>
             <h3 className="text-[11px] font-black text-foreground uppercase tracking-[0.2em] mb-6 flex items-center gap-3"><Key className="w-3.5 h-3.5 text-primary" /> Master Bypass</h3>
             <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-widest leading-relaxed mb-8 opacity-40">
-                hardware node access without Tier-2 MAC verification. 
+                hardware device access without Tier-2 MAC verification. 
                 <span className="block mt-1 text-destructive/40 italic">Emergency forensic recovery only.</span>
             </p>
             <button onClick={handleBypassToggle} className={`w-full py-4 rounded-2xl text-[11px] font-black uppercase tracking-[0.3em] transition-all flex items-center justify-center gap-3 ${isBypassActive ? 'bg-destructive text-white shadow-lg' : 'bg-primary text-black shadow-lg shadow-primary/10'}`}>
@@ -63,9 +63,9 @@ const AccessControl = () => {
                 revoke active handshakes and force global re-auth. 
                 <span className="block mt-1 text-primary/40 italic">Disconnects all field agents instantly.</span>
             </p>
-            <button onClick={handleGlobalFlush} disabled={clearingNodes} className="w-full py-4 rounded-2xl bg-white/5 border border-white/10 text-muted-foreground font-black uppercase tracking-[0.2em] hover:bg-destructive hover:text-white hover:border-transparent transition-all flex items-center justify-center gap-3 group">
-                {clearingNodes ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldAlert className="w-4 h-4 group-hover:animate-pulse" />}
-                {clearingNodes ? 'Flushing...' : 'Execute Flush'}
+            <button onClick={handleGlobalFlush} disabled={clearingSessions} className="w-full py-4 rounded-2xl bg-white/5 border border-white/10 text-muted-foreground font-black uppercase tracking-[0.2em] hover:bg-destructive hover:text-white hover:border-transparent transition-all flex items-center justify-center gap-3 group">
+                {clearingSessions ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldAlert className="w-4 h-4 group-hover:animate-pulse" />}
+                {clearingSessions ? 'Flushing...' : 'Execute Flush'}
             </button>
          </motion.div>
       </div>

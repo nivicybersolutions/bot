@@ -23,7 +23,7 @@ export function AgentWorkspace() {
       // Auto-route based on type
       if (searchType === "Phone") navigate("/phone-intel/universal-intel");
       if (searchType === "Vehicle") navigate("/vehicle-intel/rc-advanced");
-    }, 1500);
+    }, 100);
   };
 
   const activeTargets = [

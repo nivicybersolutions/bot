@@ -61,7 +61,7 @@ const Register = () => {
         setStep("upload");
         setIsProcessing(false);
         toast.success("PHONE VERIFIED: Handshake Status Green.");
-    }, 1000);
+    }, 100);
   };
 
   const handleUpload = async () => {

@@ -9,10 +9,11 @@ const Dashboard = () => {
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    // Simulate API / Database Fetching for 2 seconds to show off the skeleton UI
+    // We can set this to false almost immediately, 
+    // letting sub-components manage their own granular loading states.
     const timer = setTimeout(() => {
       setIsLoading(false);
-    }, 2000);
+    }, 100);
     return () => clearTimeout(timer);
   }, []);
 

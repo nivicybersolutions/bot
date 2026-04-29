@@ -684,7 +684,7 @@ const Reports = () => {
            
             {/* AGENT CLEARANCE PROFILE */}
             <motion.div initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} className="glass-panel-subtle p-7 border border-white/5 bg-black/10 rounded-[2rem] h-[350px]">
-               <SectionHeader icon={Users} title="Agent Clearance Profile" subtitle="Organizational Node Distribution" color="text-muted-foreground" />
+               <SectionHeader icon={Users} title="Agent Clearance Profile" subtitle="Organizational Agent Distribution" color="text-muted-foreground" />
                <div className="w-full h-52">
                   <ResponsiveContainer width="100%" height="100%">
                      <BarChart data={agentData}>
@@ -758,7 +758,7 @@ const Reports = () => {
            </motion.div>
 
            <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} className="glass-panel-subtle p-8 border border-white/5 bg-black/20 rounded-[2rem] space-y-6">
-              <SectionHeader icon={Activity} title="System Health Vectors" subtitle="Real-time Node Performance Matrix" color="text-indigo-400" />
+              <SectionHeader icon={Activity} title="System Health Vectors" subtitle="Real-time System Performance Matrix" color="text-indigo-400" />
               <div className="space-y-4 text-xs">
                  <div className="flex items-center justify-between p-3 border-b border-white/5">
                     <span className="text-muted-foreground font-bold uppercase tracking-widest text-[9px]">Uptime Index</span>
@@ -783,7 +783,7 @@ const Reports = () => {
                        <motion.div initial={{ width: 0 }} animate={{ width: `${reliabilityData[4].value}%` }} className="h-full bg-primary animate-pulse shadow-[0_0_10px_#B0E4CC]" />
                     </div>
                     <div className="flex justify-between mt-2 text-[8px] font-black text-muted-foreground uppercase tracking-widest">
-                       <span>Node Stability</span>
+                       <span>System Stability</span>
                        <span>{reliabilityData[4].value.toFixed(0)}% OPTIMIZED</span>
                     </div>
                  </div>
