@@ -170,7 +170,7 @@ const SubModuleLaunch = () => {
       const deviceId = await getHardwareId();
       
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 25000); // 25s failsafe
+      const timeoutId = setTimeout(() => controller.abort(), 10000); // 10s failsafe as per requirements
 
       const response = await fetch('/api/execute', {
         method: 'POST',
@@ -193,7 +193,7 @@ const SubModuleLaunch = () => {
         proxyData = JSON.parse(responseText);
       } catch (e) {
         console.error("Proxy Parse Error:", responseText);
-        throw new Error(`No data breach found. Status: ${response.status}`);
+        throw new Error(`INTELLIGENCE_NODE_FAULT: The server returned an invalid response. Status: ${response.status}`);
       }
 
       const latency = proxyData.latency || (Date.now() - startTime);
@@ -308,7 +308,14 @@ const SubModuleLaunch = () => {
           console.warn("Handshake profile refresh fault:", e);
         }
     } catch (err: any) {
-      setErrorDisplay({ title: "🔴 NO DATA BREACH FOUND", msg: "No intelligence records matched this target in the current sector." });
+      console.error("[SEARCH_FAULT] Handshake aborted:", err);
+      const isTimeout = err.name === 'AbortError';
+      setErrorDisplay({ 
+        title: isTimeout ? "⌛ CONNECTION TIMEOUT" : "🔴 HANDSHAKE ABORTED", 
+        msg: isTimeout 
+          ? "The intelligence node is taking too long to respond. Sector congested. Try again later." 
+          : (err.message || "No intelligence records matched this target in the current sector.")
+      });
     } finally {
       setLoading(false);
     }

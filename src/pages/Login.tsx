@@ -16,8 +16,9 @@ const Login = () => {
   const [step, setStep] = useState(1);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isHandshaking, setIsHandshaking] = useState(false); // New state to prevent flicker
+  const [isAborting, setIsAborting] = useState(false); // Lock for abort flow
   const navigate = useNavigate();
-  const { signInWithPassword, signUp, fetchProfile, user, profile, logout } = useAuth();
+  const { signInWithPassword, signUp, fetchProfile, user, profile, logout, hasVerifiedOtp, setHasVerifiedOtp, isFetchingProfile } = useAuth();
 
   // Shared States
   const [email, setEmail] = useState("");
@@ -46,15 +47,23 @@ const Login = () => {
     }
   }, []);
 
-  // Redirect if already authenticated - WITH HANDSHAKE PROTECTION
+  // Redirect if already authenticated - WITH STRICT OTP ENFORCEMENT
   useEffect(() => {
-    const isHandshakeComplete = sessionStorage.getItem("intel_handshake_complete") === "true";
-    if (user && profile && !isOtpMode && !isHandshaking && isHandshakeComplete) {
+    // REDIRECT PROTOCOL: Only fire if we have all necessary identity components
+    // and we are NOT currently in the middle of a profile fetch or OTP challenge.
+    if (user && profile && hasVerifiedOtp && !isOtpMode && !isHandshaking && !isFetchingProfile) {
       console.log("[LOGIN] Secure session detected, promotion authorized...");
       const targetRoute = profile.is_admin ? "/admin" : "/dashboard";
       navigate(targetRoute, { replace: true });
     }
-  }, [user, profile, navigate, isOtpMode, isHandshaking]);
+    
+    // AUTO-RECOVERY: If user is logged in but hasn't verified OTP, show OTP screen
+    if (user && profile && !hasVerifiedOtp && !isOtpMode && !isHandshaking && !isFetchingProfile && !isAborting) {
+      console.log("[LOGIN] Partially authenticated session detected, restoring OTP challenge...");
+      setEmail(user.email || "");
+      setIsOtpMode(true);
+    }
+  }, [user, profile, navigate, isOtpMode, isHandshaking, hasVerifiedOtp, isFetchingProfile, isAborting]);
 
   // Parallax effect
   const x = useMotionValue(0);
@@ -118,7 +127,9 @@ const Login = () => {
     }
 
     setIsProcessing(true);
-    setIsHandshaking(true); // Lock the redirect
+    setIsHandshaking(true); 
+    setHasVerifiedOtp(false); // EXPLICITLY CLEAR OTP STATUS ON NEW HANDSHAKE
+    setIsAborting(false); // Clear any previous abort lock
     const toastId = toast.loading("Initiating identity handshake...", { duration: 60000 });
 
     try {
@@ -130,38 +141,26 @@ const Login = () => {
         setTimeout(() => reject(new Error("HANDSHAKE_TIMEOUT: Protocol exceeded 30s. Check network link.")), 30000)
       );
 
-      // PHASE 1: Authenticate + Hardware Check (Parallel)
-      toast.loading("Validating credentials & hardware signature...", { id: toastId });
+      // PHASE 1: Authenticate
+      toast.loading("Validating credentials...", { id: toastId });
       
-      const [authRes, checkRes] = await Promise.race([
-        Promise.all([
-          supabase.auth.signInWithPassword({ email, password }),
-          fetch('/api/auth/pre-login-check', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email, deviceId: macAddress, mac_address: macAddress, hardware_id: macAddress })
-          }).then(async res => {
-            if (!res.ok) {
-              const data = await res.json().catch(() => ({ error: 'Network Error' }));
-              return { ok: false, status: res.status, data };
-            }
-            return { ok: true, status: res.status, data: await res.json() };
-          })
-        ]),
-        handshakeTimeout as Promise<any>
-      ]);
+      const authPromise = supabase.auth.signInWithPassword({ email, password });
+      const authRes = await Promise.race([authPromise, handshakeTimeout as Promise<any>]);
 
       if (authRes.error) throw authRes.error;
       if (!authRes.data?.user) throw new Error("Authentication failed.");
 
-      if (!checkRes.ok || checkRes.data.error) {
-         if (checkRes.data.error?.includes('NODE_MISMATCH') || checkRes.data.message?.includes('NODE_MISMATCH')) {
-             throw new Error('NODE_MISMATCH');
-         }
-         throw new Error(checkRes.data.message || checkRes.data.error || "Hardware handshake failure.");
-      }
+      // PHASE 2: Hardware & Profile Validation
+      // By calling fetchProfile directly, we instantly check hardware binding 
+      // via AuthContext logic and prevent unverified access.
+      const activeProfile = await fetchProfile(authRes.data.user.id);
+      if (!activeProfile) throw new Error("IDENTITY_UNVERIFIED: Profile resolution failed.");
 
-      // PHASE 3 (sequential)
+      // PHASE 3 (sequential): OTP Challenge Preparation
+      // CRITICAL FIX: We MUST destroy the password-based session before initiating the OTP flow.
+      // If we don't, Supabase verifyOtp will deadlock trying to overwrite an active session.
+      await supabase.auth.signOut();
+
       toast.loading("Challenge issued. Check email terminal.", { id: toastId });
       
       const { error } = await supabase.auth.signInWithOtp({
@@ -181,7 +180,7 @@ const Login = () => {
       setIsHandshaking(false);
       await supabase.auth.signOut();
 
-      if (error?.message === 'NODE_MISMATCH') {
+      if (error?.message?.includes('NODE_MISMATCH')) {
          toast.error("HARDWARE VIOLATION", { 
            id: toastId, 
            description: "Unauthorized Node. Submit unbinding request.",
@@ -228,25 +227,33 @@ const Login = () => {
     const toastId = toast.loading("Finalizing handshake...");
 
     try {
-      const { data, error } = await supabase.auth.verifyOtp({
+      const verifyPromise = supabase.auth.verifyOtp({
         email,
         token: otp,
-        type: 'email', // Standard for email OTP codes
+        type: 'email',
       });
+      
+      const timeoutPromise = new Promise<{data: any, error: any}>((_, reject) => 
+        setTimeout(() => reject(new Error("VERIFY_TIMEOUT: Handshake response dropped by server.")), 15000)
+      );
+
+      const { data, error } = await Promise.race([verifyPromise, timeoutPromise]);
 
       if (error) throw error;
-      if (!data.user) throw new Error("Verification failed: Identity mismatch.");
+      if (!data?.user) throw new Error("Verification failed: Identity mismatch.");
 
       toast.success("Mainframe Connected.", { id: toastId });
       
       // MARK HANDSHAKE COMPLETE
-      sessionStorage.setItem("intel_handshake_complete", "true");
+      setHasVerifiedOtp(true);
       setIsOtpMode(false); // Clear OTP mode to allow normal redirect
       setIsHandshaking(false); // Release the redirect lock
     } catch (error: any) {
-      toast.error(error?.message || "Invalid OTP", { id: toastId });
+      console.error("[AUTH] OTP Handshake Failure:", error);
+      toast.error(error?.message || "Invalid Security Code", { id: toastId });
     } finally {
       setIsProcessing(false);
+      setIsHandshaking(false); // ALWAYS release the lock on finish
     }
   };
 
@@ -440,7 +447,22 @@ const Login = () => {
                         </span>
                       </button>
                       
-                      <button type="button" onClick={() => { setIsOtpMode(false); setIsHandshaking(false); sessionStorage.removeItem("intel_handshake_complete"); }} className="w-full text-[9px] font-black text-white/40 hover:text-white transition-colors uppercase tracking-[0.2em]" >
+                      <button 
+                        type="button" 
+                        onClick={() => { 
+                          // Instant UI reset - do not await network to prevent hanging
+                          setIsAborting(true);
+                          setIsOtpMode(false); 
+                          setIsHandshaking(false); 
+                          setHasVerifiedOtp(false); 
+                          setIsProcessing(false);
+                          setEmail("");
+                          setPassword("");
+                          // Fire and forget logout to clear session in background
+                          supabase.auth.signOut().catch(() => {});
+                        }} 
+                        className="w-full text-[9px] font-black text-white/40 hover:text-white transition-colors uppercase tracking-[0.2em]" 
+                      >
                         Abort Handshake
                       </button>
                     </div>

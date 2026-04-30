@@ -72,20 +72,26 @@ export function DashboardLayout() {
     if (!profile?.is_admin) return;
 
     const fetchUnreadCount = async () => {
-      const { count } = await supabase
-        .from('admin_notifications')
-        .select('*', { count: 'exact', head: true })
-        .eq('read', false);
-      
-      setUnreadCount(count || 0);
+      try {
+        const { count, error: countErr } = await supabase
+          .from('admin_notifications')
+          .select('*', { count: 'exact', head: true })
+          .eq('read', false);
+        
+        if (countErr) throw countErr;
+        setUnreadCount(count || 0);
 
-      const { data: notifications } = await supabase
-        .from('admin_notifications')
-        .select('*')
-        .order('created_at', { ascending: false })
-        .limit(10);
-      
-      setAdminNotifications(notifications || []);
+        const { data: notifications, error: notifErr } = await supabase
+          .from('admin_notifications')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .limit(10);
+        
+        if (notifErr) throw notifErr;
+        setAdminNotifications(notifications || []);
+      } catch (err: any) {
+        console.error('[DashboardLayout] Notification handshake failure:', err.message);
+      }
     };
 
     fetchUnreadCount();
@@ -662,10 +668,13 @@ export function DashboardLayout() {
                                 animate={{ opacity: 1, x: 0 }}
                                 transition={{ delay: i * 0.05 }}
                                 onClick={async () => {
-                                  const { error } = await supabase.from('admin_notifications').update({ read: true }).eq('id', n.id);
-                                  if (!error) {
+                                  try {
+                                    const { error } = await supabase.from('admin_notifications').update({ read: true }).eq('id', n.id);
+                                    if (error) throw error;
                                     setAdminNotifications(prev => prev.map(notif => notif.id === n.id ? { ...notif, read: true } : notif));
                                     setUnreadCount(prev => Math.max(0, prev - 1));
+                                  } catch (err: any) {
+                                    console.error('[DashboardLayout] Failed to mark notification as read:', err.message);
                                   }
                                 }}
                                 className={`w-full text-left p-4 rounded-[1.5rem] border transition-all group relative overflow-hidden ${n.read ? 'bg-black/20 border-white/5 opacity-50' : 'bg-primary/5 border-primary/20 hover:border-primary/40'}`}

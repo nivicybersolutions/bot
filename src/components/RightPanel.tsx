@@ -38,8 +38,10 @@ export function RightPanel() {
         query = query.eq('user_id', profile.id);
       }
 
-      const { data } = await query;
+      const { data, error } = await query;
       
+      if (error) throw error;
+
       if (data) {
         const todaySearches = data.filter(s => new Date(s.created_at) >= todayStart).length;
         const successCount = data.filter(s => s.status === 'success').length;
@@ -52,19 +54,24 @@ export function RightPanel() {
           spent: totalSpent
         });
       }
-    } catch (e) {}
+    } catch (e: any) {
+      console.error('[RightPanel] Stats fetch failure:', e.message);
+    }
   };
 
   const fetchNotifications = async () => {
     if (!profile?.is_admin) return;
     try {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('admin_notifications')
         .select('*')
         .order('created_at', { ascending: false })
         .limit(10);
+      if (error) throw error;
       if (data) setAdminNotifications(data);
-    } catch (e) {}
+    } catch (e: any) {
+      console.error('[RightPanel] Notification fetch failure:', e.message);
+    }
   };
 
   const handleMarkAsRead = async (id: string) => {
@@ -98,10 +105,12 @@ export function RightPanel() {
           query = query.eq('user_id', profile?.id);
         }
 
-        const { data } = await query
+        const { data, error } = await query
           .order('created_at', { ascending: false })
           .limit(6);
         
+        if (error) throw error;
+
         if (data) {
           setLiveActivity(data.map(d => ({
             label: `${d.module}: ${d.query}`,

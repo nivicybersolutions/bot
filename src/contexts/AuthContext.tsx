@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, ReactNode, useCallback } from "react";
+import { createContext, useContext, useState, useEffect, ReactNode, useCallback, useMemo } from "react";
 import { supabase } from "@/lib/supabase";
 import { User } from "@supabase/supabase-js";
 import { toast } from "sonner";
@@ -29,6 +29,7 @@ interface AuthContextType {
   profile: DatabaseProfile | null;
   permissions: Record<string, boolean> | null;
   isLoading: boolean;
+  isFetchingProfile: boolean;
   signInWithPassword: (email: string, password: string) => Promise<{ error: Error | null; user: User | null }>;
   signUp: (email: string, password: string, fullName: string, phone: string, role: UserRole, ncsId?: string, idProofUrl?: string) => Promise<{ error: Error | null; user: User | null }>;
   sendOtp: (phone: string) => Promise<{ error: Error | null }>;
@@ -38,6 +39,8 @@ interface AuthContextType {
   updateProfile: (updates: Partial<DatabaseProfile>) => Promise<{ error: Error | null }>;
   refreshProfile: () => Promise<void>;
   optimisticUpdateCredits: (newCredits: number) => void;
+  hasVerifiedOtp: boolean;
+  setHasVerifiedOtp: (val: boolean) => void;
 }
 
 const AuthContext = createContext<AuthContextType>({} as AuthContextType);
@@ -47,6 +50,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<DatabaseProfile | null>(null);
   const [permissions, setPermissions] = useState<Record<string, boolean> | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isFetchingProfile, setIsFetchingProfile] = useState(false);
+  const [hasVerifiedOtp, setHasVerifiedOtpState] = useState<boolean>(false);
+
+  const setHasVerifiedOtp = (val: boolean) => {
+    console.log(`[AUTH] OTP Status Updated: ${val}`);
+    setHasVerifiedOtpState(val);
+  };
 
   useEffect(() => {
     let isMounted = true;
@@ -57,7 +67,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (error) throw error;
         if (isMounted && session?.user) {
           setUser(session.user);
-          await fetchProfile(session.user.id);
+          setIsFetchingProfile(true);
+          try {
+            await fetchProfile(session.user.id);
+          } finally {
+            setIsFetchingProfile(false);
+          }
         }
       } catch (err: any) {
         if (err.message?.includes('NODE_MISMATCH') || err.message?.includes('HARDWARE_BLOCKED')) {
@@ -85,15 +100,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     }, 30000);
 
-    const { data: { subscription: authSubscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
+    const { data: { subscription: authSubscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
+      console.log(`[AUTH] Event: ${event}`);
       try {
         if (session?.user) {
           setUser(session.user);
-          await fetchProfile(session.user.id);
+          if (!profile || profile.id !== session.user.id) {
+            setIsFetchingProfile(true);
+            try {
+              await fetchProfile(session.user.id);
+            } catch (profileErr: any) {
+              if (profileErr.message?.includes('NODE_MISMATCH') || profileErr.message?.includes('HARDWARE_BLOCKED')) {
+                await logout();
+              }
+            } finally {
+              setIsFetchingProfile(false);
+            }
+          }
         } else {
           setUser(null);
           setProfile(null);
           setPermissions(null);
+          setHasVerifiedOtp(false);
         }
       } catch (err) {
         console.error("Auth State Change Error:", err);
@@ -413,6 +441,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return { error };
     }
   };
+
   const refreshProfile = async () => {
     if (user) {
       try {
@@ -426,13 +455,47 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     }
   };
+
   const optimisticUpdateCredits = (newCredits: number) => {
     if (profile && typeof newCredits === 'number' && !isNaN(newCredits) && newCredits >= 0) {
       setProfile({ ...profile, credits: newCredits });
     }
   };
 
-
+  const contextValue = useMemo(() => ({
+    user,
+    profile,
+    permissions,
+    isLoading,
+    isFetchingProfile,
+    signInWithPassword,
+    signUp,
+    sendOtp,
+    verifyOtp,
+    logout,
+    fetchProfile,
+    updateProfile,
+    refreshProfile,
+    optimisticUpdateCredits,
+    hasVerifiedOtp,
+    setHasVerifiedOtp
+  }), [
+    user,
+    profile,
+    permissions,
+    isLoading,
+    isFetchingProfile,
+    signInWithPassword,
+    signUp,
+    sendOtp,
+    verifyOtp,
+    logout,
+    fetchProfile,
+    updateProfile,
+    refreshProfile,
+    optimisticUpdateCredits,
+    hasVerifiedOtp
+  ]);
 
   if (isLoading) {
     return (
@@ -449,7 +512,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, profile, permissions, isLoading, signInWithPassword, signUp, sendOtp, verifyOtp, logout, fetchProfile, updateProfile, refreshProfile, optimisticUpdateCredits }}>
+    <AuthContext.Provider value={contextValue}>
       {children}
     </AuthContext.Provider>
   );

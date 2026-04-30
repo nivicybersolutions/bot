@@ -1,5 +1,5 @@
 ================================================================================
-CYBER CHITRAGUPTA: ARCHITECTURAL BLUEPRINT & OPERATIONAL MANUAL (v4.5)
+CYBER CHITRAGUPTA: ARCHITECTURAL BLUEPRINT & OPERATIONAL MANUAL (v6.0)
 ================================================================================
 
 SECTION 1: PROJECT MISSION & CORE IDENTITY
@@ -10,20 +10,22 @@ CORE STACK:
 - UI Layer: React 18 + TypeScript + Vite
 - Aesthetics: Custom Glassmorphism 2.0 (Tailwind CSS + Framer Motion)
 - Neural Effects: Three.js Neural Network (LightRays) + CSS FloatGlow
-- Infrastructure: Supabase (PostgreSQL) + Edge Functions
-- Proxy Layer: Vite/Express Tactical Proxy (Middleware-based)
-- Sync Engine: Supabase Realtime (Postgres Changes)
+- Infrastructure: Supabase (Postgres 15) + Vercel Edge Runtime
+- Proxy Layer: Centralized Vercel Handler (`api/handler.ts`) for consolidated routing
+- Sync Engine: Supabase Realtime + TanStack Query (Server-state caching)
 
-SECTION 2: AUTHENTICATION PROTOCOL (SECURE HANDSHAKE V4)
+SECTION 2: AUTHENTICATION PROTOCOL (HARDENED HANDSHAKE V6)
 --------------------------------------------------------
-The system enforces a hardened 4-phase identity validation sequence to prevent unauthorized access and node hijacking:
+The system enforces a multi-phase identity validation sequence with hardware binding and administrative bypass capabilities:
 
-1. PHASE 1 (CREDENTIALS): Identity validation via `supabase.auth.signInWithPassword`.
-2. PHASE 2 (HARDWARE): Verification of PKI device certificates or TPM/WebAuthn hardware attestation via `/api/auth/pre-login-check`. 
-   - Provides cryptographically-bound, non-spoofable authentication for Level 1-3 Operators.
-   - Bypassed for Admin clearance level (Threat Model: Admins require cross-device availability for emergency response; compensating controls include mandatory 2FA and privileged-access logging).
+1. PHASE 1 (PRE-LOGIN CHECK): Case-insensitive identity validation via `/api/auth/pre-login-check`.
+   - **Identity Resilience**: Uses `ilike` queries to prevent case-mismatch failures.
+   - **Hardware Binding**: Automatically registers new hardware on first login (`devices` table). 
+   - **Legacy Migration**: Supports seamless upgrade from `SERVER_NODE` to `WEB_NODE_*` identifiers.
+   - **Admin Bypass**: Global Admins and `is_admin` profiles bypass hardware attestation for cross-device emergency response.
+   - **Status Gating**: Blocks access for `pending` (Registration Required) or `inactive` accounts.
+2. PHASE 2 (CREDENTIALS): Identity validation via `supabase.auth.signInWithPassword`.
 3. PHASE 3 (CHALLENGE): Frontend-dispatched OTP challenge via `supabase.auth.signInWithOtp`.
-   - Payload: `options: { shouldCreateUser: false }` to prevent account spoofing.
 4. PHASE 4 (VERIFICATION): OTP code verification via `supabase.auth.verifyOtp` to establish a secure browser session.
 
 SECTION 3: INTELLIGENCE PROXY & CREDIT ECONOMY
@@ -31,184 +33,68 @@ SECTION 3: INTELLIGENCE PROXY & CREDIT ECONOMY
 Intelligence retrieval is managed via a central "Proxy Vector" to protect upstream API keys and enforce credit integrity.
 
 OPERATIONAL FLOW (SubModule Execution):
-1. INITIALIZATION: Handshake generates a monotonic request idempotency key (per interaction) and checks balance.
-2. PROXY VECTOR: Request routed to `/api/execute` (previously `/api-proxy`) with secure target headers. 
-   - **MIGRATION STATUS**: COMPLETED (2026-04-27). All frontend modules successfully migrated.
-   - **Security Policy**: The `/api/execute` vector enforces server-side node resolution, credit verification, and PII management. 
-   - **Handshake Recipe**: 
-     - Method: POST
-     - Body: `{ nodeId: uuid, input: string, userId: uuid, caseId?: string, deviceId: string }`
-     - Auth: JWT Bearer Token (Extracted server-side).
-   - **Compatibility Policy**: Legacy `/api-proxy` is EOL. Direct attempts return 410 Gone.
-3. ATOMIC DEDUCTION: The proxy executes Supabase RPC `deduct_credits` on the server before calling the upstream node. DB transactional guarantees + idempotency key prevent double-deductions on concurrent requests.
-   - If deduction fails (insufficient balance), the proxy aborts the request immediately and returns an error.
+1. INITIALIZATION: Handshake gates state initialization behind authenticated user profiles to resolve data-loading stalls.
+2. PROXY VECTOR (`/api/execute`): Routed to central `handler.ts`.
+   - **Failover Logic**: Multi-layered handshake (Primary Node -> Backup Node) with reduced 12s timeouts for rapid failover.
+   - **Case-Insensitive Discovery**: API vector discovery using case-insensitive matching for reliable retrieval.
+   - **No-Data Detection**: Intelligent `isNoData` checking with node-specific keyword whitelists.
+3. ATOMIC DEDUCTION: Proxy executes Supabase RPC `deduct_credits` on the server *before* calling the upstream node. DB transactional guarantees + idempotency key prevent double-deductions.
 4. NODE HANDSHAKE: Proxy executes the intelligence query with the provider node.
-5. PAYLOAD SANITIZATION: Upstream results are scrubbed of provider branding and metadata before delivery.
-6. AUDIT PROTOCOL (RESTORED): Search queries are logged in plaintext for Admin oversight. PII-hashing is disabled for tactical situational awareness.
-7. LIVE SYNC: UI optimistically updates balance ONLY AFTER the RPC returns success (or immediately reconciles on RPC response). Supabase Realtime DB sync is the final source-of-truth to correct any optimistic UI drift.
+5. PAYLOAD SANITIZATION: Upstream results are scrubbed of provider branding/metadata and console-sanitized (sanitizer allowlist: `user_id`, `role`).
+6. AUDIT PROTOCOL: Search queries are logged in `search_history` with latency, cost, and PII-masked result summaries.
+7. LIVE SYNC: UI reconciles balance via Supabase Realtime DB sync.
 
 SECTION 4: FUNCTIONAL REGISTRY (A TO Z)
 ---------------------------------------
 
 --- AUTH & IDENTITY ---
-- `signInWithPassword`: Validates primary credentials.
-- `sendOtp` / `verifyOtp`: Manages the 2FA identity challenge.
-- `getHardwareId`: Delegates to a WebAuthn-based cryptographic attestation helper (or device certificate check) returning a stable, cryptographically-backed device identifier instead of volatile canvas fingerprinting. Callers must handle the attestation success/failure flows.
-- `logout`: Purges session, local caches, and active neural nodes.
+- `preLoginCheck`: Validates identity status and hardware binding.
+- `unbinding-request`: Administrative unbinding pipeline for hardware revocation.
+- `manualUnbind`: Atomic deletion of `devices` and `profiles` hardware mappings with security flag reset.
+- `Neural Confirmation Matrix`: Secure HUD for hardware revocation and device management.
 
 --- PROFILE & REALTIME ---
 - `fetchProfile`: Syncs identity, hardware binding, and credit balance.
-- `refreshProfile`: Manual override to synchronize local state with DB.
-- `optimisticUpdateCredits`: Immediate UI feedback for credit charges.
-- `profile-updates-channel`: Supabase Realtime listener for live balance updates across all open tabs.
+- `Admin Caching`: 5-minute `localStorage` persistence with TTL for administrative data streams.
 
 --- INTELLIGENCE OPERATIONS ---
-- `handleLaunch` (SubModuleLaunch): Central orchestrator for API requests, latency tracking, and result rendering.
-- `generatePDF`: High-fidelity dossier generator with watermarks, agent timestamps, and source attribution.
-- `hasAccess`: Granular clearance check for dynamic module visibility.
+- `SubModuleLaunch`: Premium minimalist loading animations with scaling typography.
+- `generatePDF`: High-fidelity "Classic Supreme" dossier generator with double-gold page borders andNavy Blue structural elements.
+- `Omni-Search Engine (v5.0)`: Fuzzy similarity matching (`isFuzzyMatch`) across modules and history. Admins bypass RLS for global searches with mandatory atomic auditing.
 
 --- PAYMENTS & ADMINISTRATION ---
-- `handlePayment` (Wallet): Secure Razorpay checkout implementation supporting One-time, Subscription, and Quick Add. Frontend calls use relative URLs proxied via Vite (`vite.config.ts` proxy config) to a separate Express backend (`server/index.js`) on port 3001. The client no longer sends userId in the payload — the server extracts it from the JWT bearer token.
-- `payment_verification` (Express Backend, `/api/payments/verify-payment`): Security controls:
-  (a) Authenticates the caller via JWT bearer token (rejects 401 on missing/invalid).
-  (b) Validates `razorpay_signature` using `crypto.timingSafeEqual` with the shared `RAZORPAY_KEY_SECRET` — logs and hard-rejects (400) on signature mismatch.
-  (c) Validates the `plan` object (type, price > 0, credits or monthlyCredits present) and all Razorpay fields.
-  (d) Idempotency: checks `payments` table for existing `razorpay_payment_id` before processing to prevent duplicate credit grants.
-  (e) Validates paid amount against expected credit package price before calling RPCs.
-  (f) Executes `add_credits` or `activate_subscription` RPC with error-checked responses.
-  (g) Inserts to `payments` table with error handling and compensating rollback (reverses credits on insert failure).
-  (h) Conditionally inserts to `credit_transactions` (only when creditsAdded > 0) with descriptive labels and rollback on failure.
-  (i) All verification failures are logged with context (redacted userId) and return explicit error responses.
-- `saveAccessControl` (Admin): Synchronizes the Level Permission Matrix (L1-L3) to the database.
-- `Audit Tracking`: Automatic logging to the `audit_logs` table. Schema: user_id, timestamp, query_type, input_parameters, result_metadata, ip_address, session_id, credit_cost, success_failure_status. Security properties: immutable/append-only storage (cryptographic hashing/write-once), strict RBAC (only admins/auditors can view/export, deletion prohibited), compliant retention policy, and integrated alerting for anomalies (excessive queries, off-hours access).
+- `Wallet & Razorpay`: Atomic transaction state management (Pending -> Completed/Failed).
+- `handleCreateOrder`: Immediate insertion of `pending` payment records for audit tracking.
+- `handleVerifyPayment`: HMAC-SHA256 signature verification via `crypto`. Calls `add_credits` or `activate_subscription`.
+- `User Registration`: Standardized intake form. Digital Forensic/Admin-created users bypass the pending queue with automatic 1M credit allocation.
+- `Admin Analytics`: Multi-dimensional tactical overview (Recharts) with real-time delta tracking (+/- % change).
 
---- BACKEND RPC & PROXY ---
-- `deduct_credits` (SQL): Atomic transaction logic for credit management.
-- `handleSubModuleRequest` (Middleware): Node routing, template replacement, and response sanitization.
+SECTION 5: DATA ARCHITECTURE & PERMISSIONS (RECURSION-FREE RLS)
+---------------------------------------------------------------
+All database tables are hardened with a **Recursion-Free RLS Architecture** using a `SECURITY DEFINER` helper (`is_admin()`).
 
-SECTION 5: DATA ARCHITECTURE & PERMISSIONS
--------------------------------------------
-- `profiles`: Primary identity table (Realtime Enabled). Encrypted at rest (AES-256). Subject to PII handling policies (data minimization, consent basis per jurisdiction).
-- `sub_modules`: Dynamic registry of intelligence vectors and costs.
-- `access_control`: Permission matrix with strict Row-Level Security (RLS) policies defining specific roles permitted to view/export data.
-- `payments`: Secure record of Razorpay transactions. Subject to archival and secure deletion.
-- `audit_logs`: Tactical history of system activities. Exact contents: user actions, intel queries, credit events, access control changes, admin ops, actor IDs, timestamps. Immutable write-once policy.
-- **Data Policies**: Strict retention windows, secure archival/disposition for audit_logs and intelligence results. Privileged-access logging and periodic access reviews required.
+1. THE IS_ADMIN() PROTOCOL:
+- Bypasses recursive RLS checks on the `admins` table to ensure sub-10ms query latency.
+- Authoritative Enforcement: RLS is the *single source of truth*. Frontend filters are for UX only.
+
+2. PROTECTED TABLES:
+- `profiles`, `admins`, `devices`, `search_history`, `audit_logs`, `payments`, `credit_transactions`, `unbinding_requests`.
+- Strict `auth.uid() = user_id` scoping for standard users; Admin escalation via `is_admin()`.
 
 SECTION 6: DESIGN SYSTEM & TACTICAL AESTHETICS
 ----------------------------------------------
-- THEME: "Midnight Matrix" — Ultra-dark monochromatic base (#000000 to #0A0A0A).
-- GLOW: "Moonlight Mint" (#B0E4CC) primary accents.
-- TEXTURES: Backdrop blur (60px), Saturation (200%), Micro-thin borders (0.06 opacity).
-- VISUALS: 
-  - `dossier-scan`: CSS-driven scanline effect.
-  - `perspective-1000`: Mouse-tracked parallax interactions.
-  - `tech-border`: Corner-accented military geometry.
-- TYPOGRAPHY: Outfit (Geometric Display), Inter (Data Interface), JetBrains Mono (Terminal).
+- THEME: "Midnight Matrix" (#000000 to #0A0A0A).
+- ACCENT: "Moonlight Mint" (#B0E4CC).
+- VISUALS: CSS-driven `dossier-scan`, `perspective-1000` parallax, and `tech-border` geometry.
+- TYPOGRAPHY: Outfit (Display), Inter (Interface), JetBrains Mono (Terminal).
 
-SECTION 7: OPERATIONAL HARDENING
---------------------------------
-- PROXY_INNER_FAULT: Enforces exact timeouts (e.g., 30s connection/read), retry/backoff policies, max concurrent requests, and strict HTML rejection logic (Content-Type validation, body-parsing rules).
-- CSP POLICY: Explicit directives (default-src, script-src with nonces/hashes for cdnjs and razorpay, style-src, connect-src, img-src, frame-ancestors), robust nonce generation, and fallback reporting URI.
-- PDF DOSSIER (SUPREME): Finalized high-performance "Classic Supreme" dossier system. Features double-gold page borders, gold-backed headers, and Navy Blue structural elements. Implemented strict margin controls (Top: 40, Bottom: 25) to prevent multi-page text overlays and header collisions. Validated for supreme executive-level documentation.
-- LIVE DEDUCTION: Atomic state management ensures credits are never "lost" or "doubled" during handshakes, enforced by server-side transactions, idempotency, and client reconciliation.
-- RATE LIMITING: API throttling policies, per-API and per-actor quotas, credit-consumption caps, and retry/backoff behaviors.
-- INPUT VALIDATION: Strict sanitization/whitelists for all input vectors (Phone, Email, Vehicle, UPI), parameterized queries, and output encoding to mitigate SQLi/XSS/CSRF.
-- SESSION SECURITY: Defined session timeouts, token rotation, refresh token policies, concurrent session limits, and revocation capabilities.
-- BACKUP/DR: Defined RTO/RPO, encrypted offline replicas, and recovery procedures for profiles, audit_logs, and query results.
-- INCIDENT RESPONSE: Documented breach notification timelines, forensics retention, escalation contacts, and playbook steps.
-- RLS / DATA PRIVACY FIX: Critical security bug fixed where history logs were visible across users. Row-Level Security (RLS) policies on `search_history` and `audit_logs` are the AUTHORITATIVE server-side enforcement of access control (`auth.uid() = user_id` for standard users; admin bypass for global visibility). The hardcoded filters in `SearchHistory` and `RecentSearches` components are for UX/performance only (reducing unnecessary queries) and MUST NOT be relied upon for security — client-side filtering can be bypassed. Developers must ensure RLS policies remain the single source of truth for data isolation.
-SECTION 8: ADVANCED INTELLIGENCE & REPORTING (ADMIN)
------------------------------------------------------
-The Administrative Intelligence Engine has been upgraded to v2.0, moving from static placeholders to a live, multi-dimensional tactical overview.
-
-1. DATA SYNCHRONIZATION ENGINE:
-   - **Parallel Extraction**: Executes asynchronous, parallel Supabase queries across `audit_logs`, `profiles`, `payments`, `credit_transactions`, `api_nodes`, and `unbinding_requests`.
-   - **Caching Protocol**: Implements a 5-minute `localStorage` persistence layer with TTL (Time-To-Live) and manual synchronization override (`fetchAllData(true)`) to prevent excessive database I/O while maintaining operational currency.
-   - **Performance Bucketing**: Clients-side aggregation logic processes raw datasets into tactical buckets:
-     - 7-Day History: Query volume, credit consumption, and network latency trends.
-     - 24-Hour Hourly: Peak operational frequency and interaction fault-rates.
-     - 30-Day Growth: Registered subject and revenue flow vectors.
-
-2. TACTICAL MODULES:
-   - **Today at a Glance**: Real-time delta tracking (+/- % change) for daily searches, subjects, revenue, and credits vs. the previous 24-hour cycle.
-   - **User Growth Intelligence**: 30-day subject registration trend coupled with a real-time clearance-level audit table.
-   - **Revenue Intelligence**: Financial handshake tracking with success-rate verification and average transaction metrics.
-   - **Search Intelligence Breakdown**: Module-specific performance matrix with masked query-vector logging for internal audit security.
-   - **Top Operators Leaderboard**: Performance-based ranking of intelligence units by volume and tactical expenditure.
-   - **Credit Economy Matrix**: Tracking of issued vs. consumed credits, circulation flow, and zero-balance subject detection.
-   - **Security & Anomaly Report**: Real-time monitoring of OTP failures (≥3 attempts), account lockouts, and hardware-mismatch alerts.
-
-3. EXPORT & DOSSIER INFRASTRUCTURE:
-   - **Multi-Vector Export**: A secure `Dialog`-driven export HUD providing granular CSV downloads for Users, Payments, Searches, and Security logs.
-   - **Executive PDF Dossier**: High-fidelity, branded PDF generation using `jsPDF` and `jspdf-autotable`. Includes the "Chitragupta Analytics Dossier" header, automated system status assessment, and module-specific performance tables.
-   - **Privacy Controls**: Sensitive query content is automatically masked (first 4 and last 4 characters preserved) in search reports to maintain operational secrecy while allowing for auditing.
-
-4. UI/UX SPECIFICATIONS:
-   - **HUD Cards**: Top-level situational awareness cards with real-time counters and trend indicators.
-   - **Interactive Charts**: Integration of `LineChart`, `AreaChart`, `BarChart`, and `PieChart` (via `recharts`) for multi-dimensional data visualization.
-   - **Situational Loaders**: Implementation of `Skeleton` loaders for all intelligence modules during synchronization handshakes.
-
-SECTION 9: OMNI-SEARCH ENGINE & BACKEND CONSOLIDATION (v5.0)
------------------------------------------------------------
-1. OMNI-SEARCH ENGINE (DASHBOARD):
-   - **Fuzzy Similarity**: Implemented custom subsequence matching (`isFuzzyMatch`) for "similar keystroke" search across modules, sub-modules, profiles, and history.
-   - **Real-time Previews**: Intelligence results are extracted from history and previewed directly in the search dropdown. Previews are restricted: users viewing their own data see unmasked results, while admins see PII-masked previews (e.g., full names, phone numbers, email addresses, national IDs, and device identifiers are masked) when viewing others' data, governed by the privacy controls in Section 8.
-   - **Discovery Engine**: Deep-search into sub-modules (e.g., WhatsApp, Vehicle Breach) enables instant navigation from the main search bar.
-   - **RLS Exceptions & Security (OMNI-SEARCH POLICY)**: Omni-search is strictly **user-scoped** by default. Standard operators querying the omni-search bar only receive `search_history` matching their `auth.uid()`. 
-     - **Admin RLS Bypass**: Admins intentionally bypass RLS to perform global searches across all entity types (modules, profiles, search_history). 
-     - **Security Justification**: This exception enables emergency audit oversight and incident response. 
-     - **Server-Side Enforcement**: Role validation is performed in the `/api/execute` handler (implemented in `handleSubModuleRequest` and the `isFuzzyMatch` server-side rpc). The actor role is verified via JWT claims checked in the server middleware; non-admins are strictly blocked from dropping the `user_id` filter.
-     - **Atomic Auditing**: Any admin performing global omni-search triggers a mandatory write to `audit_logs`. This write is performed atomically within the same transaction wrapper as the query; if the audit log insertion fails, the search query is aborted immediately.
-     - **Monitoring & Alerting**: The "Admin Stealth Oversight" dashboard tracks all admin omni-search activity. Discrepancies between search volume and audit log entries trigger a `CRITICAL_SECURITY_MISMATCH` alert.
-   - **Performance Considerations**: Fuzzy matching (`isFuzzyMatch`) can impact scalability. Mitigations include query optimization strategies (indexes, search scoping), result limits/pagination, caching strategies for frequent queries drawn from `searchHistory`, and UI-side throttling/debouncing for the `searchDropdown` input.
-
-2. VERCEL DEPLOYMENT RESCUE & CONSOLIDATION (v5.1 - 2026-04-27):
-   - **Serverless Consolidation**: To bypass Vercel Hobby plan's 12-function limit, 18+ standalone API files were merged into a single `api/handler.ts`. 
-   - **Routing Matrix**: `vercel.json` now maps all `/api/*` (excluding legacy Express routes in `api/index.js`) to the central handler.
-   - **Bundle Optimization**: Implemented `manualChunks` in `vite.config.ts` for major libraries (`react`, `supabase`, `recharts`, `framer-motion`, `lucide-react`, `jspdf`) to prevent "Chunk too large" errors and improved load performance. Increased warning limit to 1000KB.
-   - **Frontend Purity**: Explicitly removed server-side packages (`googleapis`, etc.) from the Vite manual chunking list to prevent them from entering the client-side bundle.
-   - **Relative URL Enforcement**: Confirmed all frontend fetch calls use relative `/api/` paths, ensuring seamless deployment across environments.
-
-3. SECURITY & PRIVACY HARDENING:
-   - **PII Sanitization**: All console logging of user profiles (e.g., in AuthContext) must be sanitized. PROD-only environments require the use of a production console wrapper that overrides `console.log`/`console.error` to detect profile-like objects and call the shared sanitizer (`sanitizeProfile` or `logProfile`) before output.
-     - **Sanitizer Schema (Allowlist)**: Only `user_id` and `role` are allowed in PROD. Nested objects/arrays are recursively stripped of PII like `email`, `phone`, and `mac_address`.
-     - **Enforcement**: AuthContext and all rendering pipelines call `sanitizeProfile(userProfile)` by default. 
-     - **Dossier Scrubbing**: Automatic suppression of `API Developer` and `Result Wrapper` keys at the rendering layer. The dossier-specific sanitizer strips these keys before any render output.
-     - **CI/CD Lock**: CI builds are blocked on violations of the ESLint rule `no-console-profile`. Developers must use the sanitizer before any console.log or render output.
-
-SECTION 10: ROW-LEVEL SECURITY (RLS) & DATA ISOLATION (HARDENED v2.0)
----------------------------------------------------------------------
-Following a comprehensive security audit (2026-04-27), all database tables have been hardened with the **Recursion-Free RLS Architecture**. This layer utilizes a `SECURITY DEFINER` helper function to perform permission checks without triggering database stack overflows.
-
-1. THE IS_ADMIN() PROTOCOL:
-- **Mechanism**: A server-side function `public.is_admin()` checks for the current `auth.uid()` in the `admins` table.
-- **Implementation**: Policies use `(id = auth.uid() OR public.is_admin())` to grant access.
-- **Performance**: Bypasses the recursive RLS check on the `admins` table itself, ensuring sub-10ms query latency.
-
-2. PROTECTED TABLES & POLICIES:
-- `profiles`: Users see own profile (id = auth.uid()); Admins have global access.
-- `admins`: Access restricted to IDs existing within the table (Self-referential RLS via `is_admin()`).
-- `access_control`: Authenticated users can SELECT; Admins have full CRUD permissions.
-- `api_nodes`: Authenticated users can SELECT; Admins have full CRUD permissions.
-- `devices`: Users manage own devices (user_id = auth.uid()); Admins have global access.
-- `modules`: Authenticated users can SELECT; Admins have full CRUD permissions.
-- `sub_modules`: Authenticated users can SELECT; Admins have full CRUD permissions.
-- `search_history`: Users see own rows only (user_id = auth.uid()). Admins have global visibility.
-- `audit_logs`: Users see own logs (user_id = auth.uid()); Admins have global audit visibility.
-- `payments`: Users see own transactions; Admins have full financial visibility.
-- `credit_transactions`: Users see own transaction history only.
-- `unbinding_requests`: Users see own requests; Admins have global management access.
-- `pending_registrations`: Users can INSERT own registration; Admins manage the approval queue.
-- `security_config`: Admins only (Full CRUD).
-- `site_config`: Authenticated users can SELECT; Admins have full CRUD permissions.
-- `admin_notifications`: Admins only (Full CRUD).
-
-2. SECURITY ENFORCEMENT:
-- All tables in the `public` schema have `ENABLE ROW LEVEL SECURITY` toggled ON.
-- Policies utilize `EXISTS (SELECT 1 FROM public.admins WHERE admins.id = auth.uid())` for privilege escalation.
-- This layer ensures that even if the Project URL and Anon Key are leaked, unauthorized data extraction or modification is cryptographically blocked by the Postgres engine.
+SECTION 7: OPERATIONAL HARDENING & SECURITY
+-------------------------------------------
+- VERCEL CONSOLIDATION: Merged 18+ API standalone files into `api/handler.ts` to bypass serverless limits.
+- BUNDLE OPTIMIZATION: `manualChunks` optimization for major libraries; 1000KB warning limit.
+- PII SANITIZATION: CI/CD lock on `no-console-profile`. Sanitizer schema strips PII like email/phone in PROD.
+- ERROR HANDLING: Descriptive diagnostic codes (e.g., `IDENT_AUTH_FAULT`, `CRITICAL_MAPPING_FAILURE`).
 
 ================================================================================
-REPORT ENDS.
+REPORT ENDS (v6.0)
 ================================================================================

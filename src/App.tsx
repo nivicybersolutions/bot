@@ -63,9 +63,14 @@ const ThemeInitializer = () => {
 import { ThemeProvider } from "@/contexts/ThemeContext";
 
 const ProtectedGuard = ({ children }: { children: React.ReactNode }) => {
-  const { user, profile, isLoading } = useAuth();
+  const { user, profile, isLoading, hasVerifiedOtp, isFetchingProfile } = useAuth();
   
   if (isLoading) {
+    return <GlobalLoader onComplete={() => {}} />;
+  }
+
+  // If we are currently fetching a profile, show the loader
+  if (isFetchingProfile) {
     return <GlobalLoader onComplete={() => {}} />;
   }
 
@@ -74,7 +79,7 @@ const ProtectedGuard = ({ children }: { children: React.ReactNode }) => {
     return <GlobalLoader onComplete={() => {}} />;
   }
   
-  if (!user || !profile) {
+  if (!user || !profile || !hasVerifiedOtp) {
     return <Navigate to="/login" replace />;
   }
   

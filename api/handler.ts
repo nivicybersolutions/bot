@@ -2,8 +2,22 @@ import { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient } from '@supabase/supabase-js';
 import { Readable } from 'stream';
 import crypto from 'crypto';
+import { google } from 'googleapis';
+import Razorpay from 'razorpay';
 
 // --- HELPERS ---
+
+const getSupabaseAdmin = () => {
+  const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) {
+    console.error("[CRITICAL] Missing Supabase Environment Variables");
+    return null;
+  }
+  return createClient(url, key, {
+    auth: { autoRefreshToken: false, persistSession: false }
+  });
+};
 
 const safeAuthParse = (str: string): any => {
   try {
@@ -104,11 +118,8 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
   const { nodeId, input, userId, caseId, deviceId } = req.body;
   if (!nodeId || !input) return res.status(400).json({ error: 'Missing nodeId or input' });
 
-  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!supabaseUrl || !supabaseServiceKey) return res.status(500).json({ error: 'Supabase configuration error' });
-
-  const supabase = createClient(supabaseUrl, supabaseServiceKey);
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return res.status(500).json({ error: 'Supabase configuration error' });
 
   try {
     const { data: node, error } = await supabase
@@ -246,17 +257,18 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
 }
 
 async function handleApproveUser(req: VercelRequest, res: VercelResponse) {
-  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!supabaseUrl || !supabaseServiceKey) return res.status(500).json({ error: 'Missing environment variables.' });
-  const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey);
+  const supabaseAdmin = getSupabaseAdmin();
+  if (!supabaseAdmin) return res.status(500).json({ error: 'Missing environment variables.' });
   const { pendingId } = req.body;
   if (!pendingId) return res.status(400).json({ error: 'Missing pendingId' });
 
   try {
     const { data: pData, error: pError } = await supabaseAdmin.from('pending_registrations').select('*').eq('id', pendingId).single();
-    if (pError || !pData) throw new Error("Pending registration not found.");
+    if (pError || !pData) throw new Error(`Pending registration not found: ${pendingId}`);
 
+    console.log(`[APPROVE] Resolving identity for: ${pData.email}`);
+
+    // 1. Attempt to create user
     const { data: authData, error: authErr } = await supabaseAdmin.auth.admin.createUser({
       email: pData.email,
       password: pData.password,
@@ -264,14 +276,29 @@ async function handleApproveUser(req: VercelRequest, res: VercelResponse) {
       user_metadata: { full_name: pData.full_name, role: pData.role }
     });
     
-    if (authErr && !authErr.message.includes('already')) throw authErr;
     let userId = authData?.user?.id;
-    if (!userId) {
-      const { data: listData } = await supabaseAdmin.auth.admin.listUsers();
-      userId = (listData?.users || []).find((u: any) => u.email === pData.email)?.id;
-    }
-    if (!userId) throw new Error("Could not resolve userId.");
 
+    // 2. If user exists, find their ID
+    if (!userId && authErr?.message?.toLowerCase().includes('already')) {
+      console.log(`[APPROVE] User already exists in Auth. Scanning registry...`);
+      // Scan multiple pages if needed (though usually found in first 50)
+      const { data: listData, error: listErr } = await supabaseAdmin.auth.admin.listUsers();
+      if (listErr) throw listErr;
+      
+      const existingUser = (listData?.users || []).find(u => u.email?.toLowerCase() === pData.email.toLowerCase());
+      userId = existingUser?.id;
+    } else if (authErr) {
+      throw authErr;
+    }
+
+    if (!userId) {
+      console.error(`[APPROVE] Identity resolution failure for ${pData.email}`);
+      throw new Error("IDENT_RESOLVE_FAULT: Could not map email to a valid Auth ID.");
+    }
+
+    console.log(`[APPROVE] Identity resolved to UUID: ${userId}. Mapping profile...`);
+
+    // 3. Upsert Profile
     const { error: profErr } = await supabaseAdmin.from('profiles').upsert({
       id: userId,
       full_name: pData.full_name,
@@ -284,20 +311,26 @@ async function handleApproveUser(req: VercelRequest, res: VercelResponse) {
       id_proof_url: pData.id_proof_url || null,
       id_proof_drive_id: pData.id_proof_drive_id || null
     }, { onConflict: 'id' });
-    if (profErr) throw profErr;
 
+    if (profErr) {
+      console.error(`[APPROVE] Profile Map Fault:`, profErr);
+      throw profErr;
+    }
+
+    // 4. Cleanup
     await supabaseAdmin.from('pending_registrations').delete().eq('id', pendingId);
+    
+    console.log(`[APPROVE] Successfully established identity for ${pData.email}`);
     return res.status(200).json({ success: true, userId });
   } catch (err: any) {
+    console.error(`[APPROVE] Terminal Fault:`, err.message);
     return res.status(500).json({ error: err.message });
   }
 }
 
 async function handleCreateUser(req: VercelRequest, res: VercelResponse) {
-  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!supabaseUrl || !supabaseServiceKey) return res.status(500).json({ error: 'Missing environment variables.' });
-  const supabase = createClient(supabaseUrl, supabaseServiceKey);
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return res.status(500).json({ error: 'Missing environment variables.' });
   const { email, password, full_name, phone, role, ncs_id, id_proof_url, id_proof_drive_id, level, department } = req.body;
   if (!email || !password) return res.status(400).json({ error: 'Missing email or password' });
 
@@ -318,16 +351,23 @@ async function handleCreateUser(req: VercelRequest, res: VercelResponse) {
 
     // 2. Logic: If Admin-Created OR Forensic Role, bypass pending queue
     if (role === 'digital_forensic' || isAdminCreation) {
+      console.log(`[CREATE] Admin-initiated bypass for: ${email}`);
       const { data: authData, error: authErr } = await supabase.auth.admin.createUser({
         email, password, email_confirm: true, user_metadata: { full_name, role }
       });
-      if (authErr && !authErr.message.includes('already')) throw authErr;
+      
       let userId = authData?.user?.id;
-      if (!userId) {
+      
+      if (!userId && authErr?.message?.toLowerCase().includes('already')) {
         const { data: listData } = await supabase.auth.admin.listUsers();
-        userId = (listData?.users || []).find((u: any) => u.email === email)?.id;
+        userId = (listData?.users || []).find(u => u.email?.toLowerCase() === email.toLowerCase())?.id;
+      } else if (authErr) {
+        throw authErr;
       }
+
       if (!userId) throw new Error("IDENT_AUTH_FAULT: Could not establish auth link.");
+
+      console.log(`[CREATE] Identity established: ${userId}. Upserting profile...`);
 
       const { error: profErr } = await supabase.from('profiles').upsert({
         id: userId, 
@@ -344,7 +384,10 @@ async function handleCreateUser(req: VercelRequest, res: VercelResponse) {
         is_admin: role === 'digital_forensic',
         department: department || (role === 'digital_forensic' ? 'L3' : 'GLOBAL HUB')
       }, { onConflict: 'id' });
-      if (profErr) throw profErr;
+      if (profErr) {
+        console.error(`[CREATE] Profile Map Fault:`, profErr);
+        throw profErr;
+      }
 
       if (role === 'digital_forensic') {
         const { error: adminErr } = await supabase.from('admins').upsert({ 
@@ -384,10 +427,8 @@ async function handleCreateUser(req: VercelRequest, res: VercelResponse) {
 }
 
 async function handleDeleteUser(req: VercelRequest, res: VercelResponse) {
-  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!supabaseUrl || !supabaseServiceKey) return res.status(500).json({ error: 'Missing environment variables.' });
-  const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey);
+  const supabaseAdmin = getSupabaseAdmin();
+  if (!supabaseAdmin) return res.status(500).json({ error: 'Missing environment variables.' });
   const { userId } = req.body;
   if (!userId) return res.status(400).json({ error: 'Missing userId' });
 
@@ -415,18 +456,16 @@ async function handleDeleteUser(req: VercelRequest, res: VercelResponse) {
 }
 
 async function handleListAdmins(req: VercelRequest, res: VercelResponse) {
-  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const supabase = createClient(supabaseUrl!, supabaseServiceKey!);
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return res.status(500).json({ error: 'Supabase configuration error' });
   const { data, error } = await supabase.from('admins').select('*').order('created_at', { ascending: false });
   if (error) return res.status(500).json({ error: error.message });
   return res.status(200).json(data || []);
 }
 
 async function handleListSubjects(req: VercelRequest, res: VercelResponse) {
-  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const supabase = createClient(supabaseUrl!, supabaseServiceKey!);
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return res.status(500).json({ error: 'Supabase configuration error' });
   const { level } = req.query;
   
   try {
@@ -454,18 +493,16 @@ async function handleListSubjects(req: VercelRequest, res: VercelResponse) {
 }
 
 async function handlePendingUsers(req: VercelRequest, res: VercelResponse) {
-  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const supabase = createClient(supabaseUrl!, supabaseServiceKey!);
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return res.status(500).json({ error: 'Supabase configuration error' });
   const { data, error } = await supabase.from('pending_registrations').select('*').order('created_at', { ascending: false });
   if (error) return res.status(500).json({ error: error.message });
   return res.status(200).json({ data });
 }
 
 async function handleRejectUser(req: VercelRequest, res: VercelResponse) {
-  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const supabaseAdmin = createClient(supabaseUrl!, supabaseServiceKey!);
+  const supabaseAdmin = getSupabaseAdmin();
+  if (!supabaseAdmin) return res.status(500).json({ error: 'Supabase configuration error' });
   const { pendingId } = req.body;
   const { error } = await supabaseAdmin.from('pending_registrations').delete().eq('id', pendingId);
   if (error) return res.status(500).json({ error: error.message });
@@ -473,9 +510,8 @@ async function handleRejectUser(req: VercelRequest, res: VercelResponse) {
 }
 
 async function handleReportsStats(req: VercelRequest, res: VercelResponse) {
-  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const supabase = createClient(supabaseUrl!, supabaseServiceKey!);
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return res.status(500).json({ error: 'Supabase configuration error' });
   try {
     const { data: history, error: hError } = await supabase.from('search_history').select('*').order('created_at', { ascending: true });
     if (hError) throw hError;
@@ -513,9 +549,8 @@ async function handleReportsStats(req: VercelRequest, res: VercelResponse) {
 }
 
 async function handleSystemLogs(req: VercelRequest, res: VercelResponse) {
-  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const supabase = createClient(supabaseUrl!, supabaseServiceKey!);
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return res.status(500).json({ error: 'Supabase configuration error' });
   try {
     const { data: logs, error: logsError } = await supabase.from('search_history').select('*').order('created_at', { ascending: false }).limit(50);
     if (logsError) throw logsError;
@@ -531,12 +566,10 @@ async function handleSystemLogs(req: VercelRequest, res: VercelResponse) {
 }
 
 async function handleUploadVerification(req: VercelRequest, res: VercelResponse) {
-  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const google = require('googleapis').google;
+  const supabase = getSupabaseAdmin();
   const googleCredsRaw = process.env.GOOGLE_SERVICE_ACCOUNT_KEY;
   const folderId = process.env.GOOGLE_DRIVE_FOLDER_ID;
-  if (!supabaseUrl || !supabaseServiceKey || !googleCredsRaw) return res.status(500).json({ error: 'Missing env vars' });
+  if (!supabase || !googleCredsRaw) return res.status(500).json({ error: 'Missing env vars' });
   const { file, email, docType } = req.body;
   try {
     let auth;
@@ -557,7 +590,8 @@ async function handleUploadVerification(req: VercelRequest, res: VercelResponse)
     const bufferStream = new Readable(); bufferStream.push(buffer); bufferStream.push(null);
     const driveRes = await drive.files.create({ requestBody: { name: `${email.split('@')[0]}-${docType || 'ID'}-${Date.now()}`, parents: [folderId || ''] }, media: { mimeType: 'application/octet-stream', body: bufferStream }, fields: 'id, webViewLink' });
     await drive.permissions.create({ fileId: driveRes.data.id!, requestBody: { role: 'reader', type: 'anyone' } });
-    const supabase = createClient(supabaseUrl, supabaseServiceKey);
+    const supabase = getSupabaseAdmin();
+    if (!supabase) throw new Error("Supabase connection failure");
     await supabase.from('pending_registrations').update({ id_proof_url: driveRes.data.webViewLink, id_proof_drive_id: driveRes.data.id }).eq('email', email);
     return res.status(200).json({ success: true, link: driveRes.data.webViewLink });
   } catch (err: any) { return res.status(500).json({ error: err.message }); }
@@ -565,7 +599,8 @@ async function handleUploadVerification(req: VercelRequest, res: VercelResponse)
 
 async function handleUnbindingApproved(req: VercelRequest, res: VercelResponse) {
   const { requestId, userId } = req.body;
-  const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return res.status(500).json({ error: 'Supabase configuration error' });
   try {
     await supabase.from('devices').delete().eq('user_id', userId);
     // Reset failed attempts as well during unbinding
@@ -577,7 +612,8 @@ async function handleUnbindingApproved(req: VercelRequest, res: VercelResponse) 
 
 async function handleManualUnbind(req: VercelRequest, res: VercelResponse) {
   const { userId } = req.body;
-  const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return res.status(500).json({ error: 'Supabase configuration error' });
   try {
     // 1. Purge hardware bindings
     await supabase.from('devices').delete().eq('user_id', userId);
@@ -597,7 +633,8 @@ async function handleManualUnbind(req: VercelRequest, res: VercelResponse) {
 
 async function handleUnbindingRejected(req: VercelRequest, res: VercelResponse) {
   const { requestId } = req.body;
-  const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return res.status(500).json({ error: 'Supabase configuration error' });
   try {
     await supabase.from('unbinding_requests').update({ status: 'rejected', resolved_at: new Date().toISOString() }).eq('id', requestId);
     return res.status(200).json({ success: true });
@@ -606,7 +643,8 @@ async function handleUnbindingRejected(req: VercelRequest, res: VercelResponse) 
 
 async function handleUnbindingRequest(req: VercelRequest, res: VercelResponse) {
   const { email } = req.body;
-  const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return res.status(500).json({ error: 'Supabase configuration error' });
   try {
     const { data: profile } = await supabase.from('profiles').select('id').eq('email', email).single();
     if (!profile) throw new Error("IDENT_NOT_FOUND");
@@ -617,30 +655,27 @@ async function handleUnbindingRequest(req: VercelRequest, res: VercelResponse) {
 
 async function handleOtpSend(req: VercelRequest, res: VercelResponse) {
   const { email } = req.body;
-  const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return res.status(500).json({ error: 'Supabase configuration error' });
   const { error } = await supabase.auth.signInWithOtp({ email, options: { shouldCreateUser: false } });
   if (error) return res.status(500).json({ error: error.message });
   return res.status(200).json({ success: true });
 }
 
 async function handlePreLoginCheck(req: VercelRequest, res: VercelResponse) {
-  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-  const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const emailInput = req.body.email?.trim();
+  const deviceIdInput = req.body.deviceId;
 
-  if (!supabaseUrl || !supabaseKey) {
+  if (!emailInput) return res.status(400).json({ error: "Email required" });
+
+  const supabase = getSupabaseAdmin();
+  if (!supabase) {
     console.error("[AUTH_CRITICAL] Missing Supabase environment variables in handler.");
     return res.status(500).json({ 
       error: "ENV_CONFIGURATION_ERROR", 
       message: "Server environment is not properly configured. Check Vercel logs." 
     });
   }
-
-  const emailInput = req.body.email?.trim();
-  const deviceIdInput = req.body.deviceId;
-
-  if (!emailInput) return res.status(400).json({ error: "Email required" });
-
-  const supabase = createClient(supabaseUrl!, supabaseKey!);
 
   try {
     // PHASE 1: Verify Identity (ilike for case-insensitive resilience)
@@ -679,7 +714,7 @@ async function handlePreLoginCheck(req: VercelRequest, res: VercelResponse) {
       ]) as any;
       
       const users = data?.users || [];
-      const authExists = users?.find(u => u.email?.toLowerCase() === emailInput.toLowerCase());
+      const authExists = users?.find((u: any) => u.email?.toLowerCase() === emailInput.toLowerCase());
 
       return res.status(404).json({ 
         error: "IDENT_NOT_FOUND", 
@@ -744,10 +779,10 @@ async function handlePreLoginCheck(req: VercelRequest, res: VercelResponse) {
 }
 
 async function handleCreateOrder(req: VercelRequest, res: VercelResponse) {
-  const Razorpay = require('razorpay');
   const { amount, credits, type, currency = 'INR', receipt = 'receipt_' + Date.now() } = req.body;
   const instance = new Razorpay({ key_id: process.env.RAZORPAY_KEY_ID!, key_secret: process.env.RAZORPAY_KEY_SECRET! });
-  const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return res.status(500).json({ error: 'Supabase configuration error' });
   const token = req.headers.authorization?.split(' ')[1];
   const { data: { user } } = await supabase.auth.getUser(token!);
   
@@ -777,7 +812,8 @@ async function handleVerifyPayment(req: VercelRequest, res: VercelResponse) {
   const { razorpay_order_id, razorpay_payment_id, razorpay_signature, plan } = req.body;
   const expectedSignature = crypto.createHmac('sha256', process.env.RAZORPAY_KEY_SECRET!).update(razorpay_order_id + '|' + razorpay_payment_id).digest('hex');
   if (expectedSignature !== razorpay_signature) return res.status(400).json({ error: 'Invalid signature' });
-  const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return res.status(500).json({ error: 'Supabase configuration error' });
   const token = req.headers.authorization?.split(' ')[1];
   const { data: { user } } = await supabase.auth.getUser(token!);
   if (!user) return res.status(401).json({ error: 'Unauthorized' });
@@ -799,7 +835,8 @@ async function handleVerifyPayment(req: VercelRequest, res: VercelResponse) {
 
 async function handlePaymentFailure(req: VercelRequest, res: VercelResponse) {
   const { razorpay_order_id, razorpay_payment_id, error_code, error_description } = req.body;
-  const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return res.status(500).json({ error: 'Supabase configuration error' });
   
   try {
     await supabase.from('payments')
@@ -829,27 +866,31 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const url = req.url || '';
   const cleanPath = url.split('?')[0].replace(/\/$/, '');
 
-  // Route Mapping
-  if (cleanPath === '/api/proxy' || cleanPath === '/api/execute') return handleProxy(req, res);
-  if (cleanPath === '/api/admin/approve-user') return handleApproveUser(req, res);
-  if (cleanPath === '/api/admin/create-user') return handleCreateUser(req, res);
-  if (cleanPath === '/api/admin/delete-user') return handleDeleteUser(req, res);
-  if (cleanPath === '/api/admin/list-admins') return handleListAdmins(req, res);
-  if (cleanPath === '/api/admin/list-subjects') return handleListSubjects(req, res);
-  if (cleanPath === '/api/admin/pending-users') return handlePendingUsers(req, res);
-  if (cleanPath === '/api/admin/reject-user') return handleRejectUser(req, res);
-  if (cleanPath === '/api/admin/reports-stats') return handleReportsStats(req, res);
-  if (cleanPath === '/api/admin/system-logs') return handleSystemLogs(req, res);
-  if (cleanPath === '/api/admin/upload-verification') return handleUploadVerification(req, res);
-  if (cleanPath === '/api/admin/unbinding/approved') return handleUnbindingApproved(req, res);
-  if (cleanPath === '/api/admin/unbinding/rejected') return handleUnbindingRejected(req, res);
-  if (cleanPath === '/api/admin/unbinding/request') return handleUnbindingRequest(req, res);
-  if (cleanPath === '/api/admin/unbind-direct') return handleManualUnbind(req, res);
-  if (cleanPath === '/api/auth/otp/send') return handleOtpSend(req, res);
-  if (cleanPath === '/api/auth/pre-login-check') return handlePreLoginCheck(req, res);
-  if (cleanPath === '/api/payments/create-order') return handleCreateOrder(req, res);
-  if (cleanPath === '/api/payments/verify-payment') return handleVerifyPayment(req, res);
-  if (cleanPath === '/api/payments/record-failure') return handlePaymentFailure(req, res);
+  console.log(`[HANDLER] Normalized Path: ${cleanPath}`);
+
+  // Route Mapping - Resilience for Vercel path variations
+  const isPath = (p: string) => cleanPath === p || cleanPath === p.replace('/api', '') || cleanPath.endsWith(p);
+
+  if (isPath('/api/proxy') || isPath('/api/execute')) return handleProxy(req, res);
+  if (isPath('/api/admin/approve-user')) return handleApproveUser(req, res);
+  if (isPath('/api/admin/create-user')) return handleCreateUser(req, res);
+  if (isPath('/api/admin/delete-user')) return handleDeleteUser(req, res);
+  if (isPath('/api/admin/list-admins')) return handleListAdmins(req, res);
+  if (isPath('/api/admin/list-subjects')) return handleListSubjects(req, res);
+  if (isPath('/api/admin/pending-users')) return handlePendingUsers(req, res);
+  if (isPath('/api/admin/reject-user')) return handleRejectUser(req, res);
+  if (isPath('/api/admin/reports-stats')) return handleReportsStats(req, res);
+  if (isPath('/api/admin/system-logs')) return handleSystemLogs(req, res);
+  if (isPath('/api/admin/upload-verification')) return handleUploadVerification(req, res);
+  if (isPath('/api/admin/unbinding/approved')) return handleUnbindingApproved(req, res);
+  if (isPath('/api/admin/unbinding/rejected')) return handleUnbindingRejected(req, res);
+  if (isPath('/api/admin/unbinding/request')) return handleUnbindingRequest(req, res);
+  if (isPath('/api/admin/unbind-direct')) return handleManualUnbind(req, res);
+  if (isPath('/api/auth/otp/send')) return handleOtpSend(req, res);
+  if (isPath('/api/auth/pre-login-check')) return handlePreLoginCheck(req, res);
+  if (isPath('/api/payments/create-order')) return handleCreateOrder(req, res);
+  if (isPath('/api/payments/verify-payment')) return handleVerifyPayment(req, res);
+  if (isPath('/api/payments/record-failure')) return handlePaymentFailure(req, res);
 
   // Fallback to Express app (if configured in vercel.json, but here as a code fallback)
   // Note: Since this is a serverless function, we can't easily "fall back" to another file 

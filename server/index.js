@@ -299,8 +299,22 @@ app.post('/api/admin/approve-user', async (req, res) => {
       user_metadata: { full_name: pending.full_name, role: pending.role }
     });
 
-    if (authErr && !authErr.message.includes('already')) throw authErr;
-    const userId = authData?.user?.id || pendingId;
+    let userId = authData?.user?.id;
+
+    if (!userId && authErr?.message?.toLowerCase().includes('already')) {
+      console.log(`[SERVER] User already exists in Auth. Scanning registry for valid UUID...`);
+      const { data: listData, error: listErr } = await supabaseAdmin.auth.admin.listUsers();
+      if (listErr) throw listErr;
+      
+      const existingUser = (listData?.users || []).find(u => u.email?.toLowerCase() === pending.email.toLowerCase());
+      userId = existingUser?.id;
+    } else if (authErr) {
+      throw authErr;
+    }
+
+    if (!userId) {
+      throw new Error("IDENT_RESOLVE_FAULT: Could not map email to a valid Auth ID.");
+    }
 
     // 4. Synchronize Profiles (Direct Activation)
     const { error: profErr } = await supabaseAdmin.from('profiles').upsert({
