@@ -18,7 +18,7 @@ const Login = () => {
   const [isHandshaking, setIsHandshaking] = useState(false); // New state to prevent flicker
   const [isAborting, setIsAborting] = useState(false); // Lock for abort flow
   const navigate = useNavigate();
-  const { signInWithPassword, signUp, fetchProfile, user, profile, logout, hasVerifiedOtp, setHasVerifiedOtp, isFetchingProfile } = useAuth();
+  const { signInWithPassword, signUp, fetchProfile, user, profile, logout, hasVerifiedOtp, setHasVerifiedOtp, otpVerified, markOtpAsVerified, isFetchingProfile } = useAuth();
 
   // Shared States
   const [email, setEmail] = useState("");
@@ -27,6 +27,11 @@ const Login = () => {
   const [isOtpMode, setIsOtpMode] = useState(false);
   const [otp, setOtp] = useState("");
   const [resendTimer, setResendTimer] = useState(0);
+  const [wrongAttempts, setWrongAttempts] = useState(0);
+  const [lockoutTime, setLockoutTime] = useState<number | null>(null);
+  const [lockoutCountdown, setLockoutCountdown] = useState<string>("05:00");
+  const [credentialError, setCredentialError] = useState<string | null>(null);
+  const [otpError, setOtpError] = useState<string | null>(null);
 
   // Register Specific States
   const [fullName, setFullName] = useState("");
@@ -51,19 +56,39 @@ const Login = () => {
   useEffect(() => {
     // REDIRECT PROTOCOL: Only fire if we have all necessary identity components
     // and we are NOT currently in the middle of a profile fetch or OTP challenge.
-    if (user && profile && hasVerifiedOtp && !isOtpMode && !isHandshaking && !isFetchingProfile) {
+    if (user && profile && otpVerified && !isOtpMode && !isHandshaking && !isFetchingProfile) {
       console.log("[LOGIN] Secure session detected, promotion authorized...");
       const targetRoute = profile.is_admin ? "/admin" : "/dashboard";
       navigate(targetRoute, { replace: true });
     }
     
     // AUTO-RECOVERY: If user is logged in but hasn't verified OTP, show OTP screen
-    if (user && profile && !hasVerifiedOtp && !isOtpMode && !isHandshaking && !isFetchingProfile && !isAborting) {
+    if (user && profile && !otpVerified && !isOtpMode && !isHandshaking && !isFetchingProfile && !isAborting) {
       console.log("[LOGIN] Partially authenticated session detected, restoring OTP challenge...");
       setEmail(user.email || "");
       setIsOtpMode(true);
     }
-  }, [user, profile, navigate, isOtpMode, isHandshaking, hasVerifiedOtp, isFetchingProfile, isAborting]);
+  }, [user, profile, navigate, isOtpMode, isHandshaking, otpVerified, isFetchingProfile, isAborting]);
+
+  // Lockout Timer
+  useEffect(() => {
+    let interval: NodeJS.Timeout;
+    if (lockoutTime && Date.now() < lockoutTime) {
+      interval = setInterval(() => {
+        const remaining = lockoutTime - Date.now();
+        if (remaining <= 0) {
+          setLockoutTime(null);
+          setWrongAttempts(0);
+          setOtpError(null);
+        } else {
+          const mins = Math.floor(remaining / 60000);
+          const secs = Math.floor((remaining % 60000) / 1000);
+          setLockoutCountdown(`${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`);
+        }
+      }, 1000);
+    }
+    return () => clearInterval(interval);
+  }, [lockoutTime]);
 
   // Parallax effect
   const x = useMotionValue(0);
@@ -119,6 +144,8 @@ const Login = () => {
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setCredentialError(null);
+    setLoginError(null);
     
     // VERCEL CONNECTION DIAGNOSTIC
     if (!import.meta.env.VITE_SUPABASE_URL || !import.meta.env.VITE_SUPABASE_ANON_KEY) {
@@ -138,7 +165,7 @@ const Login = () => {
 
       // TIMEOUT PROTECTION: Prevent infinite hang if backend/supabase is down
       const handshakeTimeout = new Promise((_, reject) => 
-        setTimeout(() => reject(new Error("HANDSHAKE_TIMEOUT: Protocol exceeded 30s. Check network link.")), 30000)
+        setTimeout(() => reject(new Error("Connection timeout. Please try again.")), 15000)
       );
 
       // PHASE 1: Authenticate
@@ -151,14 +178,10 @@ const Login = () => {
       if (!authRes.data?.user) throw new Error("Authentication failed.");
 
       // PHASE 2: Hardware & Profile Validation
-      // By calling fetchProfile directly, we instantly check hardware binding 
-      // via AuthContext logic and prevent unverified access.
       const activeProfile = await fetchProfile(authRes.data.user.id);
       if (!activeProfile) throw new Error("IDENTITY_UNVERIFIED: Profile resolution failed.");
 
       // PHASE 3 (sequential): OTP Challenge Preparation
-      // CRITICAL FIX: We MUST destroy the password-based session before initiating the OTP flow.
-      // If we don't, Supabase verifyOtp will deadlock trying to overwrite an active session.
       await supabase.auth.signOut();
 
       toast.loading("Challenge issued. Check email terminal.", { id: toastId });
@@ -174,46 +197,17 @@ const Login = () => {
       if (error) throw error;
 
       setIsOtpMode(true);
+      setStep(2); // Local step state to 'otp' logical equivalent
       setResendTimer(10);
       toast.success("Identity Challenged. Awaiting 6-digit code.", { id: toastId });
     } catch (error: any) {
       setIsHandshaking(false);
       await supabase.auth.signOut();
 
-      if (error?.message?.includes('NODE_MISMATCH')) {
-         toast.error("HARDWARE VIOLATION", { 
-           id: toastId, 
-           description: "Unauthorized Node. Submit unbinding request.",
-           action: {
-             label: "Request Unbinding",
-             onClick: async () => {
-                const subToast = toast.loading("TRANSMITTING REQUEST...");
-                try {
-                   const res = await fetch('/api/admin/unbinding/request', {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({ email })
-                   });
-                   const d = await res.json();
-                   if (d.error) throw new Error(d.error);
-                   toast.success("REQUEST SENT", { id: subToast });
-                } catch (e: any) {
-                   toast.error(`FAILED: ${e.message}`, { id: subToast });
-                }
-             }
-           }
-         });
-      } else {
-        const errorMsg = error?.message || "Protocol Error";
-        if (errorMsg === "Invalid login credentials") {
-          setLoginError({ title: "LOGIN FAILED", message: "Identity check failed. Verify credentials." });
-        } else if (errorMsg.includes("PENDING_APPROVAL")) {
-          setLoginError({ title: "ACCESS DENIED", message: "Identity Pending Admin Approval." });
-        } else {
-          setLoginError({ title: "SYSTEM ERROR", message: errorMsg });
-        }
-        toast.dismiss(toastId);
-      }
+      const errorMsg = error?.message || "Protocol Error";
+      console.error("[LOGIN_ERROR]", errorMsg);
+      setCredentialError(errorMsg);
+      toast.dismiss(toastId);
     } finally {
       setIsProcessing(false);
     }
@@ -221,8 +215,10 @@ const Login = () => {
 
   const handleOtpSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (lockoutTime && Date.now() < lockoutTime) return;
     if (otp.length < 6) return toast.error("Enter 6-digit security code.");
     
+    setOtpError(null);
     setIsProcessing(true);
     const toastId = toast.loading("Finalizing handshake...");
 
@@ -234,7 +230,7 @@ const Login = () => {
       });
       
       const timeoutPromise = new Promise<{data: any, error: any}>((_, reject) => 
-        setTimeout(() => reject(new Error("VERIFY_TIMEOUT: Handshake response dropped by server.")), 15000)
+        setTimeout(() => reject(new Error("OTP verification timeout. Please try again.")), 15000)
       );
 
       const { data, error } = await Promise.race([verifyPromise, timeoutPromise]);
@@ -246,14 +242,36 @@ const Login = () => {
       
       // MARK HANDSHAKE COMPLETE
       setHasVerifiedOtp(true);
-      setIsOtpMode(false); // Clear OTP mode to allow normal redirect
-      setIsHandshaking(false); // Release the redirect lock
+      markOtpAsVerified();
+      console.log('[AUTH] OTP verified, waiting for session...');
+      
+      setTimeout(async () => {
+        try {
+          await supabase.auth.getSession();
+          console.log('[AUTH] Session loaded, ready for redirect');
+          setIsOtpMode(false);
+          setIsHandshaking(false);
+          const targetRoute = profile?.is_admin ? "/admin" : "/dashboard";
+          navigate(targetRoute, { replace: true });
+        } catch (err) {
+          toast.error("Session failed to load. Please refresh the page.");
+        }
+      }, 2000);
+
     } catch (error: any) {
       console.error("[AUTH] OTP Handshake Failure:", error);
+      const newAttempts = wrongAttempts + 1;
+      setWrongAttempts(newAttempts);
+      
+      if (newAttempts >= 3) {
+        setLockoutTime(Date.now() + 5 * 60 * 1000);
+        setOtpError("Account temporarily locked due to too many failed attempts. Try again in 5 minutes.");
+      } else {
+        setOtpError("Invalid OTP code. Please check and try again.");
+      }
       toast.error(error?.message || "Invalid Security Code", { id: toastId });
-    } finally {
       setIsProcessing(false);
-      setIsHandshaking(false); // ALWAYS release the lock on finish
+      setIsHandshaking(false);
     }
   };
 
@@ -413,9 +431,20 @@ const Login = () => {
                         </button>
                       </div>
                     </div>
-                    <motion.button whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }} type="submit" disabled={isProcessing} className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] hover:brightness-110 flex items-center justify-center gap-3 shadow-[0_0_30px_rgba(182,230,206,0.2)] disabled:opacity-50" >
-                      {isProcessing ? <RefreshCcw className="w-4 h-4 animate-spin" /> : "Sign In"}
-                    </motion.button>
+                    {credentialError && (
+                      <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-center">
+                        <p className="text-[10px] text-red-500 font-bold uppercase tracking-widest">{credentialError}</p>
+                      </div>
+                    )}
+                    {credentialError ? (
+                      <motion.button type="button" onClick={() => setCredentialError(null)} className="w-full bg-white/10 text-white py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] hover:bg-white/20 transition-all">
+                        Retry
+                      </motion.button>
+                    ) : (
+                      <motion.button whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }} type="submit" disabled={isProcessing} className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] hover:brightness-110 flex items-center justify-center gap-3 shadow-[0_0_30px_rgba(182,230,206,0.2)] disabled:opacity-50" >
+                        {isProcessing ? <RefreshCcw className="w-4 h-4 animate-spin" /> : "Sign In"}
+                      </motion.button>
+                    )}
                   </form>
                 ) : (
                   <form onSubmit={handleOtpSubmit} className="space-y-6">
@@ -423,10 +452,18 @@ const Login = () => {
                       <label htmlFor="otp-input" className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Verification Vector</label>
                       <div className="relative group">
                         <Shield className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-primary animate-pulse" />
-                        <input id="otp-input" name="otp" type="text" maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="0 0 0 0 0 0" className="w-full bg-black/60 rounded-2xl pl-12 pr-4 py-4 text-center text-xl font-black text-primary tracking-[0.5em] placeholder:text-muted-foreground/20 outline-none border border-primary/20 focus:border-primary/50 transition-all font-mono" required autoFocus />
+                        <input id="otp-input" disabled={!!lockoutTime} name="otp" type="text" maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder={lockoutTime ? lockoutCountdown : "0 0 0 0 0 0"} className="w-full bg-black/60 rounded-2xl pl-12 pr-4 py-4 text-center text-xl font-black text-primary tracking-[0.5em] placeholder:text-muted-foreground/20 outline-none border border-primary/20 focus:border-primary/50 transition-all font-mono disabled:opacity-50" required autoFocus />
                       </div>
                     </div>
-                    <motion.button whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }} type="submit" disabled={isProcessing} className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] hover:brightness-110 flex items-center justify-center gap-3 shadow-[0_0_30px_rgba(182,230,206,0.2)]" >
+                    {otpError && (
+                      <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-center">
+                        <p className="text-[10px] text-red-500 font-bold uppercase tracking-widest">{otpError}</p>
+                      </div>
+                    )}
+                    {wrongAttempts > 0 && !lockoutTime && (
+                      <p className="text-center text-[10px] text-white/50 uppercase tracking-widest">{3 - wrongAttempts} attempts remaining</p>
+                    )}
+                    <motion.button whileHover={!lockoutTime ? { scale: 1.01 } : {}} whileTap={!lockoutTime ? { scale: 0.99 } : {}} type="submit" disabled={isProcessing || !!lockoutTime} className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] hover:brightness-110 flex items-center justify-center gap-3 shadow-[0_0_30px_rgba(182,230,206,0.2)] disabled:opacity-50" >
                       {isProcessing ? <RefreshCcw className="w-4 h-4 animate-spin" /> : "Verify Identity"}
                     </motion.button>
                     

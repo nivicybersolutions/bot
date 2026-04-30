@@ -69,13 +69,14 @@ const ProtectedGuard = ({ children }: { children: React.ReactNode }) => {
     return <GlobalLoader onComplete={() => {}} />;
   }
 
-  // If we are currently fetching a profile, show the loader
-  if (isFetchingProfile) {
-    return <GlobalLoader onComplete={() => {}} />;
-  }
-
   // Handle case where user is authenticated but profile is still being fetched (resilience)
   if (user && !profile) {
+    if (!isFetchingProfile && !isLoading) {
+      // If we are no longer loading/fetching and still don't have a profile,
+      // the profile fetch failed (e.g. node mismatch or network error).
+      // Redirect to login instead of hanging on the loading screen forever.
+      return <Navigate to="/login" replace />;
+    }
     return <GlobalLoader onComplete={() => {}} />;
   }
   

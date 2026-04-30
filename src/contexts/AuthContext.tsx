@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, ReactNode, useCallback, useMemo } from "react";
+import { createContext, useContext, useState, useEffect, ReactNode, useCallback, useMemo, useRef } from "react";
 import { supabase } from "@/lib/supabase";
 import { User } from "@supabase/supabase-js";
 import { toast } from "sonner";
@@ -41,6 +41,8 @@ interface AuthContextType {
   optimisticUpdateCredits: (newCredits: number) => void;
   hasVerifiedOtp: boolean;
   setHasVerifiedOtp: (val: boolean) => void;
+  otpVerified: boolean;
+  markOtpAsVerified: () => void;
 }
 
 const AuthContext = createContext<AuthContextType>({} as AuthContextType);
@@ -51,10 +53,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [permissions, setPermissions] = useState<Record<string, boolean> | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isFetchingProfile, setIsFetchingProfile] = useState(false);
-  const [hasVerifiedOtp, setHasVerifiedOtpState] = useState<boolean>(false);
+  const [hasVerifiedOtp, setHasVerifiedOtpState] = useState<boolean>(() => localStorage.getItem('auth-otp-verified') === 'true');
+  const [otpVerified, setOtpVerified] = useState<boolean>(() => localStorage.getItem('auth-otp-verified') === 'true');
+  const [idleWarningTime, setIdleWarningTime] = useState<number | null>(null);
+
+  const profileRef = useRef<DatabaseProfile | null>(null);
+
+  useEffect(() => {
+    profileRef.current = profile;
+  }, [profile]);
+
+  const markOtpAsVerified = () => {
+    localStorage.setItem('auth-otp-verified', 'true');
+    setOtpVerified(true);
+  };
 
   const setHasVerifiedOtp = (val: boolean) => {
     console.log(`[AUTH] OTP Status Updated: ${val}`);
+    if (val) {
+      localStorage.setItem('auth-otp-verified', 'true');
+    } else {
+      localStorage.removeItem('auth-otp-verified');
+    }
     setHasVerifiedOtpState(val);
   };
 
@@ -105,7 +125,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         if (session?.user) {
           setUser(session.user);
-          if (!profile || profile.id !== session.user.id) {
+          if (!profileRef.current || profileRef.current.id !== session.user.id) {
             setIsFetchingProfile(true);
             try {
               await fetchProfile(session.user.id);
@@ -117,11 +137,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               setIsFetchingProfile(false);
             }
           }
-        } else {
+        } else if (event === 'SIGNED_OUT') {
           setUser(null);
           setProfile(null);
           setPermissions(null);
           setHasVerifiedOtp(false);
+          setOtpVerified(false);
+          localStorage.removeItem('auth-otp-verified');
         }
       } catch (err) {
         console.error("Auth State Change Error:", err);
@@ -218,44 +240,66 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
     setProfile(null);
     setPermissions(null);
+    setHasVerifiedOtp(false);
+    setOtpVerified(false);
   }, []);
 
   // ─── IDLE TIMEOUT PROTOCOL ──────────────────────────────────────
-  // Automatically logs the user out after 5 minutes of inactivity.
+  // Automatically logs the user out after 10 minutes of inactivity.
+  // Shows a mini timer for the last 5 minutes.
   useEffect(() => {
-    if (!user) return;
+    if (!user) {
+      setIdleWarningTime(null);
+      return;
+    }
 
-    let timeoutId: ReturnType<typeof setTimeout>;
-    const TIMEOUT_DURATION = 30 * 60 * 1000; // 30 minutes
-
-    const resetTimer = () => {
-      if (timeoutId) clearTimeout(timeoutId);
-      timeoutId = setTimeout(() => {
-        console.warn("[AUTH] Idle Protocol Violation: Automatic Session Termination");
-        toast.error("Handshake Expired: 5 minutes of inactivity detected.");
-        logout();
-      }, TIMEOUT_DURATION);
-    };
-
-    // Listen for high-level user interaction vectors
-    const events = ['mousedown', 'mousemove', 'keydown', 'scroll', 'touchstart', 'click'];
+    const TOTAL_TIMEOUT = 10 * 60 * 1000; // 10 minutes
+    const WARNING_THRESHOLD = 5 * 60 * 1000; // Show warning for the last 5 minutes (so when inactive for 5 mins)
     
-    // Throttle the event listeners to reduce CPU load while tracking activity
     let lastActivity = Date.now();
-    const handleActivity = () => {
+    let intervalId: ReturnType<typeof setInterval>;
+
+    const checkIdle = () => {
       const now = Date.now();
-      if (now - lastActivity > 1000) { // Only reset once per second
-        lastActivity = now;
-        resetTimer();
+      const timeInactive = now - lastActivity;
+      const remaining = TOTAL_TIMEOUT - timeInactive;
+
+      if (timeInactive >= TOTAL_TIMEOUT) {
+        console.warn("[AUTH] Idle Protocol Violation: Automatic Session Termination");
+        toast.error("Handshake Expired: 10 minutes of inactivity detected.");
+        setIdleWarningTime(null);
+        logout();
+      } else if (timeInactive >= WARNING_THRESHOLD) {
+        setIdleWarningTime(remaining);
+      } else {
+        setIdleWarningTime(null);
       }
     };
 
+    intervalId = setInterval(checkIdle, 1000);
+
+    const handleActivity = () => {
+      const now = Date.now();
+      if (now - lastActivity > 1000) { 
+        lastActivity = now;
+        setIdleWarningTime(null);
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (!document.hidden) {
+        handleActivity();
+      }
+    };
+
+    const events = ['mousedown', 'mousemove', 'keydown', 'scroll', 'touchstart', 'click'];
     events.forEach(event => window.addEventListener(event, handleActivity, { passive: true }));
-    resetTimer(); // Start the initial countdown
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
-      if (timeoutId) clearTimeout(timeoutId);
+      clearInterval(intervalId);
       events.forEach(event => window.removeEventListener(event, handleActivity));
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [user, logout]);
 
@@ -478,7 +522,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     refreshProfile,
     optimisticUpdateCredits,
     hasVerifiedOtp,
-    setHasVerifiedOtp
+    setHasVerifiedOtp,
+    otpVerified,
+    markOtpAsVerified
   }), [
     user,
     profile,
@@ -494,7 +540,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     updateProfile,
     refreshProfile,
     optimisticUpdateCredits,
-    hasVerifiedOtp
+    hasVerifiedOtp,
+    otpVerified
   ]);
 
   if (isLoading) {
@@ -514,6 +561,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return (
     <AuthContext.Provider value={contextValue}>
       {children}
+      {/* Mini Idle Timer */}
+      {idleWarningTime !== null && idleWarningTime > 0 && (
+        <div className="fixed bottom-4 right-4 z-[9999] bg-black/80 border border-red-500/30 text-red-500 p-4 rounded-2xl shadow-[0_0_20px_rgba(239,68,68,0.2)] backdrop-blur-md flex items-center gap-3">
+          <div className="w-2 h-2 rounded-full bg-red-500 animate-ping" />
+          <div className="flex flex-col">
+            <span className="text-[10px] font-black uppercase tracking-[0.2em] opacity-70">Inactivity Warning</span>
+            <span className="text-lg font-mono font-bold tracking-widest">
+              {Math.floor(idleWarningTime / 60000).toString().padStart(2, '0')}:
+              {Math.floor((idleWarningTime % 60000) / 1000).toString().padStart(2, '0')}
+            </span>
+          </div>
+        </div>
+      )}
     </AuthContext.Provider>
   );
 }

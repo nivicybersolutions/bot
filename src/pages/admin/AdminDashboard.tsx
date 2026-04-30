@@ -116,42 +116,54 @@ const AdminDashboard = () => {
     try {
       console.log("[DIAGNOSTIC] Initializing Dashboard Sync...");
       
-      // Fetch Security Config
-      const { data: secConfig, error: secError } = await supabase.from('security_config').select('value').eq('key', 'otp_failure_alert_threshold').single();
-      if (secError) console.error("[DIAGNOSTIC] Security Config Fetch Error:", secError);
-      const otpThreshold = (secConfig?.value as any)?.attempts || 3;      // 1. INTEL QUERIES -> search_history count (Real searches)
-      const { count: searchCount } = await supabase.from('search_history').select('*', { count: 'exact', head: true });
+      const now = new Date();
+      const last24h = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+      const prev24h = new Date(now.getTime() - 48 * 60 * 60 * 1000);
+      const sevenDaysAgo = new Date();
+      sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+
+      // Execute all 11 network queries simultaneously to eliminate loading bottleneck
+      const [
+        { data: secConfig },
+        { count: searchCount },
+        { count: nodeCount },
+        { count: flaggedCount },
+        { data: creditDebits },
+        { data: paymentsData },
+        pendingRes,
+        { data: searchHistory },
+        { count: currentDayUsers },
+        { count: prevDayUsers },
+        { count: totalUsers },
+        { data: levelData }
+      ] = await Promise.all([
+        supabase.from('security_config').select('value').eq('key', 'otp_failure_alert_threshold').maybeSingle(),
+        supabase.from('search_history').select('*', { count: 'exact', head: true }),
+        supabase.from('api_nodes').select('*', { count: 'exact', head: true }).eq('status', 'live'),
+        supabase.from('profiles').select('*', { count: 'exact', head: true }).eq('status', 'blocked'),
+        supabase.from('credit_transactions').select('amount').eq('type', 'debit'),
+        supabase.from('payments').select('amount').eq('status', 'completed'),
+        fetch('/api/admin/pending-users'),
+        supabase.from('search_history').select('created_at, latency').gte('created_at', sevenDaysAgo.toISOString()),
+        supabase.from('profiles').select('*', { count: 'exact', head: true }).gte('created_at', last24h.toISOString()),
+        supabase.from('profiles').select('*', { count: 'exact', head: true }).gte('created_at', prev24h.toISOString()).lt('created_at', last24h.toISOString()),
+        supabase.from('profiles').select('*', { count: 'exact', head: true }),
+        supabase.from('profiles').select('level')
+      ]);
+
+      const otpThreshold = (secConfig?.value as any)?.attempts || 3;
       
-      // 2. ACTIVE USERS -> api_nodes live count
-      const { count: nodeCount } = await supabase.from('api_nodes').select('*', { count: 'exact', head: true }).eq('status', 'live');
-      
-      // 3. SECURITY FLAGS -> blocked status
-      const { count: flaggedCount } = await supabase.from('profiles').select('*', { count: 'exact', head: true })
-        .eq('status', 'blocked');
-      
-      // 4. CREDITS USED -> sum of debits
-      const { data: creditDebits } = await supabase.from('credit_transactions').select('amount').eq('type', 'debit');
       const totalDebits = creditDebits?.reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0) || 0;
       const totalDebitsK = (totalDebits / 1000).toFixed(1);
 
-      // 5. TOTAL REVENUE -> sum of successful payments (Real money)
-      const { data: paymentsData } = await supabase.from('payments').select('amount').eq('status', 'completed');
       const totalRevenue = paymentsData?.reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0) || 0;
-      const totalRevenueK = (totalRevenue / 1000).toFixed(1);0;
+      const totalRevenueK = (totalRevenue / 1000).toFixed(1);
 
-      // Fetch Pending for UI list
-      const pendingRes = await fetch('/api/admin/pending-users');
-      const pendingJson = await pendingRes.json();
-      const pendingList = pendingJson.data || [];
-
-      // LIVE CHART DATA: Last 7 Days searches
-      const sevenDaysAgo = new Date();
-      sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
-      
-      const { data: searchHistory } = await supabase
-        .from('search_history')
-        .select('created_at, latency')
-        .gte('created_at', sevenDaysAgo.toISOString());
+      let pendingList = [];
+      if (pendingRes.ok) {
+         const pendingJson = await pendingRes.json();
+         pendingList = pendingJson.data || [];
+      }
 
       // Group by day of week
       const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -187,13 +199,6 @@ const AdminDashboard = () => {
       const avgLatency = latencyCount > 0 ? Math.round(totalLatency / latencyCount) : DEFAULT_AVG_LATENCY_MS;
       const throughput = searchHistory ? (searchHistory.length * THROUGHPUT_MULTIPLIER).toFixed(1) : "0.0";
 
-      const now = new Date();
-      const last24h = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-      const prev24h = new Date(now.getTime() - 48 * 60 * 60 * 1000);
-      
-      const { count: currentDayUsers } = await supabase.from('profiles').select('*', { count: 'exact', head: true }).gte('created_at', last24h.toISOString());
-      const { count: prevDayUsers } = await supabase.from('profiles').select('*', { count: 'exact', head: true }).gte('created_at', prev24h.toISOString()).lt('created_at', last24h.toISOString());
-      
       const userGrowth = prevDayUsers && prevDayUsers > 0 ? (((currentDayUsers || 0) - prevDayUsers) / prevDayUsers * 100).toFixed(1) : "0.0";
 
       const latencyVarianceData = last7Days.map(d => {
@@ -215,8 +220,6 @@ const AdminDashboard = () => {
         };
       });
 
-      const { count: totalUsers } = await supabase.from('profiles').select('*', { count: 'exact', head: true });
-
       const updatedStats = initialStats.map(s => ({ ...s }));
       updatedStats[0].value = (searchCount || 0).toString();
       updatedStats[1].value = (nodeCount || 0).toString();
@@ -225,7 +228,6 @@ const AdminDashboard = () => {
       updatedStats[4].value = `₹${totalRevenueK}k`;
 
       // Real User Level Distribution
-      const { data: levelData } = await supabase.from('profiles').select('level');
       const levels: Record<string, { name: string; color: string; count: number }> = {
         '1': { name: 'Field Agent (L1)', color: '#6c63ff', count: 0 },
         '2': { name: 'Special Officer (L2)', color: '#B0E4CC', count: 0 },
