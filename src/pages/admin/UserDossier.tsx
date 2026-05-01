@@ -61,30 +61,23 @@ const UserDossier = () => {
     try {
       setLoading(true);
       
-      // 1. Fetch Profile
-      const { data: profile, error: pError } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', userId)
-        .single();
+      // Parallelize queries for faster loading
+      const [
+        { data: profile, error: pError },
+        { data: history, error: hError },
+        { data: txs, error: tError }
+      ] = await Promise.all([
+        supabase.from('profiles').select('*').eq('id', userId).single(),
+        supabase.from('search_history').select('*').eq('user_id', userId).order('created_at', { ascending: false }),
+        supabase.from('credit_transactions').select('*').eq('user_id', userId).order('created_at', { ascending: false })
+      ]);
+
       if (pError) throw pError;
       setUser(profile);
 
-      // 2. Fetch Search History
-      const { data: history, error: hError } = await supabase
-        .from('search_history')
-        .select('*')
-        .eq('user_id', userId)
-        .order('created_at', { ascending: false });
       if (hError) console.error(hError);
       setSearches(history || []);
 
-      // 3. Fetch Transactions
-      const { data: txs, error: tError } = await supabase
-        .from('credit_transactions')
-        .select('*')
-        .eq('user_id', userId)
-        .order('created_at', { ascending: false });
       if (tError) console.error(tError);
       setTransactions(txs || []);
 

@@ -13,17 +13,14 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (id.includes('node_modules')) {
-            if (id.includes('react') || id.includes('react-dom')) {
-              return 'react-vendor';
-            }
             if (id.includes('react-router-dom')) {
               return 'router';
             }
-            if (id.includes('framer-motion')) {
-              return 'framer';
-            }
             if (id.includes('lucide-react')) {
               return 'lucide';
+            }
+            if (id.includes('framer-motion')) {
+              return 'framer';
             }
             if (id.includes('@supabase/supabase-js')) {
               return 'supabase';
@@ -33,6 +30,9 @@ export default defineConfig({
             }
             if (id.includes('jspdf') || id.includes('jspdf-autotable')) {
               return 'jspdf';
+            }
+            if (id.includes('react') || id.includes('react-dom')) {
+              return 'react-vendor';
             }
           }
         }

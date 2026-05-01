@@ -31,7 +31,7 @@ const UserManagement = () => {
     try {
       setLoading(true);
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 5000);
+      const timeout = setTimeout(() => controller.abort(), 15000);
 
       const endpoint = activeTab === 'subjects' 
         ? `/api/admin/list-subjects?level=${activeLevel}`
@@ -242,7 +242,7 @@ const UserManagement = () => {
                     </td>
                     <td className="px-6 py-4">
                       <div className="flex items-center gap-1">
-                        <a href={`/admin/dossier/${u.id}`} target="_blank" rel="noreferrer" className="p-2 hover:bg-primary/20 rounded-xl text-primary transition-all"><Eye className="w-4 h-4" /></a>
+                        <button onClick={() => navigate(`/admin/dossier/${u.id}`)} className="p-2 hover:bg-primary/20 rounded-xl text-primary transition-all"><Eye className="w-4 h-4" /></button>
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild><button className="p-2 hover:bg-white/10 rounded-xl text-muted-foreground"><MoreVertical className="w-4 h-4" /></button></DropdownMenuTrigger>
                           <DropdownMenuContent align="end" className="bg-card/95 backdrop-blur-3xl border-white/10 rounded-2xl p-2">

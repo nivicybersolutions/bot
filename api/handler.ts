@@ -478,15 +478,14 @@ async function handleListSubjects(req: VercelRequest, res: VercelResponse) {
       .select('*')
       .order('created_at', { ascending: false });
 
-    if (adminIds.length > 0) {
-      query = query.not('id', 'in', adminIds);
-    }
-
     if (level && level !== 'all') query = query.eq('level', parseInt(level as string));
     
     const { data, error } = await query;
     if (error) throw error;
-    return res.status(200).json(data || []);
+    
+    const subjects = adminIds.length > 0 ? data.filter(p => !adminIds.includes(p.id)) : data;
+    
+    return res.status(200).json(subjects || []);
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
