@@ -122,28 +122,30 @@ const AdminDashboard = () => {
       const sevenDaysAgo = new Date();
       sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
 
-      // Execute all 11 network queries simultaneously to eliminate loading bottleneck
+      const { data: { session } } = await supabase.auth.getSession();
+
+      // Execute all 10 network queries simultaneously to eliminate loading bottleneck
       const [
-        { data: secConfig },
-        { count: searchCount },
-        { count: nodeCount },
-        { count: flaggedCount },
-        { data: creditDebits },
-        { data: paymentsData },
+        { count: searchCount, error: err1 },
+        { count: nodeCount, error: err2 },
+        { count: flaggedCount, error: err3 },
+        { data: creditDebits, error: err4 },
+        { data: paymentsData, error: err5 },
         pendingRes,
-        { data: searchHistory },
-        { count: currentDayUsers },
-        { count: prevDayUsers },
-        { count: totalUsers },
-        { data: levelData }
+        { data: searchHistory, error: err6 },
+        { count: currentDayUsers, error: err7 },
+        { count: prevDayUsers, error: err8 },
+        { count: totalUsers, error: err9 },
+        { data: levelData, error: err10 }
       ] = await Promise.all([
-        supabase.from('security_config').select('value').eq('key', 'otp_failure_alert_threshold').maybeSingle(),
         supabase.from('search_history').select('*', { count: 'exact', head: true }),
         supabase.from('api_nodes').select('*', { count: 'exact', head: true }).eq('status', 'live'),
         supabase.from('profiles').select('*', { count: 'exact', head: true }).eq('status', 'blocked'),
         supabase.from('credit_transactions').select('amount').eq('type', 'debit'),
         supabase.from('payments').select('amount').eq('status', 'completed'),
-        fetch('/api/admin/pending-users'),
+        fetch('/api/admin/pending-users', {
+          headers: { Authorization: `Bearer ${session?.access_token}` }
+        }),
         supabase.from('search_history').select('created_at, latency').gte('created_at', sevenDaysAgo.toISOString()),
         supabase.from('profiles').select('*', { count: 'exact', head: true }).gte('created_at', last24h.toISOString()),
         supabase.from('profiles').select('*', { count: 'exact', head: true }).gte('created_at', prev24h.toISOString()).lt('created_at', last24h.toISOString()),
@@ -151,8 +153,12 @@ const AdminDashboard = () => {
         supabase.from('profiles').select('level')
       ]);
 
-      const otpThreshold = (secConfig?.value as any)?.attempts || 3;
-      
+      const anyError = err1 || err2 || err3 || err4 || err5 || err6 || err7 || err8 || err9 || err10;
+      if (anyError) {
+        console.error("Dashboard Data Fetch Error:", anyError);
+        toast.error("Failed to load some dashboard metrics. Data may be incomplete.");
+      }
+
       const totalDebits = creditDebits?.reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0) || 0;
       const totalDebitsK = (totalDebits / 1000).toFixed(1);
 
@@ -163,6 +169,10 @@ const AdminDashboard = () => {
       if (pendingRes.ok) {
          const pendingJson = await pendingRes.json();
          pendingList = pendingJson.data || [];
+      } else {
+         const errText = await pendingRes.text();
+         console.error(`[ADMIN] Pending users fetch failed: ${pendingRes.status} ${errText}`);
+         toast.error("Failed to fetch pending approval queue");
       }
 
       // Group by day of week

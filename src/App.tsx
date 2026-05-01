@@ -63,7 +63,7 @@ const ThemeInitializer = () => {
 import { ThemeProvider } from "@/contexts/ThemeContext";
 
 const ProtectedGuard = ({ children }: { children: React.ReactNode }) => {
-  const { user, profile, isLoading, hasVerifiedOtp, isFetchingProfile } = useAuth();
+  const { user, profile, isLoading, otpVerified, isFetchingProfile } = useAuth();
   
   if (isLoading) {
     return <GlobalLoader onComplete={() => {}} />;
@@ -71,7 +71,7 @@ const ProtectedGuard = ({ children }: { children: React.ReactNode }) => {
 
   // Handle case where user is authenticated but profile is still being fetched (resilience)
   if (user && !profile) {
-    if (!isFetchingProfile && !isLoading) {
+    if (!isFetchingProfile) {
       // If we are no longer loading/fetching and still don't have a profile,
       // the profile fetch failed (e.g. node mismatch or network error).
       // Redirect to login instead of hanging on the loading screen forever.
@@ -80,7 +80,7 @@ const ProtectedGuard = ({ children }: { children: React.ReactNode }) => {
     return <GlobalLoader onComplete={() => {}} />;
   }
   
-  if (!user || !profile || !hasVerifiedOtp) {
+  if (!user || !profile || !otpVerified) {
     return <Navigate to="/login" replace />;
   }
   

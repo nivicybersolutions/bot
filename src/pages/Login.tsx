@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { Mail, Lock, Eye, EyeOff, RefreshCcw, User, Phone, Briefcase, GraduationCap, Shield, Upload, CheckCircle2, ArrowRight, ArrowLeft } from "lucide-react";
 import { motion, AnimatePresence, useMotionValue, useTransform, useSpring } from "framer-motion";
@@ -18,7 +18,8 @@ const Login = () => {
   const [isHandshaking, setIsHandshaking] = useState(false); // New state to prevent flicker
   const [isAborting, setIsAborting] = useState(false); // Lock for abort flow
   const navigate = useNavigate();
-  const { signInWithPassword, signUp, fetchProfile, user, profile, logout, hasVerifiedOtp, setHasVerifiedOtp, otpVerified, markOtpAsVerified, isFetchingProfile } = useAuth();
+  const { signInWithPassword, signUp, fetchProfile, user, profile, logout, otpVerified, setOtpVerified, isFetchingProfile } = useAuth();
+  const loginFormRef = useRef<HTMLFormElement>(null);
 
   // Shared States
   const [email, setEmail] = useState("");
@@ -155,7 +156,7 @@ const Login = () => {
 
     setIsProcessing(true);
     setIsHandshaking(true); 
-    setHasVerifiedOtp(false); // EXPLICITLY CLEAR OTP STATUS ON NEW HANDSHAKE
+    setOtpVerified(false); // EXPLICITLY CLEAR OTP STATUS ON NEW HANDSHAKE
     setIsAborting(false); // Clear any previous abort lock
     const toastId = toast.loading("Initiating identity handshake...", { duration: 60000 });
 
@@ -241,34 +242,47 @@ const Login = () => {
       toast.success("Mainframe Connected.", { id: toastId });
       
       // MARK HANDSHAKE COMPLETE
-      setHasVerifiedOtp(true);
-      markOtpAsVerified();
+      setOtpVerified(true);
       console.log('[AUTH] OTP verified, waiting for session...');
       
-      setTimeout(async () => {
-        try {
-          await supabase.auth.getSession();
-          console.log('[AUTH] Session loaded, ready for redirect');
-          setIsOtpMode(false);
-          setIsHandshaking(false);
-          const targetRoute = profile?.is_admin ? "/admin" : "/dashboard";
-          navigate(targetRoute, { replace: true });
-        } catch (err) {
-          toast.error("Session failed to load. Please refresh the page.");
-        }
-      }, 2000);
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        console.log('[AUTH] Session loaded, ready for redirect');
+        setIsOtpMode(false);
+        setIsHandshaking(false);
+        setIsProcessing(false);
+        
+        // Re-fetch profile to ensure we route correctly
+        const { data: latestProfile } = await supabase.from('profiles').select('is_admin').eq('id', session?.user?.id).single();
+        const targetRoute = latestProfile?.is_admin ? "/admin" : "/dashboard";
+        navigate(targetRoute, { replace: true });
+      } catch (err) {
+        toast.error("Session failed to load. Please refresh the page.");
+        setIsProcessing(false);
+        setIsHandshaking(false);
+      }
 
     } catch (error: any) {
       console.error("[AUTH] OTP Handshake Failure:", error);
-      const newAttempts = wrongAttempts + 1;
-      setWrongAttempts(newAttempts);
       
-      if (newAttempts >= 3) {
-        setLockoutTime(Date.now() + 5 * 60 * 1000);
-        setOtpError("Account temporarily locked due to too many failed attempts. Try again in 5 minutes.");
-      } else {
-        setOtpError("Invalid OTP code. Please check and try again.");
-      }
+      const isRateLimited = error?.message?.toLowerCase().includes('too many') || error?.status === 429;
+      
+      setWrongAttempts(prev => {
+        const newAttempts = prev + 1;
+        if (isRateLimited) {
+          setLockoutTime(Date.now() + 5 * 60 * 1000);
+          setOtpError("Account temporarily locked due to too many failed attempts. Try again in 5 minutes.");
+        } else if (newAttempts >= 3) {
+          setLockoutTime(Date.now() + 5 * 60 * 1000);
+          setOtpError("Account temporarily locked due to too many failed attempts. Try again in 5 minutes.");
+        } else {
+          setOtpError("Invalid OTP code. Please check and try again.");
+        }
+        return newAttempts;
+      });
+      
       toast.error(error?.message || "Invalid Security Code", { id: toastId });
       setIsProcessing(false);
       setIsHandshaking(false);
@@ -413,7 +427,7 @@ const Login = () => {
             {mode === "login" ? (
               <motion.div key="login" initial="hidden" animate="visible" exit="exit" className="space-y-6" >
                 {!isOtpMode ? (
-                  <form onSubmit={handleLoginSubmit} className="space-y-5">
+                  <form ref={loginFormRef} onSubmit={handleLoginSubmit} className="space-y-6">
                     <div className="space-y-2">
                       <label htmlFor="login-email" className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Email Matrix</label>
                       <div className="relative group">
@@ -437,7 +451,10 @@ const Login = () => {
                       </div>
                     )}
                     {credentialError ? (
-                      <motion.button type="button" onClick={() => setCredentialError(null)} className="w-full bg-white/10 text-white py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] hover:bg-white/20 transition-all">
+                      <motion.button type="button" onClick={() => {
+                        setCredentialError(null);
+                        if (!isProcessing && loginFormRef.current) loginFormRef.current.requestSubmit();
+                      }} className="w-full bg-white/10 text-white py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] hover:bg-white/20 transition-all">
                         Retry
                       </motion.button>
                     ) : (
@@ -491,7 +508,7 @@ const Login = () => {
                           setIsAborting(true);
                           setIsOtpMode(false); 
                           setIsHandshaking(false); 
-                          setHasVerifiedOtp(false); 
+                          setOtpVerified(false); 
                           setIsProcessing(false);
                           setEmail("");
                           setPassword("");

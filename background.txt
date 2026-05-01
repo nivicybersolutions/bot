@@ -25,7 +25,7 @@ The system enforces a multi-phase identity validation sequence with hardware bin
    - Admin Bypass: Global Admins and `is_admin` profiles bypass hardware attestation for cross-device emergency response.
    - Status Gating: Blocks access for `pending` (Registration Required) or `inactive` accounts.
 2. PHASE 2 (CREDENTIALS): Identity validation via `supabase.auth.signInWithPassword`. Wrapped in a strict 15-second timeout to prevent 30s+ silent hang states. Includes inline credential error reporting with manual retry capabilities.
-3. PHASE 3 (CHALLENGE): Frontend-dispatched OTP challenge via `supabase.auth.signInWithOtp`. Handled by explicit explicit local state constraints (`step = 'otp'`).
+3. PHASE 3 (CHALLENGE): Frontend-dispatched OTP challenge via `supabase.auth.signInWithOtp`. Handled by explicit local state constraints (`step = 'otp'`).
 4. PHASE 4 (VERIFICATION): OTP code verification via `supabase.auth.verifyOtp` wrapped in a 15-second Promise.race timeout. 
    - Lockout Protocol: OTP input disabled for 5 minutes after 3 consecutive wrong attempts, featuring real-time countdown display.
 5. SESSION STABILIZATION & REDIRECT:

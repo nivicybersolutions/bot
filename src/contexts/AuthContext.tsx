@@ -39,10 +39,8 @@ interface AuthContextType {
   updateProfile: (updates: Partial<DatabaseProfile>) => Promise<{ error: Error | null }>;
   refreshProfile: () => Promise<void>;
   optimisticUpdateCredits: (newCredits: number) => void;
-  hasVerifiedOtp: boolean;
-  setHasVerifiedOtp: (val: boolean) => void;
   otpVerified: boolean;
-  markOtpAsVerified: () => void;
+  setOtpVerified: (val: boolean) => void;
 }
 
 const AuthContext = createContext<AuthContextType>({} as AuthContextType);
@@ -52,9 +50,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<DatabaseProfile | null>(null);
   const [permissions, setPermissions] = useState<Record<string, boolean> | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [isFetchingProfile, setIsFetchingProfile] = useState(false);
-  const [hasVerifiedOtp, setHasVerifiedOtpState] = useState<boolean>(() => localStorage.getItem('auth-otp-verified') === 'true');
-  const [otpVerified, setOtpVerified] = useState<boolean>(() => localStorage.getItem('auth-otp-verified') === 'true');
+  const [isFetchingProfile, setIsFetchingProfile] = useState(true);
+  const [otpVerified, setOtpVerifiedState] = useState<boolean>(() => localStorage.getItem('auth-otp-verified') === 'true');
   const [idleWarningTime, setIdleWarningTime] = useState<number | null>(null);
 
   const profileRef = useRef<DatabaseProfile | null>(null);
@@ -63,20 +60,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     profileRef.current = profile;
   }, [profile]);
 
-  const markOtpAsVerified = () => {
-    localStorage.setItem('auth-otp-verified', 'true');
-    setOtpVerified(true);
-  };
-
-  const setHasVerifiedOtp = (val: boolean) => {
+  const setOtpVerified = useCallback((val: boolean) => {
     console.log(`[AUTH] OTP Status Updated: ${val}`);
     if (val) {
       localStorage.setItem('auth-otp-verified', 'true');
     } else {
       localStorage.removeItem('auth-otp-verified');
     }
-    setHasVerifiedOtpState(val);
-  };
+    setOtpVerifiedState(val);
+  }, []);
 
   useEffect(() => {
     let isMounted = true;
@@ -86,10 +78,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const { data: { session }, error } = await supabase.auth.getSession();
         if (error) throw error;
         if (isMounted && session?.user) {
-          setUser(session.user);
+          // Server-side verification of session status rather than just client localStorage
+          const { data: { user }, error: userError } = await supabase.auth.getUser();
+          if (userError || !user) throw userError || new Error("Session invalid");
+
+          setUser(user);
+          setOtpVerified(true);
           setIsFetchingProfile(true);
           try {
-            await fetchProfile(session.user.id);
+            await fetchProfile(user.id);
           } finally {
             setIsFetchingProfile(false);
           }
@@ -124,26 +121,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       console.log(`[AUTH] Event: ${event}`);
       try {
         if (session?.user) {
-          setUser(session.user);
-          if (!profileRef.current || profileRef.current.id !== session.user.id) {
-            setIsFetchingProfile(true);
-            try {
-              await fetchProfile(session.user.id);
-            } catch (profileErr: any) {
-              if (profileErr.message?.includes('NODE_MISMATCH') || profileErr.message?.includes('HARDWARE_BLOCKED')) {
-                await logout();
+          const { data: { user } } = await supabase.auth.getUser();
+          if (user) {
+            setUser(user);
+            setOtpVerified(true);
+            if (!profileRef.current || profileRef.current.id !== user.id) {
+              setIsFetchingProfile(true);
+              try {
+                await fetchProfile(user.id);
+              } catch (profileErr: any) {
+                if (profileErr.message?.includes('NODE_MISMATCH') || profileErr.message?.includes('HARDWARE_BLOCKED')) {
+                  await logout();
+                }
+              } finally {
+                setIsFetchingProfile(false);
               }
-            } finally {
-              setIsFetchingProfile(false);
             }
           }
         } else if (event === 'SIGNED_OUT') {
           setUser(null);
           setProfile(null);
           setPermissions(null);
-          setHasVerifiedOtp(false);
           setOtpVerified(false);
-          localStorage.removeItem('auth-otp-verified');
         }
       } catch (err) {
         console.error("Auth State Change Error:", err);
@@ -240,9 +239,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
     setProfile(null);
     setPermissions(null);
-    setHasVerifiedOtp(false);
     setOtpVerified(false);
-  }, []);
+  }, [setOtpVerified]);
 
   // ─── IDLE TIMEOUT PROTOCOL ──────────────────────────────────────
   // Automatically logs the user out after 10 minutes of inactivity.
@@ -521,10 +519,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     updateProfile,
     refreshProfile,
     optimisticUpdateCredits,
-    hasVerifiedOtp,
-    setHasVerifiedOtp,
     otpVerified,
-    markOtpAsVerified
+    setOtpVerified
   }), [
     user,
     profile,
@@ -540,8 +536,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     updateProfile,
     refreshProfile,
     optimisticUpdateCredits,
-    hasVerifiedOtp,
-    otpVerified
+    otpVerified,
+    setOtpVerified
   ]);
 
   if (isLoading) {
@@ -563,7 +559,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       {children}
       {/* Mini Idle Timer */}
       {idleWarningTime !== null && idleWarningTime > 0 && (
-        <div className="fixed bottom-4 right-4 z-[9999] bg-black/80 border border-red-500/30 text-red-500 p-4 rounded-2xl shadow-[0_0_20px_rgba(239,68,68,0.2)] backdrop-blur-md flex items-center gap-3">
+        <div role="alert" aria-live="assertive" aria-atomic="true" className="fixed bottom-4 right-4 z-[9999] bg-black/80 border border-red-500/30 text-red-500 p-4 rounded-2xl shadow-[0_0_20px_rgba(239,68,68,0.2)] backdrop-blur-md flex items-center gap-3">
           <div className="w-2 h-2 rounded-full bg-red-500 animate-ping" />
           <div className="flex flex-col">
             <span className="text-[10px] font-black uppercase tracking-[0.2em] opacity-70">Inactivity Warning</span>
