@@ -473,8 +473,8 @@ const AdminDashboard = () => {
                       </div>
                    </div>
                  </div>
-                 <div className="h-[220px] w-full">
-                   <ResponsiveContainer width="100%" height="100%">
+                 <div className="h-[220px] w-full overflow-hidden">
+                   <ResponsiveContainer width="100%" height={220} minWidth={0} minHeight={220}>
                      <AreaChart data={chartData} margin={{ top: 0, right: 10, left: -20, bottom: 0 }}>
                        <defs>
                          <linearGradient id="colorGrowth" x1="0" y1="0" x2="0" y2="1">
@@ -514,8 +514,8 @@ const AdminDashboard = () => {
                  <h3 className="text-[11px] font-black text-foreground uppercase tracking-[0.2em] mb-8 flex items-center gap-3">
                    <Shield className="w-4 h-4 text-amber-500" /> Clearance Distribution
                  </h3>
-                 <div className="h-[220px] w-full">
-                    <ResponsiveContainer width="100%" height="100%">
+                 <div className="h-[220px] w-full overflow-hidden">
+                    <ResponsiveContainer width="100%" height={220} minWidth={0} minHeight={220}>
                        <PieChart>
                           <Pie
                              data={liveStats.userLevelDistribution}
@@ -817,8 +817,8 @@ const AdminDashboard = () => {
                       </div>
                    </div>
                    
-                   <div className="h-[280px] w-full">
-                      <ResponsiveContainer width="100%" height="100%">
+                   <div className="h-[280px] w-full overflow-hidden">
+                      <ResponsiveContainer width="100%" height={280} minWidth={0} minHeight={280}>
                          <ComposedChart data={liveStats.latencyVarianceData}>
                             <XAxis dataKey="date" axisLine={false} tickLine={false} tick={{fontSize: 9, fill: '#ffffff20'}} />
                             <YAxis axisLine={false} tickLine={false} tick={{fontSize: 9, fill: '#ffffff20'}} domain={['auto', 'auto']} />

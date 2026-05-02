@@ -72,6 +72,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let isMounted = true;
+    let failSafeTimer: any = null;
     
     const initAuth = async () => {
       try {
@@ -103,19 +104,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       } finally {
         if (isMounted) setIsLoading(false);
+        if (failSafeTimer) clearTimeout(failSafeTimer);
       }
     };
 
-    initAuth();
-
-    // FAILSAFE: Force the loading screen to disappear after 30 seconds 
+    // FAILSAFE: Force the loading screen to disappear after 5 seconds 
     // to prevent infinite loading screens on extremely slow production networks.
-    const failSafeTimer = setTimeout(() => {
-      if (isMounted && isLoading) {
-        console.warn("[AUTH] Handshake Protocol Timeout: Forcing UI visibility after 30s hang.");
+    failSafeTimer = setTimeout(() => {
+      if (isMounted) {
+        console.warn("[AUTH] Handshake Protocol Timeout: Forcing UI visibility after 5s hang.");
         setIsLoading(false);
       }
-    }, 30000);
+    }, 5000);
+
+    initAuth();
 
     const { data: { subscription: authSubscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
       console.log(`[AUTH] Event: ${event}`);
@@ -181,7 +183,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           const now = Date.now();
           if (now - lastUpdateTime > 300) {
             lastUpdateTime = now;
-            setProfile(prev => prev ? { ...prev, ...payload.new } : (payload.new as DatabaseProfile));
+            setProfile(prev => prev ? { ...prev, ...payload.new, is_admin: prev.is_admin } : (payload.new as DatabaseProfile));
           }
         }
       )
@@ -540,19 +542,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setOtpVerified
   ]);
 
-  if (isLoading) {
-    return (
-      <div className="min-h-screen w-full bg-black flex flex-col items-center justify-center p-4">
-        <div className="relative">
-          <div className="w-24 h-24 rounded-full border-2 border-primary/20 animate-[ping_2s_infinite]" />
-          <div className="absolute inset-0 flex items-center justify-center font-bold text-[10px] tracking-[0.4em] text-primary uppercase animate-pulse">
-            Chitragupta
-          </div>
-        </div>
-        <p className="mt-8 text-muted-foreground text-[10px] font-bold tracking-[0.3em] uppercase opacity-50">Initializing Secure Intelligence Node</p>
-      </div>
-    );
-  }
 
   return (
     <AuthContext.Provider value={contextValue}>

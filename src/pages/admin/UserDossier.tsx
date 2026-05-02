@@ -23,6 +23,7 @@ interface UserProfile {
   created_at: string;
   id_proof_url?: string;
   last_login?: string;
+  credits?: number;
 }
 
 interface SearchHistory {
@@ -63,17 +64,36 @@ const UserDossier = () => {
       
       // Parallelize queries for faster loading
       const [
-        { data: profile, error: pError },
+        { data: adminData },
+        { data: profileData },
         { data: history, error: hError },
         { data: txs, error: tError }
       ] = await Promise.all([
-        supabase.from('profiles').select('*').eq('id', userId).single(),
+        supabase.from('admins').select('*').eq('id', userId).maybeSingle(),
+        supabase.from('profiles').select('*').eq('id', userId).maybeSingle(),
         supabase.from('search_history').select('*').eq('user_id', userId).order('created_at', { ascending: false }),
         supabase.from('credit_transactions').select('*').eq('user_id', userId).order('created_at', { ascending: false })
       ]);
 
-      if (pError) throw pError;
-      setUser(profile);
+      let finalProfile: UserProfile | null = null;
+      if (adminData) {
+         finalProfile = {
+           id: adminData.id,
+           full_name: adminData.full_name || "Admin",
+           email: adminData.email || "",
+           phone: adminData.phone || "",
+           role: "Master Admin",
+           level: 3,
+           status: "active",
+           created_at: adminData.created_at || new Date().toISOString(),
+           credits: 1000000
+         } as any;
+      } else if (profileData) {
+         finalProfile = profileData as UserProfile;
+      }
+
+      if (!finalProfile) throw new Error("User Profile Matrix Not Found.");
+      setUser(finalProfile);
 
       if (hError) console.error(hError);
       setSearches(history || []);
@@ -94,7 +114,7 @@ const UserDossier = () => {
       setStats({
         totalSearches,
         totalSpent: spent,
-        remainingCredits: profile.credits || 0,
+        remainingCredits: finalProfile.credits || 0,
         lastActive
       });
 

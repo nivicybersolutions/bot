@@ -170,7 +170,7 @@ const SubModuleLaunch = () => {
       const deviceId = await getHardwareId();
       
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 10000); // 10s failsafe as per requirements
+      const timeoutId = setTimeout(() => controller.abort(), 60000); // 60s failsafe as per requirements
 
       const response = await fetch('/api/execute', {
         method: 'POST',
@@ -203,9 +203,12 @@ const SubModuleLaunch = () => {
         setLoading(false);
         return;
       }
-
       if (!response.ok) {
-        throw new Error(proxyData.error || proxyData.details || `Intelligence Node returned HTTP ${response.status}`);
+        const errorText = proxyData.error || proxyData.details || `Intelligence Node returned HTTP ${response.status}`;
+        if (response.status === 502 || errorText.includes('502')) {
+          throw new Error("Node Handshake Failed: HTTP 502 (Bad Gateway). The external intelligence API endpoint is currently unreachable or timed out.");
+        }
+        throw new Error(errorText);
       }
 
       const executionDataRaw = proxyData.data;

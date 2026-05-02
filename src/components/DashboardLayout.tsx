@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { useLocation, Outlet, useNavigate, Navigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
+import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
 import { useAccessControl } from "@/hooks/useAccessControl";
 import { useTheme } from "@/hooks/useTheme";
@@ -583,7 +584,7 @@ export function DashboardLayout() {
                                     onClick={() => { 
                                       if (res.path && (res.type === 'Subject' || res.type === 'Staff')) {
                                         if (profile?.is_admin) {
-                                          window.open(res.path, '_blank');
+                                          navigate(res.path);
                                         } else {
                                           toast.error("ACCESS DENIED", { 
                                             description: "Neural clearance insufficient for dossier access." 

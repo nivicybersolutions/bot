@@ -580,8 +580,8 @@ const Reports = () => {
             {/* INTELLIGENCE FLOW TREND */}
             <motion.div initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} className="lg:col-span-3 glass-panel-subtle p-7 border border-white/5 bg-black/10 rounded-[2rem] h-[340px] shadow-[0_0_50px_rgba(176,228,204,0.05)]">
                <SectionHeader icon={TrendingUp} title="Intelligence Flow Vectors" subtitle="7-Day Dimensional Trend" />
-               <div className="w-full h-52">
-                  <ResponsiveContainer width="100%" height="100%">
+               <div className="w-full h-52 overflow-hidden">
+                  <ResponsiveContainer width="100%" height={208} minWidth={0} minHeight={208}>
                      <AreaChart data={charts.trend}>
                         <defs>
                           <linearGradient id="colorQueries" x1="0" y1="0" x2="0" y2="1">
@@ -603,8 +603,8 @@ const Reports = () => {
             {/* CREDIT VOLATILITY MATRIX */}
             <motion.div initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} className="lg:col-span-3 glass-panel-subtle p-7 border border-white/5 bg-black/10 rounded-[2rem] h-[340px] shadow-[0_0_50px_rgba(245,158,11,0.05)]">
                <SectionHeader icon={Database} title="Credit Volatility Matrix" subtitle="Daily Consumption Cycles" color="text-amber-500" />
-               <div className="w-full h-52">
-                  <ResponsiveContainer width="100%" height="100%">
+               <div className="w-full h-52 overflow-hidden">
+                  <ResponsiveContainer width="100%" height={208} minWidth={0} minHeight={208}>
                      <BarChart data={charts.volatility}>
                         <CartesianGrid strokeDasharray="3 3" stroke="#ffffff03" vertical={false} />
                         <XAxis dataKey="date" axisLine={false} tickLine={false} tick={{fill: '#ffffff20', fontSize: 8}} />
@@ -623,8 +623,8 @@ const Reports = () => {
            {/* PROTOCOL INTERACTION MATRIX */}
            <motion.div initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} className="lg:col-span-2 glass-panel-subtle p-7 border border-white/5 bg-black/10 rounded-[2rem] h-[340px]">
               <SectionHeader icon={BarChart3} title="Protocol Interaction Matrix" subtitle="Today's Operational Frequency" />
-              <div className="w-full h-52">
-                 <ResponsiveContainer width="100%" height="100%">
+              <div className="w-full h-52 overflow-hidden">
+                 <ResponsiveContainer width="100%" height={208} minWidth={0} minHeight={208}>
                     <BarChart data={charts.hourlyToday}>
                        <CartesianGrid strokeDasharray="3 3" stroke="#ffffff03" vertical={false} />
                        <XAxis dataKey="time" axisLine={false} tickLine={false} tick={{fill: '#ffffff20', fontSize: 8}} />
@@ -640,8 +640,8 @@ const Reports = () => {
            {/* LATENCY HANDSHAKE */}
            <motion.div initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} className="glass-panel-subtle p-7 border border-white/5 bg-black/10 rounded-[2rem] h-[340px]">
               <SectionHeader icon={Zap} title="Latency Handshake (ms)" subtitle="Real-time Network Velocity" color="text-indigo-400" />
-              <div className="w-full h-52">
-                 <ResponsiveContainer width="100%" height="100%">
+              <div className="w-full h-52 overflow-hidden">
+                  <ResponsiveContainer width="100%" height={208} minWidth={0} minHeight={208}>
                     <BarChart data={charts.latency}>
                        <XAxis dataKey="time" axisLine={false} tickLine={false} tick={{fill: '#ffffff20', fontSize: 8}} />
                        <YAxis hide />
@@ -655,8 +655,8 @@ const Reports = () => {
            {/* STABILITY BENCHMARKS */}
            <motion.div initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} className="glass-panel-subtle p-7 border border-white/5 bg-black/10 rounded-[2rem] h-[350px]">
               <SectionHeader icon={ShieldCheck} title="Stability Benchmarks" subtitle="Core System Health Index" />
-              <div className="w-full h-52">
-                 <ResponsiveContainer width="100%" height="100%">
+              <div className="w-full h-52 overflow-hidden">
+                  <ResponsiveContainer width="100%" height={208} minWidth={0} minHeight={208}>
                     <BarChart data={reliabilityData} layout="vertical">
                        <XAxis type="number" hide domain={[0, 100]} />
                        <YAxis dataKey="subject" type="category" axisLine={false} tickLine={false} tick={{fill: '#ffffff60', fontSize: 8}} width={70} />
@@ -672,8 +672,8 @@ const Reports = () => {
            {/* CREDIT VECTORS */}
            <motion.div initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} className="glass-panel-subtle p-7 border border-white/5 bg-black/10 rounded-[2rem] h-[350px]">
               <SectionHeader icon={Database} title="Credit Vectors" subtitle="Allocation Across Intelligence Modules" color="text-indigo-400" />
-              <div className="w-full h-52">
-                 <ResponsiveContainer width="100%" height="100%">
+              <div className="w-full h-52 overflow-hidden">
+                  <ResponsiveContainer width="100%" height={208} minWidth={0} minHeight={208}>
                     <BarChart data={searchIntel.moduleStats} layout="vertical">
                        <YAxis dataKey="module" type="category" axisLine={false} tickLine={false} tick={{fill: '#ffffff60', fontSize: 8}} width={60} />
                        <Bar dataKey="credits" radius={[0, 4, 4, 0]} barSize={10} fill="#6c63ff" />
@@ -685,8 +685,8 @@ const Reports = () => {
             {/* AGENT CLEARANCE PROFILE */}
             <motion.div initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} className="glass-panel-subtle p-7 border border-white/5 bg-black/10 rounded-[2rem] h-[350px]">
                <SectionHeader icon={Users} title="Agent Clearance Profile" subtitle="Organizational Agent Distribution" color="text-muted-foreground" />
-               <div className="w-full h-52">
-                  <ResponsiveContainer width="100%" height="100%">
+               <div className="w-full h-52 overflow-hidden">
+                  <ResponsiveContainer width="100%" height={208} minWidth={0} minHeight={208}>
                      <BarChart data={agentData}>
                         <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fill: '#ffffff30', fontSize: 8}} />
                         <Bar dataKey="value" radius={[4, 4, 0, 0]} barSize={25}>
@@ -700,8 +700,8 @@ const Reports = () => {
             {/* MODULE USAGE VECTOR */}
             <motion.div initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} className="glass-panel-subtle p-7 border border-white/5 bg-black/10 rounded-[2rem] h-[350px]">
                <SectionHeader icon={PieIcon} title="Module Usage Vector" subtitle="Tactical Consumption Distribution" />
-               <div className="w-full h-52">
-                  <ResponsiveContainer width="100%" height="100%">
+               <div className="w-full h-52 overflow-hidden">
+                  <ResponsiveContainer width="100%" height={208} minWidth={0} minHeight={208}>
                      <PieChart>
                         <Pie
                            data={charts.distribution}
@@ -1196,3 +1196,5 @@ const Reports = () => {
 };
 
 export default Reports;
+
+
