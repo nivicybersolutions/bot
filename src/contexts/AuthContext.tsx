@@ -72,7 +72,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let isMounted = true;
-    let failSafeTimer: any = null;
+    let failSafeTimer: ReturnType<typeof setTimeout> | null = null;
     
     const initAuth = async () => {
       try {

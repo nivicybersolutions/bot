@@ -205,7 +205,7 @@ const SubModuleLaunch = () => {
       }
       if (!response.ok) {
         const errorText = proxyData.error || proxyData.details || `Intelligence Node returned HTTP ${response.status}`;
-        if (response.status === 502 || errorText.includes('502')) {
+        if (response.status === 502) {
           throw new Error("Node Handshake Failed: HTTP 502 (Bad Gateway). The external intelligence API endpoint is currently unreachable or timed out.");
         }
         throw new Error(errorText);

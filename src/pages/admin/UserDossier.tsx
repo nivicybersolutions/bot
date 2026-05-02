@@ -20,7 +20,7 @@ interface UserProfile {
   role: string;
   level: number;
   status: string;
-  created_at: string;
+  created_at?: string | null;
   id_proof_url?: string;
   last_login?: string;
   credits?: number;
@@ -64,8 +64,8 @@ const UserDossier = () => {
       
       // Parallelize queries for faster loading
       const [
-        { data: adminData },
-        { data: profileData },
+        { data: adminData, error: aError },
+        { data: profileData, error: pError },
         { data: history, error: hError },
         { data: txs, error: tError }
       ] = await Promise.all([
@@ -75,6 +75,16 @@ const UserDossier = () => {
         supabase.from('credit_transactions').select('*').eq('user_id', userId).order('created_at', { ascending: false })
       ]);
 
+      if (aError) {
+        console.error("Admin Fetch Error:", aError);
+        throw aError;
+      }
+      if (pError) {
+        console.error("Profile Fetch Error:", pError);
+        throw pError;
+      }
+
+      const ADMIN_DEFAULT_CREDITS = 1000000;
       let finalProfile: UserProfile | null = null;
       if (adminData) {
          finalProfile = {
@@ -85,9 +95,9 @@ const UserDossier = () => {
            role: "Master Admin",
            level: 3,
            status: "active",
-           created_at: adminData.created_at || new Date().toISOString(),
-           credits: 1000000
-         } as any;
+           created_at: adminData.created_at ?? null,
+           credits: ADMIN_DEFAULT_CREDITS
+         };
       } else if (profileData) {
          finalProfile = profileData as UserProfile;
       }
