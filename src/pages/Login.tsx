@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, Link } from "react-router-dom";
 import { Mail, Lock, Eye, EyeOff, RefreshCcw, User, Phone, Briefcase, GraduationCap, Shield, Upload, CheckCircle2, ArrowRight, ArrowLeft } from "lucide-react";
 import { motion, AnimatePresence, useMotionValue, useTransform, useSpring } from "framer-motion";
 import { useAuth, UserRole } from "@/contexts/AuthContext";
@@ -42,6 +42,7 @@ const Login = () => {
   const [idProof, setIdProof] = useState<File | null>(null);
   const [nodeId, setNodeId] = useState<string>("");
   const [loginError, setLoginError] = useState<{ title: string; message: string } | null>(null);
+  const [hasAcceptedTerms, setHasAcceptedTerms] = useState(false);
 
   useEffect(() => {
     getHardwareId().then(setNodeId);
@@ -398,6 +399,7 @@ const Login = () => {
       if (step === 1 && (!fullName || !email || !phone)) return toast.error("Complete mandatory fields.");
       if (step === 2 && role === 'student' && !ncsId) return toast.error("NCS ID Required.");
       if (step === 2 && password.length < 6) return toast.error("6+ characters required passcode.");
+      if (step === 2 && !hasAcceptedTerms) return toast.error("Please accept the Terms & Conditions and Refund Policy to proceed.");
       setStep(prev => prev + 1);
     };
 
@@ -622,7 +624,23 @@ const Login = () => {
                         </div>
                      )}
                      <div className="space-y-2 mt-4">
-                        <label className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Security Passcode</label>
+                        <div className="flex items-start gap-3 pt-2 pb-3 select-none">
+                        <input
+                          type="checkbox"
+                          id="terms-accepted-chk"
+                          checked={hasAcceptedTerms}
+                          onChange={(e) => setHasAcceptedTerms(e.target.checked)}
+                          className="mt-0.5 h-4 w-4 rounded border-white/10 bg-black/60 text-primary focus:ring-primary/40 transition-all accent-primary cursor-pointer"
+                        />
+                        <label htmlFor="terms-accepted-chk" className="text-[10px] leading-normal font-semibold text-white/50 select-none cursor-pointer">
+                          I acknowledge and agree to the{" "}
+                          <Link to="/terms" target="_blank" className="text-primary hover:underline font-black uppercase tracking-wider text-[9px]">Terms & Conditions</Link>
+                          {" "}and{" "}
+                          <Link to="/refund-policy" target="_blank" className="text-primary hover:underline font-black uppercase tracking-wider text-[9px]">Refund Policy</Link>.
+                        </label>
+                      </div>
+
+                         <label className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Security Passcode</label>
                         <div className="relative group">
                           <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
                           <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" className="w-full bg-black/60 rounded-2xl pl-12 pr-4 py-4 text-xs text-white outline-none border border-white/5 focus:border-primary/40 transition-all font-mono" required />
@@ -685,7 +703,13 @@ const Login = () => {
           </AnimatePresence>
         </motion.div>
         
-        <div className="mt-8 text-center opacity-30">
+        <div className="mt-8 flex justify-center gap-4 text-center">
+          <Link to="/terms" className="text-[9px] font-black text-white/40 hover:text-primary transition-colors uppercase tracking-[0.2em]">Terms & Conditions</Link>
+          <span className="text-white/10 text-[9px] font-bold">|</span>
+          <Link to="/refund-policy" className="text-[9px] font-black text-white/40 hover:text-primary transition-colors uppercase tracking-[0.2em]">Refund Policy</Link>
+        </div>
+
+        <div className="mt-4 text-center opacity-30">
           <p className="text-[8px] font-black text-white uppercase tracking-[0.5em]">Central Intelligence Command &copy; 2026</p>
           <p className="text-[7px] text-white/50 mt-1 font-bold">Node Hardware ID: {nodeId || 'CALCULATING...'}</p>
         </div>

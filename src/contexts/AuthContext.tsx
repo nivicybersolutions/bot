@@ -73,24 +73,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let isMounted = true;
     let failSafeTimer: ReturnType<typeof setTimeout> | null = null;
-    
+    let hasLoadedInitialSession = false;
+
+    const checkSession = async (sessionUser: any) => {
+      if (!sessionUser) return;
+      try {
+        setUser(sessionUser);
+        setOtpVerified(true);
+        setIsFetchingProfile(true);
+        await fetchProfile(sessionUser.id);
+      } catch (err: any) {
+        if (err.message?.includes('NODE_MISMATCH') || err.message?.includes('HARDWARE_BLOCKED')) {
+          await logout();
+        }
+      } finally {
+        if (isMounted) setIsFetchingProfile(false);
+      }
+    };
+
     const initAuth = async () => {
       try {
         const { data: { session }, error } = await supabase.auth.getSession();
         if (error) throw error;
         if (isMounted && session?.user) {
-          // Server-side verification of session status rather than just client localStorage
           const { data: { user }, error: userError } = await supabase.auth.getUser();
           if (userError || !user) throw userError || new Error("Session invalid");
-
-          setUser(user);
-          setOtpVerified(true);
-          setIsFetchingProfile(true);
-          try {
-            await fetchProfile(user.id);
-          } finally {
-            setIsFetchingProfile(false);
-          }
+          await checkSession(user);
         }
       } catch (err: any) {
         if (err.message?.includes('NODE_MISMATCH') || err.message?.includes('HARDWARE_BLOCKED')) {
@@ -103,7 +111,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           console.warn("Auth Initial Handshake Slow or Offline");
         }
       } finally {
-        if (isMounted) setIsLoading(false);
+        if (isMounted) {
+          setIsLoading(false);
+          hasLoadedInitialSession = true;
+        }
         if (failSafeTimer) clearTimeout(failSafeTimer);
       }
     };
@@ -149,11 +160,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } catch (err) {
         console.error("Auth State Change Error:", err);
       } finally {
-        setIsLoading(false);
+        if (hasLoadedInitialSession && isMounted) {
+          setIsLoading(false);
+        }
       }
     });
 
     return () => {
+      isMounted = false;
       authSubscription.unsubscribe();
       clearTimeout(failSafeTimer);
     };

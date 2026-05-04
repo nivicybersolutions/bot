@@ -447,25 +447,29 @@ const Reports = () => {
         case 'PDF':
           const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
           const pageW = doc.internal.pageSize.getWidth();
+          const pageH = doc.internal.pageSize.getHeight();
           
           doc.setFillColor(15, 15, 20);
           doc.rect(0, 0, pageW, 40, 'F');
           doc.setTextColor(176, 228, 204);
           doc.setFontSize(22);
+          doc.setFont('times', 'bold');
           doc.text('CHITRAGUPTA ANALYTICS DOSSIER', pageW / 2, 20, { align: 'center' });
           
           doc.setFontSize(10);
+          doc.setFont('helvetica', 'normal');
           doc.text(`GENERATED: ${new Date().toLocaleString()} | SYSTEM: OPERATIONAL`, pageW / 2, 30, { align: 'center' });
 
           doc.setTextColor(20, 20, 20);
           doc.setFontSize(14);
+          doc.setFont('times', 'bold');
           doc.text('I. EXECUTIVE SUMMARY', 15, 55);
           
           const summaryRows = [
             ['METRIC', 'VALUE', 'STATUS'],
             ['Total Queries', formatNum(data.summary.totalQueries), 'STABLE'],
-            ['Active Users', data.summary.activeNodes, 'LIVE'],
-            ['Security Flags', data.summary.securityFlags, data.summary.securityFlags > 0 ? 'ALERT' : 'NOMINAL'],
+            ['Active Users', formatNum(data.summary.activeNodes), 'LIVE'],
+            ['Security Flags', formatNum(data.summary.securityFlags), data.summary.securityFlags > 0 ? 'ALERT' : 'NOMINAL'],
             ['Credits Consumed', formatNum(data.summary.creditsUsed), 'NORMAL']
           ];
 
@@ -474,16 +478,117 @@ const Reports = () => {
             head: [summaryRows[0]],
             body: summaryRows.slice(1),
             theme: 'grid',
-            headStyles: { fillColor: [176, 228, 204], textColor: [10, 10, 15] }
+            headStyles: { fillColor: [15, 15, 20], textColor: [255, 255, 255], fontStyle: 'bold' }
           });
 
+          doc.setFont('times', 'bold');
+          doc.setFontSize(14);
           doc.text('II. MODULE PERFORMANCE', 15, (doc as any).lastAutoTable.finalY + 15);
           autoTable(doc, {
             startY: (doc as any).lastAutoTable.finalY + 20,
             head: [['MODULE', 'TOTAL', 'SUCCESS RATE', 'CREDITS']],
             body: data.searchIntel.moduleStats.map((m: any) => [m.module, m.total, m.rate + '%', m.credits]),
-            theme: 'striped'
+            theme: 'striped',
+            headStyles: { fillColor: [15, 15, 20], textColor: [255, 255, 255], fontStyle: 'bold' }
           });
+
+          // ── SECTION III: TOP 10 USERS ──
+          doc.setFont('times', 'bold');
+          doc.setFontSize(14);
+          doc.text('III. TOP PARTICIPANT USERS', 15, (doc as any).lastAutoTable.finalY + 15);
+          autoTable(doc, {
+            startY: (doc as any).lastAutoTable.finalY + 20,
+            head: [['OPERATOR IDENTITY', 'ROLE', 'TOTAL QUERIES', 'CREDITS SPENT']],
+            body: data.leaderboard.slice(0, 10).map((u: any) => [u.full_name, (u.role || '').toUpperCase(), u.totalSearches || 0, u.creditsSpent || 0]),
+            theme: 'striped',
+            headStyles: { fillColor: [15, 15, 20], textColor: [255, 255, 255], fontStyle: 'bold' }
+          });
+
+          // ── SECTION IV: LEGAL DISCLAIMER PAGE ──
+          doc.addPage();
+          
+          // Header
+          doc.setFillColor(15, 15, 20);
+          doc.rect(0, 0, pageW, 40, 'F');
+          doc.setTextColor(176, 228, 204);
+          doc.setFontSize(22);
+          doc.setFont('times', 'bold');
+          doc.text('CHITRAGUPTA ANALYTICS DOSSIER', pageW / 2, 20, { align: 'center' });
+          doc.setFontSize(10);
+          doc.setFont('helvetica', 'normal');
+          doc.text(`GENERATED: ${new Date().toLocaleString()} | SYSTEM: OPERATIONAL`, pageW / 2, 30, { align: 'center' });
+
+          // Title
+          doc.setTextColor(20, 20, 20);
+          doc.setFontSize(14);
+          doc.setFont('times', 'bold');
+          doc.text('IV. LEGAL DISCLAIMER', 15, 55);
+
+          // Intro text box
+          doc.setFillColor(252, 251, 245);
+          doc.setDrawColor(184, 134, 11);
+          doc.setLineWidth(0.3);
+          doc.roundedRect(12, 60, pageW - 24, 15, 1, 1, 'FD');
+
+          doc.setFontSize(6.5);
+          doc.setTextColor(15, 20, 35);
+          doc.setFont('helvetica', 'bold');
+          const introTxt = doc.splitTextToSize(
+            "This Open Source Intelligence (OSINT) report has been prepared solely for law enforcement, investigative, and authorized research purposes. By accessing this document, the recipient acknowledges and agrees to the following terms and conditions in their entirety.",
+            pageW - 32
+          );
+          doc.text(introTxt, 16, 64.5);
+
+          // List of items
+          const disclaimerItems = [
+            ['01', 'Source of Information', 'All data contained herein is sourced from open-source and linked digital footprint intelligence sources.'],
+            ['02', 'Authorized Access Only', 'This report is intended only for authorized investigative or analytical use.'],
+            ['03', 'Accuracy Notice', 'Information may change over time and should be independently verified before operational use.'],
+            ['04', 'Privacy & Compliance', 'Users of this report are responsible for ensuring lawful and policy-compliant usage.'],
+            ['05', 'Restricted Circulation', 'Redistribution, publication, or unauthorized sharing of this report is prohibited.'],
+            ['06', 'Purpose & Scope', 'This Open Source Intelligence (OSINT) Report is prepared exclusively for use by law enforcement agencies in India. The report is based solely on publicly available information at the time of its creation and does not include any confidential or proprietary data.'],
+            ['07', 'No Warranty', 'The accuracy, completeness, and reliability of the information contained in this report may change over time and cannot be guaranteed. The authors, contributors, and affiliated parties make no representations or warranties regarding the same.'],
+            ['08', 'No Legal Advice', 'The content of this report is not intended to constitute legal or investigative expert advice. Law enforcement agencies should seek professional legal counsel before making decisions based on this information.'],
+            ['09', 'Usage Responsibility', 'Use of this report is at the sole risk of the authorized law enforcement user. All usage must comply with applicable Indian laws and regulations. The authors, contributors shall not be liable for any loss or damage arising from reliance on this report.'],
+            ['10', 'Updates & Revisions', 'This disclaimer may be updated periodically to reflect changes in legal requirements or operational practices. Users are advised to review it regularly.']
+          ];
+
+          let dy = 78;
+          disclaimerItems.forEach(([num, title, text]) => {
+            doc.setFillColor(254, 254, 251);
+            doc.setDrawColor(184, 134, 11);
+            doc.setLineWidth(0.15);
+            doc.rect(12, dy - 3.2, pageW - 24, 15.5, 'S');
+
+            doc.setFont('times', 'bold');
+            doc.setFontSize(8.5);
+            doc.setTextColor(184, 134, 11);
+            doc.text(num, 15.5, dy + 3.5);
+
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(7.5);
+            doc.setTextColor(2, 28, 68);
+            doc.text(`${title}:`, 24, dy + 2);
+
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(6.2);
+            doc.setTextColor(15, 20, 35);
+            const textLines = doc.splitTextToSize(text, pageW - 74);
+            doc.text(textLines, 64, dy + 1.8);
+
+            dy += 15.5;
+          });
+
+          // Bottom note
+          doc.setFillColor(252, 251, 245);
+          doc.setDrawColor(184, 134, 11);
+          doc.setLineWidth(0.3);
+          doc.rect(12, dy + 1, pageW - 24, 8, 'FD');
+
+          doc.setFontSize(7.5);
+          doc.setFont('times', 'bold');
+          doc.setTextColor(184, 134, 11);
+          doc.text('Internal Intelligence Use Only • Handle with Care • Digital Trace Report', pageW/2, dy + 6.5, { align: 'center' });
 
           doc.save(`CHITRAGUPTA_EXECUTIVE_REPORT_${timestamp}.pdf`);
           break;

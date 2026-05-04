@@ -200,7 +200,6 @@ export async function generatePDF({ result, query, module, subModule, user, logo
     head: [['PARAMETER NODE', 'EXTRACTION CONTENT']],
     body: rows,
     theme: 'grid',
-    // FIX OVERLAY: Set explicit margins
     margin: { top: 40, bottom: 25, left: 12, right: 12 },
     styles: {
       fontSize: 8,
@@ -234,15 +233,98 @@ export async function generatePDF({ result, query, module, subModule, user, logo
     }
   })
 
+  // ── SECTION: LEGAL DISCLAIMER PAGE ──
+  doc.addPage()
+  addClassicElements(doc, pageW, pageH, logoBase64, user)
+
+  // Header Title for the slide
+  doc.setFillColor(...NAVY)
+  doc.rect(12, 42, pageW - 24, 7, 'F')
+  doc.setFontSize(8.5)
+  doc.setTextColor(255, 255, 255)
+  doc.setFont('times', 'bold')
+  doc.text('III. LEGAL DISCLAIMER', 17, 47)
+
+  // Intro text box
+  doc.setFillColor(252, 251, 245)
+  doc.setDrawColor(...GOLD)
+  doc.setLineWidth(0.3)
+  doc.roundedRect(12, 53, pageW - 24, 15, 1, 1, 'FD')
+
+  doc.setFontSize(6.5)
+  doc.setTextColor(...TEXT_MAIN)
+  doc.setFont('helvetica', 'bold')
+  const introTxt = doc.splitTextToSize(
+    "This Open Source Intelligence (OSINT) report has been prepared solely for law enforcement, investigative, and authorized research purposes. By accessing this document, the recipient acknowledges and agrees to the following terms and conditions in their entirety.",
+    pageW - 32
+  )
+  doc.text(introTxt, 16, 57.5)
+
+  // List of items
+  const disclaimerItems = [
+    ['01', 'Source of Information', 'All data contained herein is sourced from open-source and linked digital footprint intelligence sources.'],
+    ['02', 'Authorized Access Only', 'This report is intended only for authorized investigative or analytical use.'],
+    ['03', 'Accuracy Notice', 'Information may change over time and should be independently verified before operational use.'],
+    ['04', 'Privacy & Compliance', 'Users of this report are responsible for ensuring lawful and policy-compliant usage.'],
+    ['05', 'Restricted Circulation', 'Redistribution, publication, or unauthorized sharing of this report is prohibited.'],
+    ['06', 'Purpose & Scope', 'This Open Source Intelligence (OSINT) Report is prepared exclusively for use by law enforcement agencies in India. The report is based solely on publicly available information at the time of its creation and does not include any confidential or proprietary data.'],
+    ['07', 'No Warranty', 'The accuracy, completeness, and reliability of the information contained in this report may change over time and cannot be guaranteed. The authors, contributors, and affiliated parties make no representations or warranties regarding the same.'],
+    ['08', 'No Legal Advice', 'The content of this report is not intended to constitute legal or investigative expert advice. Law enforcement agencies should seek professional legal counsel before making decisions based on this information.'],
+    ['09', 'Usage Responsibility', 'Use of this report is at the sole risk of the authorized law enforcement user. All usage must comply with applicable Indian laws and regulations. The authors, contributors shall not be liable for any loss or damage arising from reliance on this report.'],
+    ['10', 'Updates & Revisions', 'This disclaimer may be updated periodically to reflect changes in legal requirements or operational practices. Users are advised to review it regularly.']
+  ]
+
+  let dy = 71
+  disclaimerItems.forEach(([num, title, text]) => {
+    // Single row wrapper
+    doc.setFillColor(254, 254, 251)
+    doc.setDrawColor(...GOLD)
+    doc.setLineWidth(0.15)
+    doc.rect(12, dy - 3.2, pageW - 24, 15.5, 'S')
+
+    // Numbering col
+    doc.setFont('times', 'bold')
+    doc.setFontSize(8.5)
+    doc.setTextColor(...GOLD)
+    doc.text(num, 15.5, dy + 3.5)
+
+    // Title col
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(7.5)
+    doc.setTextColor(...NAVY)
+    doc.text(`${title}:`, 24, dy + 2)
+
+    // Body col
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(6.2)
+    doc.setTextColor(...TEXT_MAIN)
+    const textLines = doc.splitTextToSize(text, pageW - 74)
+    doc.text(textLines, 64, dy + 1.8)
+
+    dy += 15.5
+  })
+
+  // Bottom footer label line
+  doc.setFillColor(252, 251, 245)
+  doc.setDrawColor(...GOLD)
+  doc.setLineWidth(0.3)
+  doc.rect(12, dy + 1, pageW - 24, 8, 'FD')
+
+  doc.setFontSize(7.5)
+  doc.setFont('times', 'bold')
+  doc.setTextColor(...GOLD)
+  doc.text('Internal Intelligence Use Only • Handle with Care • Digital Trace Report', pageW/2, dy + 6.5, { align: 'center' })
+
+  // Page numbering fix for final disclaimer
+  doc.setFontSize(7)
+  doc.setTextColor(...GOLD)
+  doc.setFont('times', 'bold')
+  doc.text(`SUPREME SUMMARY - PAGE ${doc.getNumberOfPages()}`, pageW - 12, pageH - 8, { align: 'right' })
+
   const dateStr = new Date().toISOString().split('T')[0].replace(/-/g, '')
-  const filename = `CC_SUPREME_DOSSIER_${module.toUpperCase()}_${query}_${dateStr}.pdf`
+  const safeQuery = String(query || 'TARGET').replace(/[^a-zA-Z0-9_-]/g, '_')
+  const safeModule = String(module || 'MODULE').replace(/[^a-zA-Z0-9_-]/g, '_')
+  const filename = `CC_SUPREME_DOSSIER_${safeModule.toUpperCase()}_${safeQuery.toUpperCase()}_${dateStr}.pdf`
   
-  const pdfOutput = doc.output('datauristring')
-  const link = document.createElement('a')
-  link.setAttribute('href', pdfOutput)
-  link.setAttribute('download', filename)
-  link.setAttribute('target', '_self')
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
+  doc.save(filename)
 }

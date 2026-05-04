@@ -37,6 +37,7 @@ const adminNav = [
   { icon: BarChart3, label: "Reports", path: "/admin/reports" },
   { icon: Palette, label: "Themes", path: "/admin/themes" },
   { icon: Layers, label: "Add Modules", path: "/admin/add-modules" },
+  { icon: Settings, label: "Settings", path: "/admin/settings" },
 ];
 
 export function LeftPanel() {

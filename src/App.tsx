@@ -20,6 +20,8 @@ const PageLoader = () => (
 const Login = lazy(() => import("./pages/Login"));
 const Register = lazy(() => import("./pages/Register"));
 const ForgotPassword = lazy(() => import("./pages/ForgotPassword"));
+const Terms = lazy(() => import("./pages/Terms"));
+const RefundPolicy = lazy(() => import("./pages/RefundPolicy"));
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const PhoneIntel = lazy(() => import("./pages/PhoneIntel"));
 const EmailIntel = lazy(() => import("./pages/EmailIntel"));
@@ -43,6 +45,7 @@ const Reports = lazy(() => import("./pages/admin/Reports"));
 const Themes = lazy(() => import("./pages/admin/Themes"));
 const AddModules = lazy(() => import("./pages/admin/AddModules"));
 const UserDossier = lazy(() => import("./pages/admin/UserDossier"));
+const AdminSettings = lazy(() => import("./pages/admin/AdminSettings"));
 
 import { AdminGuard } from "./components/AdminGuard";
 import GlobalBackground from "@/components/GlobalBackground";
@@ -158,6 +161,8 @@ const App = () => {
                     <Route path="/login" element={<Login />} />
                     <Route path="/register" element={<Register />} />
                     <Route path="/forgot-password" element={<ForgotPassword />} />
+                    <Route path="/terms" element={<Terms />} />
+                    <Route path="/refund-policy" element={<RefundPolicy />} />
                     
                     <Route element={<ProtectedGuard><DashboardLayout /></ProtectedGuard>}>
                       <Route path="/dashboard" element={<Dashboard />} />
@@ -185,6 +190,7 @@ const App = () => {
                       <Route path="/admin/reports" element={<AdminGuard><Reports /></AdminGuard>} />
                       <Route path="/admin/themes" element={<AdminGuard><Themes /></AdminGuard>} />
                       <Route path="/admin/add-modules" element={<AdminGuard><AddModules /></AdminGuard>} />
+                      <Route path="/admin/settings" element={<AdminGuard><AdminSettings /></AdminGuard>} />
                     </Route>
                     
                     <Route path="*" element={<Navigate to="/dashboard" replace />} />

@@ -24,6 +24,7 @@ const Register = () => {
   const { signUp } = useAuth();
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [docType, setDocType] = useState("ID Proof");
+  const [hasAcceptedTerms, setHasAcceptedTerms] = useState(false);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
@@ -32,6 +33,10 @@ const Register = () => {
 
   const handleInfoSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!hasAcceptedTerms) {
+      toast.error("Please accept the Terms & Conditions and Refund Policy to proceed.");
+      return;
+    }
     setIsProcessing(true);
     
     try {
@@ -171,6 +176,23 @@ const Register = () => {
                   <input id="password" name="password" type="password" placeholder="••••••••" className="w-full bg-black/40 rounded-2xl pl-10 pr-4 py-3 text-xs text-foreground placeholder:text-muted-foreground/50 outline-none border border-white/5 focus:border-primary transition-all font-mono" required />
                 </div>
               </div>
+
+              <div className="flex items-start gap-3 pt-2">
+                <input
+                  type="checkbox"
+                  id="terms-accepted"
+                  checked={hasAcceptedTerms}
+                  onChange={(e) => setHasAcceptedTerms(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-white/10 bg-black/60 text-primary focus:ring-primary/40 transition-all accent-primary cursor-pointer"
+                />
+                <label htmlFor="terms-accepted" className="text-[10px] leading-relaxed font-semibold text-white/50 select-none cursor-pointer">
+                  I acknowledge and agree to the{" "}
+                  <Link to="/terms" target="_blank" className="text-primary hover:underline font-black uppercase tracking-wider text-[9px]">Terms & Conditions</Link>
+                  {" "}and{" "}
+                  <Link to="/refund-policy" target="_blank" className="text-primary hover:underline font-black uppercase tracking-wider text-[9px]">Refund Policy</Link>.
+                </label>
+              </div>
+
               <button type="submit" className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.2em] hover:brightness-110 active:scale-95 transition-all shadow-lg shadow-primary/20 mt-4">
                 Verify Identity & Continue
               </button>
