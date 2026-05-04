@@ -40,6 +40,11 @@ const Register = () => {
     setIsProcessing(true);
     
     try {
+      localStorage.setItem("acceptedTermsConsent", JSON.stringify({
+        acceptedTerms: true,
+        acceptedAt: new Date().toISOString()
+      }));
+
       const { error, user } = await signUp(
         formData.email,
         formData.password,
@@ -77,7 +82,6 @@ const Register = () => {
 
     setIsProcessing(true);
     try {
-      // 1. Read file as Base64
       const reader = new FileReader();
       const base64Promise = new Promise<string>((resolve, reject) => {
         reader.onload = () => resolve(reader.result as string);
@@ -86,7 +90,6 @@ const Register = () => {
       reader.readAsDataURL(selectedFile);
       const base64File = await base64Promise;
 
-      // 2. Upload to Drive Handshake
       const res = await fetch('/api/admin/upload-verification', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -141,39 +144,39 @@ const Register = () => {
           {step === "info" && (
             <form onSubmit={handleInfoSubmit} className="space-y-3">
               <div>
-                <label htmlFor="full-name" className="text-[11px] font-medium text-foreground mb-1 block">Full Name</label>
+                <label htmlFor="fullName" className="text-[11px] font-medium text-foreground mb-1 block">Full Name</label>
                 <div className="relative">
                   <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                  <input id="full-name" name="full-name" placeholder="Vikram Batra" className="w-full bg-black/40 rounded-2xl pl-10 pr-4 py-3 text-xs text-foreground placeholder:text-muted-foreground/50 outline-none border border-white/5 focus:border-primary transition-all" required />
+                  <input id="fullName" name="fullName" value={formData.fullName} onChange={handleInputChange} placeholder="Vikram Batra" className="w-full bg-black/40 rounded-2xl pl-10 pr-4 py-3 text-xs text-foreground placeholder:text-muted-foreground/50 outline-none border border-white/5 focus:border-primary transition-all" required />
                 </div>
               </div>
               <div>
                 <label htmlFor="email" className="text-[11px] font-medium text-foreground mb-1 block">Email</label>
                 <div className="relative">
                   <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                  <input id="email" name="email" type="email" placeholder="mail@mainframe.osint" className="w-full bg-black/40 rounded-2xl pl-10 pr-4 py-3 text-xs text-foreground placeholder:text-muted-foreground/50 outline-none border border-white/5 focus:border-primary transition-all" required />
+                  <input id="email" name="email" value={formData.email} onChange={handleInputChange} type="email" placeholder="mail@mainframe.osint" className="w-full bg-black/40 rounded-2xl pl-10 pr-4 py-3 text-xs text-foreground placeholder:text-muted-foreground/50 outline-none border border-white/5 focus:border-primary transition-all" required />
                 </div>
               </div>
               <div>
                 <label htmlFor="phone" className="text-[11px] font-medium text-foreground mb-1 block">Phone Number</label>
                 <div className="relative">
                   <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                  <input id="phone" name="phone" type="tel" placeholder="+91 XXXXX XXXXX" className="w-full bg-black/40 rounded-2xl pl-10 pr-4 py-3 text-xs text-foreground placeholder:text-muted-foreground/50 outline-none border border-white/5 focus:border-primary transition-all" required />
+                  <input id="phone" name="phone" value={formData.phone} onChange={handleInputChange} type="tel" placeholder="+91 XXXXX XXXXX" className="w-full bg-black/40 rounded-2xl pl-10 pr-4 py-3 text-xs text-foreground placeholder:text-muted-foreground/50 outline-none border border-white/5 focus:border-primary transition-all" required />
                 </div>
               </div>
               <div>
                 <label htmlFor="role" className="text-[11px] font-medium text-foreground mb-1 block ml-1">Clearance Role</label>
-                <select id="role" name="role" className="w-full bg-black/40 rounded-2xl px-4 py-3 text-xs text-foreground outline-none border border-white/5 focus:border-primary transition-all appearance-none cursor-pointer font-bold">
+                <select id="role" name="role" value={formData.role} onChange={handleInputChange} className="w-full bg-black/40 rounded-2xl px-4 py-3 text-xs text-foreground outline-none border border-white/5 focus:border-primary transition-all appearance-none cursor-pointer font-bold">
                   <option value="student">Student / Academy</option>
                   <option value="law_enforcement">Law Enforcement</option>
-                  <option value="forensic">Digital Forensic Wing</option>
+                  <option value="digital_forensic">Digital Forensic Wing</option>
                 </select>
               </div>
               <div>
                 <label htmlFor="password" className="text-[11px] font-medium text-foreground mb-1 block ml-1">Access Passcode</label>
                 <div className="relative">
                   <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                  <input id="password" name="password" type="password" placeholder="••••••••" className="w-full bg-black/40 rounded-2xl pl-10 pr-4 py-3 text-xs text-foreground placeholder:text-muted-foreground/50 outline-none border border-white/5 focus:border-primary transition-all font-mono" required />
+                  <input id="password" name="password" value={formData.password} onChange={handleInputChange} type="password" placeholder="••••••••" className="w-full bg-black/40 rounded-2xl pl-10 pr-4 py-3 text-xs text-foreground placeholder:text-muted-foreground/50 outline-none border border-white/5 focus:border-primary transition-all font-mono" required />
                 </div>
               </div>
 
@@ -181,15 +184,16 @@ const Register = () => {
                 <input
                   type="checkbox"
                   id="terms-accepted"
+                  required
                   checked={hasAcceptedTerms}
                   onChange={(e) => setHasAcceptedTerms(e.target.checked)}
                   className="mt-0.5 h-4 w-4 rounded border-white/10 bg-black/60 text-primary focus:ring-primary/40 transition-all accent-primary cursor-pointer"
                 />
                 <label htmlFor="terms-accepted" className="text-[10px] leading-relaxed font-semibold text-white/50 select-none cursor-pointer">
                   I acknowledge and agree to the{" "}
-                  <Link to="/terms" target="_blank" className="text-primary hover:underline font-black uppercase tracking-wider text-[9px]">Terms & Conditions</Link>
+                  <Link to="/terms" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline font-black uppercase tracking-wider text-[9px]">Terms & Conditions</Link>
                   {" "}and{" "}
-                  <Link to="/refund-policy" target="_blank" className="text-primary hover:underline font-black uppercase tracking-wider text-[9px]">Refund Policy</Link>.
+                  <Link to="/refund-policy" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline font-black uppercase tracking-wider text-[9px]">Refund Policy</Link>.
                 </label>
               </div>
 

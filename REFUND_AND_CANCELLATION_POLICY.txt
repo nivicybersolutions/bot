@@ -14,7 +14,7 @@ Last Updated: May 4, 2026
 2.3. Exceptions: Refunds may only be granted under the following limited circumstances:
    - Duplicate Transactions: If you were charged multiple times for the same transaction due to a payment gateway error.
    - Non-Delivery of Services: If your account was not activated or credit balance was not updated due to a technical error on our side within 7 business days of a verified payment.
-2.4. Requesting a Refund: To request a refund under the aforementioned exceptions, you must contact Nivi Cyber Solutions support within 48 hours of the transaction with proof of purchase and a detailed explanation. Approved refunds will be processed via the original payment method within 7-10 business days.
+2.4. Requesting a Refund: To request a refund under the aforementioned exceptions, you must contact Nivi Cyber Solutions support within the applicable statutory cooling-off period (minimum 14 days where required) or, if no statutory period applies, within 7-14 days (unless a longer statutory period applies). (This policy is designed in compliance with the consumer protection rules of the EU, UK, US, India, and Australia. TODO: Have Legal confirm the exact minimums and any exceptions for digital services and non-refundable items). To request a refund, you must contact us with proof of purchase and a detailed explanation. Approved refunds will be processed via the original payment method within 7-10 business days.
 
 3. DISPUTES
 If you believe you have been incorrectly billed, you must contact Nivi Cyber Solutions support before initiating any chargebacks or payment disputes with your banking institution.
@@ -25,4 +25,4 @@ For any questions regarding this Refund & Cancellation Policy, please reach out 
 
 Nivi Cyber Solutions
 Email: support@nivicybersolutions.com
-Website: chitrgupta-dashboard-design.vercel.app
+Website: https://www.cyberchitragupta.com

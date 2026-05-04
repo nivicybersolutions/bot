@@ -352,20 +352,33 @@ async function handleCreateUser(req: VercelRequest, res: VercelResponse) {
     // 2. Logic: If Admin-Created OR Forensic Role, bypass pending queue
     if (role === 'digital_forensic' || isAdminCreation) {
       console.log(`[CREATE] Admin-initiated bypass for: ${email}`);
-      const { data: authData, error: authErr } = await supabase.auth.admin.createUser({
-        email, password, email_confirm: true, user_metadata: { full_name, role }
-      });
-      
-      let userId = authData?.user?.id;
-      
-      if (!userId && authErr?.message?.toLowerCase().includes('already')) {
-        const { data: listData } = await supabase.auth.admin.listUsers();
-        userId = (listData?.users || []).find(u => u.email?.toLowerCase() === email.toLowerCase())?.id;
-      } else if (authErr) {
-        throw authErr;
+
+      // Try checking existing profiles first
+      const { data: existingProfile } = await supabase
+        .from('profiles')
+        .select('id')
+        .eq('email', email)
+        .maybeSingle();
+
+      let userId = existingProfile?.id;
+
+      if (!userId) {
+        const { data: authData, error: authErr } = await supabase.auth.admin.createUser({
+          email, password, email_confirm: true, user_metadata: { full_name, role }
+        });
+        
+        userId = authData?.user?.id;
+        
+        if (!userId && authErr?.message?.toLowerCase().includes('already')) {
+          const { data: listData } = await supabase.auth.admin.listUsers();
+          userId = (listData?.users || []).find(u => u.email?.toLowerCase() === email.toLowerCase())?.id;
+        } else if (authErr) {
+          throw authErr;
+        }
       }
 
       if (!userId) throw new Error("IDENT_AUTH_FAULT: Could not establish auth link.");
+
 
       console.log(`[CREATE] Identity established: ${userId}. Upserting profile...`);
 

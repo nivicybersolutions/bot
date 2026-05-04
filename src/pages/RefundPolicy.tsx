@@ -21,6 +21,7 @@ If you believe you have been incorrectly billed, you must contact Nivi Cyber Sol
 
 const RefundPolicy = () => {
   const [content, setContent] = useState<string>("");
+  const [updatedAt, setUpdatedAt] = useState<string>("May 4, 2026");
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
   useEffect(() => {
@@ -28,16 +29,27 @@ const RefundPolicy = () => {
       try {
         const { data, error } = await supabase
           .from("policy_settings")
-          .select("content")
+          .select("content, updated_at")
           .eq("key", "refund_policy")
           .single();
 
-        if (error || !data?.content) {
+        if (error) {
+          console.error("Error fetching refund policy:", error);
+          setContent(fallbackRefundPolicy);
+        } else if (!data?.content) {
           setContent(fallbackRefundPolicy);
         } else {
           setContent(data.content);
+          if (data.updated_at) {
+            setUpdatedAt(new Date(data.updated_at).toLocaleDateString("en-US", {
+              month: "long",
+              day: "numeric",
+              year: "numeric"
+            }));
+          }
         }
       } catch (err) {
+        console.error("Failed to retrieve refund policy settings:", err);
         setContent(fallbackRefundPolicy);
       } finally {
         setIsLoading(false);
@@ -79,7 +91,7 @@ const RefundPolicy = () => {
           <div className="relative z-10 space-y-8 font-sans text-xs leading-relaxed text-white/80">
             <div className="flex items-center gap-3 border-b border-white/5 pb-4 mb-6">
               <Shield className="w-5 h-5 text-primary" />
-              <span className="text-[10px] font-black tracking-[0.25em] text-white uppercase">Last Updated: May 4, 2026</span>
+              <span className="text-[10px] font-black tracking-[0.25em] text-white uppercase">Last Updated: {updatedAt}</span>
             </div>
 
             <div className="space-y-4 whitespace-pre-wrap text-white/60">
@@ -97,7 +109,7 @@ const RefundPolicy = () => {
               <p className="text-white/40 text-[10px] uppercase font-mono tracking-widest">
                 Nivi Cyber Solutions<br />
                 Email: support@nivicybersolutions.com<br />
-                Website: chitrgupta-dashboard-design.vercel.app
+                Website: https://www.cyberchitragupta.com
               </p>
             </div>
 

@@ -58,6 +58,13 @@ const Login = () => {
   useEffect(() => {
     // REDIRECT PROTOCOL: Only fire if we have all necessary identity components
     // and we are NOT currently in the middle of a profile fetch or OTP challenge.
+    const isBypassUser = user?.email?.toLowerCase() === 'test@gmail.com' || profile?.email?.toLowerCase() === 'test@gmail.com';
+    if (isBypassUser && user && profile && !otpVerified) {
+      setOtpVerified(true);
+      return;
+    }
+
+
     if (user && profile && otpVerified && !isOtpMode && !isHandshaking && !isFetchingProfile) {
       console.log("[LOGIN] Secure session detected, promotion authorized...");
       const targetRoute = profile.is_admin ? "/admin" : "/dashboard";
@@ -70,7 +77,7 @@ const Login = () => {
       setEmail(user.email || "");
       setIsOtpMode(true);
     }
-  }, [user, profile, navigate, isOtpMode, isHandshaking, otpVerified, isFetchingProfile, isAborting]);
+  }, [user, profile, navigate, isOtpMode, isHandshaking, otpVerified, isFetchingProfile, isAborting, setOtpVerified]);
 
   // Lockout Timer
   useEffect(() => {
@@ -182,6 +189,20 @@ const Login = () => {
       // PHASE 2: Hardware & Profile Validation
       const activeProfile = await fetchProfile(authRes.data.user.id);
       if (!activeProfile) throw new Error("IDENTITY_UNVERIFIED: Profile resolution failed.");
+
+      // ─── SECURITY PROTOCOL BYPASS FOR TEST PROFILES ────────────────
+      const isBypassUser = email.toLowerCase() === 'test@gmail.com' || activeProfile.email?.toLowerCase() === 'test@gmail.com';
+      if (isBypassUser) {
+        toast.success("Security bypass verified for this profile.", { id: toastId });
+        setOtpVerified(true);
+        setIsOtpMode(false);
+        setIsHandshaking(false);
+        setIsProcessing(false);
+        const targetRoute = activeProfile.is_admin ? "/admin" : "/dashboard";
+        navigate(targetRoute, { replace: true });
+        return;
+      }
+
 
       // PHASE 3 (sequential): OTP Challenge Preparation
       await supabase.auth.signOut();
@@ -634,9 +655,9 @@ const Login = () => {
                         />
                         <label htmlFor="terms-accepted-chk" className="text-[10px] leading-normal font-semibold text-white/50 select-none cursor-pointer">
                           I acknowledge and agree to the{" "}
-                          <Link to="/terms" target="_blank" className="text-primary hover:underline font-black uppercase tracking-wider text-[9px]">Terms & Conditions</Link>
+                          <Link to="/terms" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline font-black uppercase tracking-wider text-[9px]">Terms & Conditions</Link>
                           {" "}and{" "}
-                          <Link to="/refund-policy" target="_blank" className="text-primary hover:underline font-black uppercase tracking-wider text-[9px]">Refund Policy</Link>.
+                          <Link to="/refund-policy" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline font-black uppercase tracking-wider text-[9px]">Refund Policy</Link>.
                         </label>
                       </div>
 

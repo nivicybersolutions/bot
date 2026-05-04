@@ -56,20 +56,36 @@ const UserManagement = () => {
     return () => clearInterval(interval);
   }, [activeTab, activeLevel]);
 
-  const handlePromote = async (user: any) => {
+  const handleUpdateLevel = async (user: any, newLevel: number) => {
     try {
-      const { error } = await supabase.from('admins').insert([{ id: user.id, full_name: user.full_name }]);
-      if (error) {
-        if (error.code === '23505') return toast.info(`${user.full_name} is already a Master Admin.`);
-        throw error;
-      };
-      await supabase.from('profiles').update({ role: 'digital_forensic', level: 3, is_admin: true }).eq('id', user.id);
-      toast.success(`${user.full_name} promoted to Master Admin.`);
+      if (newLevel === 3) {
+        const { error } = await supabase.from('admins').insert([{ 
+          id: user.id, 
+          full_name: user.full_name,
+          email: user.email,
+          phone: user.phone || null,
+          department: 'L3'
+        }]);
+        if (error && error.code !== '23505') throw error;
+
+        await supabase.from('profiles').update({ role: 'digital_forensic', level: 3, is_admin: true }).eq('id', user.id);
+        toast.success(`${user.full_name} promoted to Master Admin (L3).`);
+      } else {
+        await supabase.from('admins').delete().eq('id', user.id);
+        await supabase.from('profiles').update({ 
+          role: 'student', 
+          level: newLevel, 
+          is_admin: false 
+        }).eq('id', user.id);
+
+        toast.success(`${user.full_name} set to Level ${newLevel}.`);
+      }
       fetchData();
     } catch (err: any) {
-      toast.error(err.message || "Failed to promote user.");
+      toast.error(err.message || "Failed to update clearance level.");
     }
   };
+
 
   const handleUpdateStatus = async (userId: string, newStatus: string) => {
     try {
@@ -207,7 +223,7 @@ const UserManagement = () => {
             <thead>
               <tr className="bg-white/[0.02] border-b border-white/[0.05]">
                 <th className="px-8 py-5 text-[10px] font-black text-muted-foreground uppercase tracking-widest text-left">Identity / Email</th>
-                <th className="px-6 py-5 text-[10px] font-black text-muted-foreground uppercase tracking-widest text-left">Department</th>
+                <th className="px-6 py-5 text-[10px] font-black text-muted-foreground uppercase tracking-widest text-left">Clearance Level</th>
                 <th className="px-6 py-5 text-[10px] font-black text-muted-foreground uppercase tracking-widest text-left">Status</th>
                 <th className="px-6 py-5 text-[10px] font-black text-muted-foreground uppercase tracking-widest text-left">Command</th>
               </tr>
@@ -234,7 +250,9 @@ const UserManagement = () => {
                             <span className="text-[9px] text-muted-foreground">{u.email}</span>
                         </div>
                     </td>
-                    <td className="px-6 py-4 text-[10px] text-primary uppercase font-bold tracking-widest">{u.department || 'GLOBAL HUB'}</td>
+                    <td className="px-6 py-4 text-[10px] text-primary uppercase font-bold tracking-widest">
+                      {activeTab === 'admins' ? "L3 - Master Admin" : u.level === 3 ? "L3 - Master Admin" : u.level === 2 ? "L2 - Special Officer" : "L1 - Field Agent"}
+                    </td>
                     <td className="px-6 py-4">
                       <span className={`text-[9px] px-2.5 py-1 rounded-full font-black uppercase border ${u.status === "active" ? "bg-success/10 text-success border-success/20" : "bg-warning/10 text-warning border-warning/20"}`}>
                         {u.status || 'Verified'}
@@ -247,6 +265,35 @@ const UserManagement = () => {
                           <DropdownMenuTrigger asChild><button className="p-2 hover:bg-white/10 rounded-xl text-muted-foreground"><MoreVertical className="w-4 h-4" /></button></DropdownMenuTrigger>
                           <DropdownMenuContent align="end" className="bg-card/95 backdrop-blur-3xl border-white/10 rounded-2xl p-2">
                              <DropdownMenuItem className="text-[10px] font-bold text-success p-2 uppercase" onClick={() => handleUpdateStatus(u.id, 'active')}><UserCheck className="w-3.5 h-3.5 mr-2" /> Approve</DropdownMenuItem>
+                             {/* Promote & Demote Options */}
+                             {(activeTab === 'admins' || u.level === 3) ? (
+                               <>
+                                 <DropdownMenuItem className="text-[10px] font-bold text-warning p-2 uppercase" onClick={() => handleUpdateLevel(u, 2)}>
+                                   <Shield className="w-3.5 h-3.5 mr-2" /> Demote to L2
+                                 </DropdownMenuItem>
+                                 <DropdownMenuItem className="text-[10px] font-bold text-warning p-2 uppercase" onClick={() => handleUpdateLevel(u, 1)}>
+                                   <Shield className="w-3.5 h-3.5 mr-2" /> Demote to L1
+                                 </DropdownMenuItem>
+                               </>
+                             ) : u.level === 2 ? (
+                               <>
+                                 <DropdownMenuItem className="text-[10px] font-bold text-success p-2 uppercase" onClick={() => handleUpdateLevel(u, 3)}>
+                                   <ShieldCheck className="w-3.5 h-3.5 mr-2" /> Promote to L3
+                                 </DropdownMenuItem>
+                                 <DropdownMenuItem className="text-[10px] font-bold text-warning p-2 uppercase" onClick={() => handleUpdateLevel(u, 1)}>
+                                   <Shield className="w-3.5 h-3.5 mr-2" /> Demote to L1
+                                 </DropdownMenuItem>
+                               </>
+                             ) : (
+                               <>
+                                 <DropdownMenuItem className="text-[10px] font-bold text-primary p-2 uppercase" onClick={() => handleUpdateLevel(u, 2)}>
+                                   <ShieldCheck className="w-3.5 h-3.5 mr-2" /> Promote to L2
+                                 </DropdownMenuItem>
+                                 <DropdownMenuItem className="text-[10px] font-bold text-success p-2 uppercase" onClick={() => handleUpdateLevel(u, 3)}>
+                                   <ShieldCheck className="w-3.5 h-3.5 mr-2" /> Promote to L3
+                                 </DropdownMenuItem>
+                               </>
+                             )}
                              <DropdownMenuItem className="text-[10px] font-bold text-destructive p-2 uppercase" onClick={() => handleDeleteEntry(u.id, u.full_name)}><Trash2 className="w-3.5 h-3.5 mr-2" /> Purge</DropdownMenuItem>
                           </DropdownMenuContent>
                         </DropdownMenu>

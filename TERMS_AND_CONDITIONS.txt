@@ -10,7 +10,8 @@ By accessing or using the Cyber Chitragupta platform (the "Platform"), owned and
 2. SERVICE ELIGIBILITY AND REGISTRATION
 2.1. Registration: To access the Platform, you must register for an account. You agree to provide accurate, current, and complete information during registration.
 2.2. Access Levels: Access to intelligence modules on the Platform is tiered (Level 1, Level 2, Level 3, and Admin). Access levels are assigned based on eligibility, verification, and payment tiers.
-2.3. MAC Address & Device Binding: To ensure security, your account is bound to the MAC address of the device used upon first login. Any unfamiliar device attempts will be blocked until explicitly approved by an Administrator.
+2.3. Device Lifecycle & Identification Management: To ensure security, device identification may be used as one factor alongside stronger options such as multi-factor authentication (MFA). Collection of device telemetry (including MAC addresses where permitted) has its legal basis defined in our Privacy Policy. 
+Users are permitted to manage their devices via self-service unbind/rebind options (up to a maximum allowed limit of 2 registered devices). Administrator approval and escalation paths are provided for additional device slots or special authorization. In cases of lost or stolen devices, users must immediately notify Nivi Cyber Solutions support to disable existing hardware associations. We acknowledge that MAC checks are additional, non-exclusive controls with inherent technical limitations such as MAC spoofing, and are not used as the sole access control mechanism.
 
 3. ACCEPTABLE USE & RESTRICTIONS
 3.1. Lawful Use: You agree to use the Platform solely for lawful purposes, such as Open Source Intelligence (OSINT) research, training, and legitimate investigative activities.
@@ -19,20 +20,21 @@ By accessing or using the Cyber Chitragupta platform (the "Platform"), owned and
    - Bypass, disable, or tamper with security features, including device binding and authentication gates.
    - Attempt to extract or scrape bulk data from Platform databases or APIs.
    - Share your login credentials, OTP, or session access with any third party.
-3.3. Screenshot and Export Restrictions: Certain access levels (e.g., Level 1) are restricted from using screenshot functionalities and downloading data via built-in system constraints. Tampering with or circumventing these UI/system controls is strictly prohibited and grounds for immediate termination.
+3.3. Screenshot, Export, and Circumvention Restrictions: Certain access levels (e.g., Level 1) are restricted from exporting data or capturing UI elements through built-in system constraints. We acknowledge that UI-level screenshot/export controls may be technically unenforceable. Screenshots or exports are permitted for documented legitimate purposes (e.g., internal documentation, reporting) with prior authorization from the organization administrator. Prohibited actions include the intentional disabling or modification of built-in audit or logging mechanisms, or the use of automated exfiltration tools. Alternative mitigations include mandatory watermarking of exported/displayed data with your user ID and timestamp. Any violations of these restrictions will result in proportionate disciplinary measures tied to intent and severity rather than immediate termination.
 
 4. INTELLECTUAL PROPERTY RIGHTS
 4.1. Ownership: The Platform, including its software, architecture, UI, design, text, animations, and proprietary databases, is the exclusive property of Nivi Cyber Solutions.
 4.2. Restricted License: You are granted a limited, non-exclusive, non-transferable, and revocable license to use the Platform in accordance with your verified tier. This license does not grant any right to modify, copy, reverse engineer, or redistribute any part of the Platform.
 
 5. PRIVACY & DATA POLICY
-We respect the privacy of our users. Use of the Platform is also governed by our Privacy Policy, which outlines how we collect, store, and process user information, device telemetry (such as MAC addresses), and audit logs for administrative security.
+We respect the privacy of our users. Use of the Platform is also governed by our Privacy Policy, which outlines how we collect, store, and process user information, device telemetry (such as device IDs, MAC addresses, and audit logs), and administrative security logs. 
+Privacy Policy: https://www.cyberchitragupta.com/privacy
 
 6. LIMITATION OF LIABILITY
-In no event shall Nivi Cyber Solutions, its directors, employees, or partners be liable for any direct, indirect, incidental, special, or consequential damages resulting from your use of or inability to use the Platform. The Platform's intelligence tools retrieve data from external APIs "as-is", and Nivi Cyber Solutions makes no guarantees regarding the accuracy or completeness of third-party OSINT data.
+To the maximum extent permitted by applicable law, in no event shall Nivi Cyber Solutions, its directors, employees, or partners be liable for any direct, indirect, incidental, special, or consequential damages resulting from your use of or inability to use the Platform. Nothing in these Terms shall limit or exclude liability for death, personal injury, gross negligence, willful misconduct, and statutorily non-disclaimable consumer rights. Enforcement is subject to local laws and should be reviewed by counsel to tailor jurisdictional exceptions (EU/UK/Australia/GDPR) before publishing. The Platform's intelligence tools retrieve data from external APIs "as-is", and Nivi Cyber Solutions makes no guarantees regarding the accuracy or completeness of third-party OSINT data.
 
 7. TERMINATION OF SERVICE
-We reserve the right, in our sole discretion, to terminate or suspend your account and access to the Platform without prior notice for any reason, including but not limited to breach of these Terms, unauthorized device-binding overrides, or suspected unlawful activity.
+We reserve the right, in our sole discretion, to terminate or suspend your account and access to the Platform. Written notice will be provided at least 15 days in advance for minor violations, allowing a reasonable cure period to remedy the issue. Immediate termination without prior notice may occur for serious breaches (such as unauthorized device-binding overrides, suspected unlawful activity, or security violations). In the event of termination, users may be eligible for a pro-rata refund for prepaid/paid services that have not yet been consumed, unless the termination results from a serious breach of these Terms. Following termination, user data will be retained for a standard retention period of 30 days (for backup and continuity) after which it is permanently deleted, except where retention is required by law. Users have an explicit right to appeal/review any termination decisions by submitting a formal contest request to the administration within 14 days of the suspension.
 
 --------------------------------------------------------------------------------
 CONTACT INFORMATION
@@ -40,4 +42,4 @@ For any questions regarding these Terms & Conditions, please reach out to us at:
 
 Nivi Cyber Solutions
 Email: support@nivicybersolutions.com
-Website: chitrgupta-dashboard-design.vercel.app
+Website: https://www.cyberchitragupta.com

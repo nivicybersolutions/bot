@@ -5,7 +5,7 @@ import { motion } from "framer-motion";
 import {
   LayoutDashboard, Phone, Mail, Car, Building2, Cpu, Wrench,
   History, User, Wallet, LogOut, Shield, Users, Key, FileText,
-  BarChart3, Settings, MonitorSmartphone, Zap, Palette, Layers
+  BarChart3, Settings, MonitorSmartphone, Zap, Palette, Layers, SlidersHorizontal
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useAccessControl } from "@/hooks/useAccessControl";
@@ -30,7 +30,7 @@ const adminNav = [
   { icon: LayoutDashboard, label: "Overview", path: "/admin" },
   { icon: Users, label: "Users", path: "/admin/users" },
   { icon: MonitorSmartphone, label: "MAC Binding", path: "/admin/mac-binding" },
-  { icon: Settings, label: "Access", path: "/admin/access-control" },
+  { icon: SlidersHorizontal, label: "Access", path: "/admin/access-control" },
   { icon: Wallet, label: "Credits", path: "/admin/credits" },
   { icon: Key, label: "API Mgmt", path: "/admin/api" },
   { icon: FileText, label: "Audit Logs", path: "/admin/audit" },

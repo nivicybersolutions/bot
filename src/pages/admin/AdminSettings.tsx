@@ -15,6 +15,81 @@ interface PolicyLog {
   changed_at: string;
 }
 
+interface PolicyEditorProps {
+  title: string;
+  content: string;
+  onChange: (value: string) => void;
+  onSave: () => void;
+  isSaving: boolean;
+  tab: "edit" | "preview";
+  onTabChange: (tab: "edit" | "preview") => void;
+  placeholder: string;
+}
+
+const PolicyEditor = ({
+  title,
+  content,
+  onChange,
+  onSave,
+  isSaving,
+  tab,
+  onTabChange,
+  placeholder
+}: PolicyEditorProps) => {
+  return (
+    <div className="glass-panel-subtle p-6 bg-black/40 border border-white/5 rounded-[2rem] flex flex-col justify-between h-full">
+      <div>
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="text-xs font-black text-foreground uppercase tracking-[0.2em]">{title}</h3>
+          <div className="flex gap-2">
+            <button 
+              onClick={() => onTabChange("edit")} 
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-black text-[9px] uppercase tracking-widest transition-all ${tab === "edit" ? "bg-primary text-black" : "bg-white/5 text-muted-foreground hover:bg-white/10 border border-white/5"}`}
+            >
+              <Edit3 className="w-3 h-3" /> Edit
+            </button>
+            <button 
+              onClick={() => onTabChange("preview")} 
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-black text-[9px] uppercase tracking-widest transition-all ${tab === "preview" ? "bg-primary text-black" : "bg-white/5 text-muted-foreground hover:bg-white/10 border border-white/5"}`}
+            >
+              <Eye className="w-3 h-3" /> Preview
+            </button>
+          </div>
+        </div>
+
+        {tab === "edit" ? (
+          <textarea
+            value={content}
+            onChange={(e) => onChange(e.target.value)}
+            className="w-full h-[320px] bg-black/40 text-foreground text-xs leading-relaxed font-sans border border-white/5 rounded-2xl p-4 outline-none focus:border-primary/40 transition-all focus:ring-0 resize-none no-scrollbar select-all"
+            placeholder={placeholder}
+          />
+        ) : (
+          <div className="w-full h-[320px] bg-black/50 text-white/70 text-xs leading-relaxed font-sans border border-white/5 rounded-2xl p-5 overflow-y-auto cyber-scroll whitespace-pre-wrap select-all">
+            {content ? (
+              <p className="font-sans leading-relaxed text-white/80">{content}</p>
+            ) : (
+              <p className="text-muted-foreground text-[10px] font-black uppercase tracking-widest text-center py-12 opacity-30">No active draft content</p>
+            )}
+          </div>
+        )}
+      </div>
+      <button
+        onClick={onSave}
+        disabled={isSaving}
+        className="w-full mt-4 bg-primary text-black py-3 rounded-xl text-[10px] font-black uppercase tracking-[0.25em] flex items-center justify-center gap-2 hover:brightness-110 active:scale-[0.98] transition-all disabled:opacity-50"
+      >
+        {isSaving ? (
+          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+        ) : (
+          <Save className="w-3.5 h-3.5" />
+        )}
+        Update {title}
+      </button>
+    </div>
+  );
+};
+
 const AdminSettings = () => {
   const [terms, setTerms] = useState<string>("");
   const [refundPolicy, setRefundPolicy] = useState<string>("");
@@ -29,13 +104,29 @@ const AdminSettings = () => {
   const [termsTab, setTermsTab] = useState<"edit" | "preview">("edit");
   const [refundTab, setRefundTab] = useState<"edit" | "preview">("edit");
 
+  const formatDate = (dateString: string) => {
+    try {
+      const d = new Date(dateString);
+      if (isNaN(d.getTime())) return "N/A";
+      const year = d.getUTCFullYear();
+      const month = String(d.getUTCMonth() + 1).padStart(2, "0");
+      const day = String(d.getUTCDate()).padStart(2, "0");
+      const hours = String(d.getUTCHours()).padStart(2, "0");
+      const minutes = String(d.getUTCMinutes()).padStart(2, "0");
+      const seconds = String(d.getUTCSeconds()).padStart(2, "0");
+      return `${year}-${month}-${day} ${hours}:${minutes}:${seconds} UTC`;
+    } catch {
+      return "N/A";
+    }
+  };
+
   const fetchPoliciesAndLogs = async () => {
     try {
       setIsLoading(true);
 
       const [policiesRes, logsRes] = await Promise.all([
         supabase.from("policy_settings").select("*"),
-        supabase.from("policy_logs").select("*").order("changed_at", { ascending: false })
+        supabase.from("policy_logs").select("*").order("changed_at", { ascending: false }).limit(20)
       ]);
 
       if (policiesRes.error) throw policiesRes.error;
@@ -83,33 +174,17 @@ const AdminSettings = () => {
     setLoader(true);
 
     try {
-      // 1. Update existing policy
-      const { error: updateError } = await supabase
-        .from("policy_settings")
-        .update({
-          content: currentContent,
-          updated_by_admin: profile?.full_name || "Admin",
-          updated_at: new Date().toISOString()
-        })
-        .eq("key", key);
+      // Direct call to atomic single transaction/RPC
+      const { error } = await supabase.rpc("update_policy_with_audit", {
+        p_key: key,
+        p_content: currentContent,
+        p_old_content: originalContent,
+        p_admin_id: profile?.id,
+        p_admin_name: profile?.full_name || "Central Command"
+      });
 
-      if (updateError) throw updateError;
+      if (error) throw error;
 
-      // 2. Insert trace audit log
-      const { error: logError } = await supabase
-        .from("policy_logs")
-        .insert({
-          policy_key: key,
-          old_content: originalContent,
-          new_content: currentContent,
-          admin_id: profile?.id,
-          admin_name: profile?.full_name || "Central Command",
-          changed_at: new Date().toISOString()
-        });
-
-      if (logError) throw logError;
-
-      // Reset originals
       if (isTerms) setOriginalTerms(currentContent);
       else setOriginalRefundPolicy(currentContent);
 
@@ -156,112 +231,34 @@ const AdminSettings = () => {
         <motion.div
           initial={{ opacity: 0, x: -15 }}
           animate={{ opacity: 1, x: 0 }}
-          className="glass-panel-subtle p-6 bg-black/40 border border-white/5 rounded-[2rem] flex flex-col justify-between"
         >
-          <div>
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-xs font-black text-foreground uppercase tracking-[0.2em]">Terms & Conditions</h3>
-              <div className="flex gap-2">
-                <button 
-                  onClick={() => setTermsTab("edit")} 
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-black text-[9px] uppercase tracking-widest transition-all ${termsTab === "edit" ? "bg-primary text-black" : "bg-white/5 text-muted-foreground hover:bg-white/10 border border-white/5"}`}
-                >
-                  <Edit3 className="w-3 h-3" /> Edit
-                </button>
-                <button 
-                  onClick={() => setTermsTab("preview")} 
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-black text-[9px] uppercase tracking-widest transition-all ${termsTab === "preview" ? "bg-primary text-black" : "bg-white/5 text-muted-foreground hover:bg-white/10 border border-white/5"}`}
-                >
-                  <Eye className="w-3 h-3" /> Preview
-                </button>
-              </div>
-            </div>
-
-            {termsTab === "edit" ? (
-              <textarea
-                value={terms}
-                onChange={(e) => setTerms(e.target.value)}
-                className="w-full h-[320px] bg-black/40 text-foreground text-xs leading-relaxed font-sans border border-white/5 rounded-2xl p-4 outline-none focus:border-primary/40 transition-all focus:ring-0 resize-none no-scrollbar select-all"
-                placeholder="Input explicit Terms and Conditions document..."
-              />
-            ) : (
-              <div className="w-full h-[320px] bg-black/50 text-white/70 text-xs leading-relaxed font-sans border border-white/5 rounded-2xl p-5 overflow-y-auto cyber-scroll whitespace-pre-wrap select-all">
-                {terms ? (
-                  <p className="font-sans leading-relaxed text-white/80">{terms}</p>
-                ) : (
-                  <p className="text-muted-foreground text-[10px] font-black uppercase tracking-widest text-center py-12 opacity-30">No active draft content</p>
-                )}
-              </div>
-            )}
-          </div>
-          <button
-            onClick={() => handleUpdatePolicy("terms_and_conditions")}
-            disabled={isSavingTerms}
-            className="w-full mt-4 bg-primary text-black py-3 rounded-xl text-[10px] font-black uppercase tracking-[0.25em] flex items-center justify-center gap-2 hover:brightness-110 active:scale-[0.98] transition-all disabled:opacity-50"
-          >
-            {isSavingTerms ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Save className="w-3.5 h-3.5" />
-            )}
-            Update Terms & Conditions
-          </button>
+          <PolicyEditor
+            title="Terms & Conditions"
+            content={terms}
+            onChange={setTerms}
+            onSave={() => handleUpdatePolicy("terms_and_conditions")}
+            isSaving={isSavingTerms}
+            tab={termsTab}
+            onTabChange={setTermsTab}
+            placeholder="Input explicit Terms and Conditions document..."
+          />
         </motion.div>
 
         {/* REFUND POLICY FORM */}
         <motion.div
           initial={{ opacity: 0, x: 15 }}
           animate={{ opacity: 1, x: 0 }}
-          className="glass-panel-subtle p-6 bg-black/40 border border-white/5 rounded-[2rem] flex flex-col justify-between"
         >
-          <div>
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-xs font-black text-foreground uppercase tracking-[0.2em]">Refund Policy</h3>
-              <div className="flex gap-2">
-                <button 
-                  onClick={() => setRefundTab("edit")} 
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-black text-[9px] uppercase tracking-widest transition-all ${refundTab === "edit" ? "bg-primary text-black" : "bg-white/5 text-muted-foreground hover:bg-white/10 border border-white/5"}`}
-                >
-                  <Edit3 className="w-3 h-3" /> Edit
-                </button>
-                <button 
-                  onClick={() => setRefundTab("preview")} 
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-black text-[9px] uppercase tracking-widest transition-all ${refundTab === "preview" ? "bg-primary text-black" : "bg-white/5 text-muted-foreground hover:bg-white/10 border border-white/5"}`}
-                >
-                  <Eye className="w-3 h-3" /> Preview
-                </button>
-              </div>
-            </div>
-
-            {refundTab === "edit" ? (
-              <textarea
-                value={refundPolicy}
-                onChange={(e) => setRefundPolicy(e.target.value)}
-                className="w-full h-[320px] bg-black/40 text-foreground text-xs leading-relaxed font-sans border border-white/5 rounded-2xl p-4 outline-none focus:border-primary/40 transition-all focus:ring-0 resize-none no-scrollbar select-all"
-                placeholder="Input complete Refund & Cancellation policy..."
-              />
-            ) : (
-              <div className="w-full h-[320px] bg-black/50 text-white/70 text-xs leading-relaxed font-sans border border-white/5 rounded-2xl p-5 overflow-y-auto cyber-scroll whitespace-pre-wrap select-all">
-                {refundPolicy ? (
-                  <p className="font-sans leading-relaxed text-white/80">{refundPolicy}</p>
-                ) : (
-                  <p className="text-muted-foreground text-[10px] font-black uppercase tracking-widest text-center py-12 opacity-30">No active draft content</p>
-                )}
-              </div>
-            )}
-          </div>
-          <button
-            onClick={() => handleUpdatePolicy("refund_policy")}
-            disabled={isSavingRefund}
-            className="w-full mt-4 bg-primary text-black py-3 rounded-xl text-[10px] font-black uppercase tracking-[0.25em] flex items-center justify-center gap-2 hover:brightness-110 active:scale-[0.98] transition-all disabled:opacity-50"
-          >
-            {isSavingRefund ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Save className="w-3.5 h-3.5" />
-            )}
-            Update Refund Policy
-          </button>
+          <PolicyEditor
+            title="Refund Policy"
+            content={refundPolicy}
+            onChange={setRefundPolicy}
+            onSave={() => handleUpdatePolicy("refund_policy")}
+            isSaving={isSavingRefund}
+            tab={refundTab}
+            onTabChange={setRefundTab}
+            placeholder="Input complete Refund & Cancellation policy..."
+          />
         </motion.div>
       </div>
 
@@ -319,7 +316,7 @@ const AdminSettings = () => {
                       </p>
                     </td>
                     <td className="px-6 py-4 text-[9px] font-mono font-black tracking-widest text-muted-foreground">
-                      {new Date(log.changed_at).toLocaleString()}
+                      {formatDate(log.changed_at)}
                     </td>
                   </tr>
                 ))

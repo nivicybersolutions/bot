@@ -14,7 +14,13 @@ export function AdminGuard({ children }: { children: ReactNode }) {
     );
   }
   
-  if (!profile?.is_admin) return <Navigate to="/login" replace />;
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
+
+  if (!profile?.is_admin) {
+    return <Navigate to="/dashboard" replace />;
+  }
   
   return <>{children}</>;
 }

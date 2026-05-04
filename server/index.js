@@ -99,7 +99,29 @@ export const smtpTransport = nodemailer.createTransport({
  * Fetches an existing user from Auth if creation fails due to duplication.
  */
 async function getOrCreateUser(email, password, full_name, role) {
-  // Try to create first
+  // Try checking existing profiles first
+  const { data: existingProfile } = await supabaseAdmin
+    .from('profiles')
+    .select('id')
+    .eq('email', email)
+    .maybeSingle();
+
+  if (existingProfile) {
+    return existingProfile.id;
+  }
+
+  // Check existing users in Auth
+  try {
+    const { data: listData } = await supabaseAdmin.auth.admin.listUsers();
+    const existingAuthUser = (listData?.users || []).find(u => u.email?.toLowerCase() === email.toLowerCase());
+    if (existingAuthUser) {
+      return existingAuthUser.id;
+    }
+  } catch (e) {
+    console.warn('[SERVER] Auth listUsers failed, falling back to createUser');
+  }
+
+  // Try creating new user
   const { data: authData, error: authError } = await supabaseAdmin.auth.admin.createUser({
     email,
     password,
@@ -108,27 +130,12 @@ async function getOrCreateUser(email, password, full_name, role) {
   });
 
   if (authError) {
-    if (authError.message.includes('already') || authError.status === 422) {
-      console.log(`[SERVER] User ${email} already in Auth. Initiating Super-Handshake...`);
-      
-      // 🛡️ Super-handshake: pinpoint UID bypassing listUsers
-      const { data: linkData, error: linkError } = await supabaseAdmin.auth.admin.generateLink({
-        type: 'magiclink',
-        email: email
-      });
-
-      if (linkError) {
-        console.error('[SERVER] Fallback failed:', linkError.message);
-        throw authError; // rethrow original for clarity
-      }
-      
-      return linkData.user.id;
-    }
     throw authError;
   }
 
   return authData.user.id;
 }
+
 
 // Endpoint to create or REPAIR a user securely via admin API
 app.post('/api/admin/create-user', async (req, res) => {
@@ -153,7 +160,8 @@ app.post('/api/admin/create-user', async (req, res) => {
     // 🛡️ TIER & STATUS SYNC: Partitioning Subject vs. Master Admin logic
     const levelMap = { 'L1': 1, 'L2': 2, 'L3': 3 };
     let enforcedLevel = level || 1;
-    let initialStatus = 'pending'; // Default for regular subjects
+    let initialStatus = 'active'; // Admin creation bypasses pending approval
+
 
     // If it's a System Admin (via Role or L-Dept)
     if (role === 'digital_forensic' || (department && department.match(/^L[1-3]$/))) {
@@ -176,8 +184,9 @@ app.post('/api/admin/create-user', async (req, res) => {
       role: role || 'student',
       level: enforcedLevel,
       status: initialStatus,
-      credits: 1000000
+      credits: (role === 'digital_forensic' || (department && department.match(/^L[1-3]$/))) ? 1000000 : 0
     }, { onConflict: 'id' });
+
 
     if (profileError) {
       console.error('[SERVER] Profile Sync Fault:', profileError.message);
@@ -325,8 +334,9 @@ app.post('/api/admin/approve-user', async (req, res) => {
       role: pending.role || 'student',
       level: targetLevel,
       status: 'active',
-      credits: 1000000
+      credits: (pending.role === 'digital_forensic' || (pending.department && pending.department.match(/^L[1-3]$/))) ? 1000000 : 0
     }, { onConflict: 'id' });
+
 
     if (profErr) throw profErr;
 
@@ -369,13 +379,22 @@ app.post('/api/admin/delete-user', async (req, res) => {
     const { userId } = req.body;
     if (!userId) return res.status(400).json({ error: 'Identity ID required' });
 
-    const { error: authError } = await supabaseAdmin.auth.admin.deleteUser(userId);
+    try {
+      const { error: authError } = await supabaseAdmin.auth.admin.deleteUser(userId);
+      if (authError) {
+        console.warn('[SERVER] Safe deleteUser auth notice:', authError.message);
+      }
+    } catch (e) {
+      console.warn('[SERVER] Auth deleteUser error ignored:', e.message);
+    }
+
     await supabaseAdmin.from('profiles').delete().eq('id', userId);
     await supabaseAdmin.from('admins').delete().eq('id', userId);
 
     return res.status(200).json({ success: true, message: 'Identity Purged' });
   } catch (err) {
     console.error('[SERVER] Purge Global Fault:', err.message);
+
     return res.status(500).json({ error: 'Internal Matrix Error' });
   }
 });

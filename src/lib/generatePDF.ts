@@ -276,11 +276,28 @@ export async function generatePDF({ result, query, module, subModule, user, logo
 
   let dy = 71
   disclaimerItems.forEach(([num, title, text]) => {
+    const textLines = doc.splitTextToSize(text, pageW - 74)
+    const lineCount = textLines.length
+    const boxHeight = Math.max(12, 4.5 + lineCount * 3.3)
+
+    if (dy + boxHeight > pageH - 25) {
+      doc.addPage()
+      addClassicElements(doc, pageW, pageH, logoBase64, user)
+      dy = 42
+      doc.setFillColor(...NAVY)
+      doc.rect(12, dy, pageW - 24, 7, 'F')
+      doc.setFontSize(8.5)
+      doc.setTextColor(255, 255, 255)
+      doc.setFont('times', 'bold')
+      doc.text('III. LEGAL DISCLAIMER (CONTINUED)', 17, dy + 5)
+      dy += 11
+    }
+
     // Single row wrapper
     doc.setFillColor(254, 254, 251)
     doc.setDrawColor(...GOLD)
     doc.setLineWidth(0.15)
-    doc.rect(12, dy - 3.2, pageW - 24, 15.5, 'S')
+    doc.rect(12, dy - 3.2, pageW - 24, boxHeight, 'S')
 
     // Numbering col
     doc.setFont('times', 'bold')
@@ -298,13 +315,18 @@ export async function generatePDF({ result, query, module, subModule, user, logo
     doc.setFont('helvetica', 'normal')
     doc.setFontSize(6.2)
     doc.setTextColor(...TEXT_MAIN)
-    const textLines = doc.splitTextToSize(text, pageW - 74)
     doc.text(textLines, 64, dy + 1.8)
 
-    dy += 15.5
+    dy += boxHeight
   })
 
   // Bottom footer label line
+  if (dy + 10 > pageH - 25) {
+    doc.addPage()
+    addClassicElements(doc, pageW, pageH, logoBase64, user)
+    dy = 42
+  }
+
   doc.setFillColor(252, 251, 245)
   doc.setDrawColor(...GOLD)
   doc.setLineWidth(0.3)
@@ -322,8 +344,8 @@ export async function generatePDF({ result, query, module, subModule, user, logo
   doc.text(`SUPREME SUMMARY - PAGE ${doc.getNumberOfPages()}`, pageW - 12, pageH - 8, { align: 'right' })
 
   const dateStr = new Date().toISOString().split('T')[0].replace(/-/g, '')
-  const safeQuery = String(query || 'TARGET').replace(/[^a-zA-Z0-9_-]/g, '_')
-  const safeModule = String(module || 'MODULE').replace(/[^a-zA-Z0-9_-]/g, '_')
+  const safeQuery = String(query || 'TARGET').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 15)
+  const safeModule = String(module || 'MODULE').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 15)
   const filename = `CC_SUPREME_DOSSIER_${safeModule.toUpperCase()}_${safeQuery.toUpperCase()}_${dateStr}.pdf`
   
   doc.save(filename)
