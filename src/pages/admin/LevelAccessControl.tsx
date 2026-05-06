@@ -6,105 +6,12 @@ import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 import { Switch } from "@/components/ui/switch";
 import { useAuth } from "@/contexts/AuthContext";
+import { MODULES_DATA } from "@/config/modulesData";
 
-export const MODULES_DATA = [
-  {
-    id: "phone",
-    icon: Phone,
-    title: "Phone Intelligence",
-    desc: "Access to CDRs, Tower Dumps, and Subscriber Intel",
-    subModules: [
-      { id: "phone_director-phone", name: "Director Phone Number" },
-      { id: "phone_vehicle-details", name: "Mobile to Vehicle Details" },
-      { id: "phone_breach-data", name: "Mobile Breach Data Search" },
-      { id: "phone_bank-details", name: "Mobile to Bank Details" },
-      { id: "phone_upi-accounts", name: "Mobile to Multiple UPI Accounts" },
-      { id: "phone_identity-advanced", name: "Mobile Identity Advanced" },
-      { id: "phone_lpg-details", name: "Mobile to LPG Details" },
-      { id: "phone_universal-intel", name: "Mobile Universal Intelligence" },
-    ]
-  },
-  {
-    id: "email",
-    icon: Mail,
-    title: "Email Intelligence",
-    desc: "Access to Email Tracing and IP lookups",
-    subModules: [
-      { id: "email_social-profiles", name: "Email to Social Profiles" },
-      { id: "email_breach-lookup", name: "Email Breach Lookup" },
-      { id: "email_universal-intel", name: "Email Universal Intelligence" },
-    ]
-  },
-  {
-    id: "vehicle",
-    icon: Car,
-    title: "Vehicle Intelligence",
-    desc: "Access to Vehicle Ownership and History",
-    subModules: [
-      { id: "vehicle_vehicle-details", name: "Vehicle Details" },
-      { id: "vehicle_owner-history", name: "Vehicle Owner History" },
-      { id: "vehicle_vehicle-to-mobile", name: "Vehicle to Mobile Number" },
-    ]
-  },
-  {
-    id: "corporate",
-    icon: Building2,
-    title: "Corporate Intelligence",
-    desc: "Access to Company and GST Records",
-    subModules: [
-      { id: "corporate_gst-advanced", name: "GST Details Advanced" },
-      { id: "corporate_gst-from-pan", name: "GST from PAN" },
-      { id: "corporate_pan-to-din", name: "PAN to DIN" },
-    ]
-  },
-  {
-    id: "modules",
-    icon: Cpu,
-    title: "Intel Modules",
-    desc: "Access to specialized investigative tools",
-    subModules: [
-      { id: "modules_pan-lookup", name: "PAN Lookup" },
-      { id: "modules_upi-investigation", name: "UPI Investigation" },
-      { id: "modules_telegram", name: "Telegram Investigation" },
-      { id: "modules_crypto", name: "Crypto Investigation" },
-    ]
-  },
-  {
-    id: "standalone",
-    icon: Box,
-    title: "Standalone Modules",
-    desc: "Bypass typical dependencies and run ad-hoc scripts",
-    subModules: [
-      { id: "std_aadhaar", name: "Aadhaar Card Lookup" },
-      { id: "std_family-member", name: "Family Member Details" },
-      { id: "std_ifsc", name: "IFSC Code Details" },
-      { id: "std_ip-geolocation", name: "IP Address Geolocation" },
-      { id: "std_imei", name: "IMEI Number Info" },
-      { id: "std_owner-mobile", name: "Check Owner Mobile Number" },
-      { id: "std_mobile-owner", name: "Mobile Number Owner Info" },
-      { id: "std_gst-details", name: "GST Number Details" },
-      { id: "std_pincode", name: "Pincode Lookup" },
-      { id: "std_cnic", name: "CNIC Lookup" },
-    ]
-  }
-];
-
+// ─── Icon registry ──────────────────────────────────────────────────────────
 const PREDEFINED_ICONS: Record<string, any> = {
-  Phone,
-  Mail,
-  Car,
-  Building2,
-  Cpu,
-  Shield,
-  Globe,
-  Database,
-  Smartphone,
-  Layers,
-  Layout,
-  Wrench,
-  Zap,
-  Hash,
-  Box
+  Phone, Mail, Car, Building2, Cpu, Shield, Globe,
+  Database, Smartphone, Layers, Layout, Wrench, Zap, Hash, Box,
 };
 
 const DynamicIcon = ({ name, className }: { name: string; className?: string }) => {
@@ -125,52 +32,84 @@ const LevelAccessControl = () => {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    let isMounted = true;
+
+    // ── Failsafe: force loading=false after 8 s no matter what ────────
+    // After a page reload (triggered by Vite HMR), the SIGNED_IN event
+    // fires fetchProfile which hits hardware detection in parallel.
+    // That can stall the Supabase calls here and keep loading forever.
+    const failsafe = setTimeout(() => {
+      if (!isMounted) return;
+      console.warn("[ACCESS] Fetch timeout — falling back to static module data");
+      setDynamicModules(
+        MODULES_DATA.map(m => ({
+          id: m.id,
+          label: m.title,
+          title: m.title,
+          desc: m.desc,
+          icon_name: m.iconName,
+          sort_order: 999,
+          subModules: m.subModules.map(s => ({ ...s, access_key: s.id })),
+        }))
+      );
+      const defaults: Record<string, boolean> = {};
+      MODULES_DATA.forEach(mod => {
+        defaults[mod.id] = true;
+        mod.subModules.forEach(s => { defaults[s.id] = true; });
+      });
+      setAccessState(defaults);
+      setLoading(false);
+    }, 8000);
+
     const fetchArchitectureAndRights = async () => {
+      if (!isMounted) return;
       setLoading(true);
       try {
         // 1. Fetch Dynamic Module Structure
         const { data: mData } = await supabase.from('modules').select('*').order('sort_order');
         const { data: sData } = await supabase.from('sub_modules').select('*').order('sort_order');
-        
+        if (!isMounted) return;
+
         // 2. Merge with Static Baseline (Deduplicated)
         const dbModIds = new Set((mData || []).map(m => m.id));
         const finalModules = [...(mData || [])];
-        
-        // Add static ones if they aren't in DB yet
+
         MODULES_DATA.forEach(sMod => {
           if (!dbModIds.has(sMod.id)) {
-             finalModules.push({
-               id: sMod.id,
-               label: sMod.title,
-               icon_name: sMod.id === 'phone' ? 'Phone' : 
-                          sMod.id === 'email' ? 'Mail' : 
-                          sMod.id === 'vehicle' ? 'Car' : 
-                          sMod.id === 'corporate' ? 'Building2' : 
-                          sMod.id === 'modules' ? 'Cpu' : 'Box',
-               sort_order: 999
-             });
+            finalModules.push({
+              id: sMod.id,
+              label: sMod.title,
+              icon_name: sMod.iconName,
+              sort_order: 999,
+            });
           }
         });
 
         const combined = finalModules.map(m => {
           const staticMatch = MODULES_DATA.find(sm => sm.id === m.id);
           const dbSubs = (sData || []).filter(s => s.module_id === m.id);
-          const staticSubs = staticMatch?.subModules || [];
-          
-          // Deduplicate sub-modules
-          const subMap = new Map();
-          staticSubs.forEach(s => subMap.set(s.id, { ...s, name: s.name, id: s.id }));
-          dbSubs.forEach(s => subMap.set(s.id, s));
+          const isDbModule = dbModIds.has(m.id);
+
+          let subModules: any[];
+          if (isDbModule) {
+            subModules = dbSubs.map(s => ({ ...s, access_key: s.access_key || s.id }));
+          } else {
+            const subMap = new Map<string, any>();
+            (staticMatch?.subModules || []).forEach(s =>
+              subMap.set(s.id, { ...s, access_key: s.id })
+            );
+            subModules = Array.from(subMap.values());
+          }
 
           return {
             ...m,
             title: m.label || staticMatch?.title || m.id,
             desc: staticMatch?.desc || `Dynamic Architecture Vector: ${m.id}`,
-            subModules: Array.from(subMap.values())
+            subModules,
           };
         });
-        
-        setDynamicModules(combined);
+
+        if (isMounted) setDynamicModules(combined);
 
         // 3. Fetch Permissions for this level
         const { data: rightsData } = await supabase
@@ -179,55 +118,75 @@ const LevelAccessControl = () => {
           .eq('level', normalizedLevel)
           .maybeSingle();
 
+        if (!isMounted) return;
+
         const defaults: Record<string, boolean> = {};
         combined.forEach(mod => {
           defaults[mod.id] = true;
-          mod.subModules.forEach((sub: any) => { 
-            const subKey = sub.access_key || sub.id;
-            defaults[subKey] = true; 
+          mod.subModules.forEach((sub: any) => {
+            defaults[sub.access_key || sub.id] = true;
           });
         });
 
-        if (rightsData?.permissions) {
-          setAccessState({ ...defaults, ...rightsData.permissions });
-        } else {
-          setAccessState(defaults);
-        }
+        setAccessState(
+          rightsData?.permissions
+            ? { ...defaults, ...rightsData.permissions }
+            : defaults
+        );
       } catch (err) {
         console.error("Infrastructure Handshake Failure:", err);
       } finally {
-        setLoading(false);
+        clearTimeout(failsafe);
+        if (isMounted) setLoading(false);
       }
     };
+
     fetchArchitectureAndRights();
+
+    return () => {
+      isMounted = false;
+      clearTimeout(failsafe);
+    };
   }, [normalizedLevel]);
 
   const saveAccessControl = async () => {
     setSaving(true);
-    try {
+
+    // ── Timeout guard: ensure saving spinner never hangs indefinitely ──
+    // refreshProfile internally calls fetchProfile which hits hardware detection
+    // and multiple DB queries — any one of those can stall on slow networks.
+    const saveTimeout = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error("TIMEOUT: Save took too long. Please retry.")), 10000)
+    );
+
+    const doSave = async () => {
       const { error } = await supabase
         .from('access_control')
-        .upsert({ 
-          level: normalizedLevel, 
-          permissions: accessState,
-          updated_at: new Date().toISOString()
-        }, { onConflict: 'level' });
+        .upsert(
+          { level: normalizedLevel, permissions: accessState, updated_at: new Date().toISOString() },
+          { onConflict: 'level' }
+        );
 
       if (error) throw error;
-      
-      // If the admin is updating their own level, refresh immediately
-      const profileLevel = profile?.level ? (String(profile.level).startsWith('L') ? profile.level : `L${profile.level}`) : null;
+
+      // Only refresh the caller's own profile — skip if updating another level
+      const profileLevel = profile?.level
+        ? (String(profile.level).startsWith('L') ? profile.level : `L${profile.level}`)
+        : null;
       if (profile && normalizedLevel === profileLevel) {
-        try {
-          await refreshProfile();
-        } catch (err) {
-          console.error("[ACCESS] Post-save profile refresh failed", err);
-        }
+        // Fire-and-forget: don't let this block the save completion
+        refreshProfile().catch((err) =>
+          console.error("[ACCESS] Post-save profile refresh failed", err)
+        );
       }
-      
+
       toast.success(`Access Matrix for ${normalizedLevel} Synchronized to DB`);
+    };
+
+    try {
+      await Promise.race([doSave(), saveTimeout]);
     } catch (e: any) {
-      toast.error("Database Handshake Failed: " + e.message);
+      toast.error(e.message?.includes('TIMEOUT') ? e.message : "Database Handshake Failed: " + e.message);
     } finally {
       setSaving(false);
     }
