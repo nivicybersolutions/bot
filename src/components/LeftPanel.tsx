@@ -58,7 +58,7 @@ export function LeftPanel() {
   const navItems = isAdminRoute ? adminNav : dynamicUserNav;
   const level = profile?.level ?? 1;
 
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(false);
 
   useEffect(() => {
     const fetchNav = async () => {
@@ -94,8 +94,6 @@ export function LeftPanel() {
     if (!isAdminRoute) fetchNav();
   }, [isAdminRoute, lastRefreshed]);
 
-  // Artificial loading delay removed to improve responsiveness.
-  // Sidebar now renders immediately using cached auth profile.
 
   const [healthStatus, setHealthStatus] = useState<'healthy' | 'degraded' | 'down'>('healthy');
   const currencySymbol = useMemo(() => {
@@ -140,7 +138,7 @@ export function LeftPanel() {
     navigate("/login");
   };
 
-  if (isLoading || authLoading) {
+  if (authLoading) {
     return (
       <div className="w-[200px] flex-shrink-0 flex flex-col gap-3 h-full">
         {/* Logo Skeleton */}
@@ -209,7 +207,7 @@ export function LeftPanel() {
                     {item.icon ? (
                        <item.icon className={`w-3.5 h-3.5 flex-shrink-0 ${isActive ? "text-background" : ""}`} />
                     ) : (
-                       <DynamicIcon name={(item as NavItem).icon_name} className={`w-3.5 h-3.5 flex-shrink-0 ${isActive ? "text-background" : ""}`} />
+                       <DynamicIcon name={item.icon_name} className={`w-3.5 h-3.5 flex-shrink-0 ${isActive ? "text-background" : ""}`} />
                     )}
                     <span>{item.label}</span>
                   </Link>

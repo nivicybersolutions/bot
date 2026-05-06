@@ -1,4 +1,4 @@
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Loader2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { useAccessControl } from "@/hooks/useAccessControl";
@@ -20,32 +20,56 @@ export function ModuleCards() {
   const navigate = useNavigate();
   const { hasAccess } = useAccessControl();
 
-  const { data: moduleData, isLoading } = useQuery({
+  const { data: moduleData, isLoading, isError } = useQuery({
     queryKey: ['dashboard-modules'],
     queryFn: async () => {
-      console.log("[MODULES] Synchronizing Intelligence Inventory...");
-      const { data: mData, error: mError } = await supabase.from('modules').select('*').order('sort_order');
-      const { data: sData, error: sError } = await supabase.from('sub_modules').select('module_id');
+      const [modulesRes, subRes] = await Promise.all([
+        supabase.from('modules').select('*').order('sort_order'),
+        supabase.from('sub_modules').select('module_id'),
+      ]);
 
-      if (mError) throw mError;
-      
+      if (modulesRes.error) throw modulesRes.error;
+      if (subRes.error) console.error('[ModuleCards] sub_modules fetch error:', subRes.error);
+
       const counts: Record<string, number> = {};
-      if (sData) {
-        sData.forEach(sub => {
+      if (subRes.data) {
+        subRes.data.forEach(sub => {
           counts[sub.module_id] = (counts[sub.module_id] || 0) + 1;
         });
       }
 
       return {
-        modules: (mData || []) as Module[],
+        modules: (modulesRes.data || []) as Module[],
         subCounts: counts
       };
     },
-    staleTime: 60000, // Modules rarely change, cache for 1 minute
+    staleTime: 60000,
   });
 
   const modules = moduleData?.modules || [];
   const subCounts = moduleData?.subCounts || {};
+
+  if (isLoading) {
+    return (
+      <div>
+        <h3 className="text-[11px] font-black text-muted-foreground uppercase tracking-[0.2em] mb-3 ml-2 opacity-50">Log: Intelligence Inventory</h3>
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
+          {[1, 2, 3, 4, 5, 6].map(i => (
+            <div key={i} className="glass-panel-subtle rounded-3xl p-4 border border-white/5 h-[72px] animate-pulse bg-white/[0.02]" />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <div>
+        <h3 className="text-[11px] font-black text-muted-foreground uppercase tracking-[0.2em] mb-3 ml-2 opacity-50">Log: Intelligence Inventory</h3>
+        <p className="text-[10px] text-destructive uppercase tracking-widest font-black opacity-60 ml-2">Failed to load modules</p>
+      </div>
+    );
+  }
 
   return (
     <div>

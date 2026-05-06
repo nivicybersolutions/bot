@@ -143,7 +143,7 @@ const AddModules = () => {
   };
 
   const handleAddSub = async (moduleId: string) => {
-    console.log('[AddModules] Initiating Sub-module Handshake for:', moduleId, newSub);
+    if (process.env.NODE_ENV !== 'production') console.debug('[AddModules] Initiating Sub-module Handshake for:', moduleId, newSub);
     if (!newSub.name) {
       toast.error("Sub-Module Name Required");
       return;
@@ -163,7 +163,7 @@ const AddModules = () => {
         sort_order: subModules.filter(s => s.module_id === moduleId).length
       };
       
-      console.log('[AddModules] Pushing Vector Payload:', payload);
+      if (process.env.NODE_ENV !== 'production') console.debug('[AddModules] Pushing Vector Payload:', payload);
       
       const { data, error } = await supabase
         .from('sub_modules')
@@ -171,7 +171,7 @@ const AddModules = () => {
         .select();
 
       if (error) {
-        console.error('[AddModules] Supabase Push Failed:', error);
+        if (process.env.NODE_ENV !== 'production') console.error('[AddModules] Supabase Push Failed:', error);
         throw error;
       }
       
@@ -295,12 +295,15 @@ const AddModules = () => {
 
       const categoryDisplayName = mod.label.toUpperCase();
 
-      await supabase.from('sub_modules').delete().eq('module_id', id);
-      const { error } = await supabase.from('modules').delete().eq('id', id);
-      
-      await supabase.from('api_nodes').delete().eq('module', categoryDisplayName);
+      const { error: subError } = await supabase.from('sub_modules').delete().eq('module_id', id);
+      if (subError) throw new Error(`Failed to delete sub_modules for module '${id}': ${subError.message}`);
 
+      const { error: nodesError } = await supabase.from('api_nodes').delete().eq('module', categoryDisplayName);
+      if (nodesError) throw new Error(`Failed to delete api_nodes for module '${categoryDisplayName}': ${nodesError.message}`);
+
+      const { error } = await supabase.from('modules').delete().eq('id', id);
       if (error) throw error;
+
       toast.success("Parent Module Terminated");
     } catch (e: any) {
       toast.error(e.message);

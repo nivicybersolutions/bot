@@ -2,7 +2,7 @@ import { useAppRefresh } from '@/hooks/useAppRefresh';
 import { useState, useEffect, useMemo } from "react";
 import { FileText, Search, User, LogIn, AlertTriangle, Key, Loader2, CheckCircle, XCircle, Database, Shield, Globe, Clock, ArrowUpRight, Activity, Zap } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion } from "framer-motion";
 import { useQuery } from "@tanstack/react-query";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from "recharts";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -19,7 +19,14 @@ interface AuditLogItem {
   result_summary?: { preview?: string } | null;
 }
 
+interface UserProfile {
+  id: string;
+  full_name?: string;
+  role?: string;
+}
+
 interface TransformedLog {
+  id: string;
   action: string;
   user: string;
   role: string;
@@ -56,28 +63,37 @@ const AuditLogs = () => {
       if (error) throw error;
 
       const userIds = [...new Set((data || []).map(l => l.user_id).filter(Boolean))];
-      let profileMap: Record<string, any> = {};
+      let profileMap: Record<string, UserProfile | undefined> = {};
       
       if (userIds.length > 0) {
-        const { data: pData } = await supabase.from('profiles').select('id, full_name, role').in('id', userIds);
-        pData?.forEach(p => profileMap[p.id] = p);
+        const { data: pData, error: pError } = await supabase.from('profiles').select('id, full_name, role').in('id', userIds);
+        if (pError) {
+          console.error('[AuditLogs] profiles fetch failed:', pError);
+        } else {
+          pData?.forEach(p => { profileMap[p.id] = p; });
+        }
       }
 
-      return data.map((log: any) => ({
-        action: "Search Query",
-        user: profileMap[log.user_id]?.full_name || "Unknown Agent",
-        role: profileMap[log.user_id]?.role || "Operational Unit",
-        module: log.module,
-        query: log.query,
-        details: `${log.module}: ${log.query}`,
-        mac: log.mac_address || "UNKNOWN-NODE", 
-        ip: log.ip_address || "127.0.0.1",
-        fullDate: new Date(log.created_at).toLocaleDateString(),
-        time: new Date(log.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-        type: "search",
-        status: log.status,
-        errorMsg: log.status === 'failed' ? log.result_summary?.preview : null
-      }));
+      return data.map((log: any) => {
+        const parsedDate = new Date(log.created_at);
+        const isValidDate = !isNaN(parsedDate.getTime());
+        return {
+          id: log.id,
+          action: "Search Query",
+          user: profileMap[log.user_id]?.full_name || "Unknown Agent",
+          role: profileMap[log.user_id]?.role || "Operational Unit",
+          module: log.module,
+          query: log.query,
+          details: `${log.module}: ${log.query}`,
+          mac: log.mac_address || "UNKNOWN-NODE",
+          ip: log.ip_address || "127.0.0.1",
+          fullDate: isValidDate ? parsedDate.toLocaleDateString() : "—",
+          time: isValidDate ? parsedDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : "—",
+          type: "search",
+          status: log.status,
+          errorMsg: log.status === 'failed' ? log.result_summary?.preview : null
+        };
+      });
     },
     refetchInterval: 30000,
     staleTime: 10000,
@@ -236,7 +252,7 @@ const AuditLogs = () => {
               ) : (
                 liveLogs.map((l, i) => (
                   <motion.tr 
-                    key={i} 
+                    key={l.id} 
                     initial={{ opacity: 0, scale: 0.98 }}
                     animate={{ opacity: 1, scale: 1 }}
                     transition={{ delay: i * 0.02 }}

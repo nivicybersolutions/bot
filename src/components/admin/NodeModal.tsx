@@ -56,6 +56,8 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
   const [dbModules, setDbModules] = useState<DbModule[]>([]);
   const [dbSubModules, setDbSubModules] = useState<DbSubModule[]>([]);
   const [activeTab, setActiveTab] = useState('AUTO');
+  const [matrixIngestionVector, setMatrixIngestionVector] = useState('');
+
 
   const fetchDatabaseData = async () => {
     try {
@@ -98,7 +100,9 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
         if (data.node_type) updateField('node_type', data.node_type);
         if (data.credit_cost) updateField('credit_cost', data.credit_cost);
         parsed = true;
-      } catch (err) {}
+      } catch (err) {
+        console.warn('[NodeModal] Failed to parse pasted JSON:', err);
+      }
     }
 
     // 2. Universal Regex Extraction (for cURL, Node.js, Python, C#, raw URLs)
@@ -114,7 +118,12 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
         
         try {
           const urlObj = new URL(extractedUrl);
-          if (!formData.name) updateField('name', urlObj.hostname.split('.')[0].toUpperCase() + ' NODE');
+          if (!formData.name) {
+            setFormData(prev => {
+              if (prev.name) return prev;
+              return { ...prev, name: urlObj.hostname.split('.')[0].toUpperCase() + ' NODE' };
+            });
+          }
           
           if (urlObj.searchParams.has('key') || urlObj.searchParams.has('apikey') || urlObj.searchParams.has('api_key')) {
              updateField('node_type', 'key');
@@ -126,10 +135,10 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
         } catch(err) {}
       }
 
-      // Extract Method
-      if (/POST|method:\s*['"]POST['"]/i.test(text)) {
+      // Extract Method — use strict patterns to avoid incidental matches
+      if (/^\s*POST\b/im.test(text) || /\bmethod\s*:\s*['"]POST['"]/i.test(text)) {
         updateField('method', 'POST');
-      } else if (/GET|method:\s*['"]GET['"]/i.test(text)) {
+      } else if (/^\s*GET\b/im.test(text) || /\bmethod\s*:\s*['"]GET['"]/i.test(text)) {
         updateField('method', 'GET');
       }
 
@@ -156,8 +165,8 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
       }
     }
 
-    if (parsed && target.tagName !== 'TEXTAREA') {
-       if (!isTextInput) e.preventDefault();
+    if (parsed && !isTextInput) {
+      e.preventDefault();
     }
 
     if (parsed) {
@@ -281,6 +290,8 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
                 <textarea 
                   className="w-full h-24 bg-[#0a0a0a] border border-white/5 rounded-xl p-4 text-xs font-mono text-white placeholder:text-white/20 focus:ring-1 focus:ring-primary/50 focus:border-primary/50 transition-all outline-none resize-none"
                   placeholder="PASTE URL, API KEY, OR CODE SNIPPET..."
+                  value={matrixIngestionVector}
+                  onChange={e => setMatrixIngestionVector(e.target.value)}
                   onPaste={(e) => {
                     // Flash primary color to indicate successful paste handling
                     const target = e.target as HTMLTextAreaElement;
@@ -435,7 +446,10 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
               <Button 
                 type="button"
                 variant="ghost" 
-                className="flex-1 bg-white/5 hover:bg-white/10 rounded-xl h-12 text-[10px] font-black uppercase tracking-[0.2em] transition-all"
+                disabled
+                title="Coming soon"
+                aria-label="Test Vector (Coming soon)"
+                className="flex-1 bg-white/5 hover:bg-white/10 rounded-xl h-12 text-[10px] font-black uppercase tracking-[0.2em] transition-all opacity-40 cursor-not-allowed"
               >
                 Test Vector
               </Button>

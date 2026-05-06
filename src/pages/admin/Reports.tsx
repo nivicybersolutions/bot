@@ -99,14 +99,11 @@ const SectionHeader = ({ icon: Icon, title, subtitle, color = "text-primary" }: 
 const Reports = () => {
   const lastRefreshed = useAppRefresh();
 
-
   const [isExporting, setIsExporting] = useState(false);
-  const lastRefreshed = useAppRefresh();
 
-  const { data, isLoading: loading, error: queryError, refetch } = useQuery({
+  const { data, isLoading: loading, error: queryError, refetch, dataUpdatedAt } = useQuery({
     queryKey: ['reports-data', lastRefreshed],
     queryFn: async () => {
-      console.log("[REPORTS] Initializing Massive Analytics Extraction...");
       
       const now = new Date();
       const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
@@ -123,17 +120,22 @@ const Reports = () => {
         unbindingReqs,
         secConfigRes
       ] = await Promise.all([
-        supabase.from('search_history').select('created_at, status, module, user_id, cost, latency').order('created_at', { ascending: false }),
+        supabase.from('search_history').select('created_at, status, module, user_id, cost, latency').order('created_at', { ascending: false }).limit(2000),
         supabase.from('api_nodes').select('status'),
         supabase.from('profiles').select('id, full_name, email, role, created_at, status, credits').order('created_at', { ascending: false }),
         supabase.from('credit_transactions').select('type, created_at, amount, user_id'),
-        supabase.from('payments').select('amount, status, created_at').order('created_at', { ascending: false }),
+        supabase.from('payments').select('amount, status, created_at, credits_added, profiles(full_name, email)').order('created_at', { ascending: false }),
         supabase.from('unbinding_requests').select('id').eq('status', 'pending'),
         supabase.from('security_config').select('value').eq('key', 'otp_failure_alert_threshold').single()
       ]);
 
       if (auditLogs.error) throw auditLogs.error;
-      
+      if (apiNodes.error) console.error('[Reports] api_nodes fetch error:', apiNodes.error);
+      if (profiles.error) console.error('[Reports] profiles fetch error:', profiles.error);
+      if (creditTx.error) console.error('[Reports] credit_transactions fetch error:', creditTx.error);
+      if (payments.error) console.error('[Reports] payments fetch error:', payments.error);
+      if (unbindingReqs.error) console.error('[Reports] unbinding_requests fetch error:', unbindingReqs.error);
+
       const logs = auditLogs.data || [];
       const nodes = apiNodes.data || [];
       const users = profiles.data || [];
@@ -314,7 +316,7 @@ const Reports = () => {
         security: {
           otpFailed: 0,
           locked: 0,
-          hardwareMismatch: logs.filter(l => l.action === 'hardware_mismatch').length,
+          hardwareMismatch: 0,
           pendingUnbinds: pendingUnbinds.length,
           flaggedList: users.filter(u => u.status === 'blocked').slice(0, 20)
         },
@@ -324,15 +326,22 @@ const Reports = () => {
           volatility: last7DaysData,
           growth30d: last30DaysData,
           hourlyToday: hourlyDataToday,
-          distribution: moduleStats.map(m => ({ name: m.module, value: m.total, color: `#${Math.floor(Math.random()*16777215).toString(16)}` }))
-        }
+          distribution: moduleStats.map(m => {
+            // Deterministic color from module name hash
+            let hash = 0;
+            for (let i = 0; i < m.module.length; i++) hash = m.module.charCodeAt(i) + ((hash << 5) - hash);
+            const color = '#' + ((hash >>> 0) & 0xFFFFFF).toString(16).padStart(6, '0');
+            return { name: m.module, value: m.total, color };
+          })
+        },
+        _otpThreshold: Number(secConfigRes.data?.value) || 5
       };
     },
     staleTime: 5 * 60 * 1000,
     refetchInterval: 5 * 60 * 1000,
   });
 
-  const lastUpdated = new Date();
+  const lastUpdated = dataUpdatedAt ? new Date(dataUpdatedAt) : null;
 
   const downloadCSV = (rows: any[], filename: string) => {
     if (!rows.length) return;
@@ -577,7 +586,9 @@ const Reports = () => {
 
   if (!data) return null;
 
-  const { summary, userGrowth, revenue: rev, searchIntel, charts, leaderboard, creditEconomy, security: secReport } = data;
+  const { summary, userGrowth, revenue: rev, searchIntel, charts, leaderboard, creditEconomy, security: secReport, _otpThreshold } = data as any;
+
+  const otpThreshold: number = (_otpThreshold as number) ?? 5;
 
   const reliabilityData = [
     { subject: 'Uptime', value: parseFloat(searchIntel.rate), color: '#B0E4CC' },
