@@ -28,7 +28,7 @@ export const supabase = createClient(
         return Promise.race([
           fetch(url, options),
           new Promise<Response>((_, reject) => 
-            setTimeout(() => reject(new Error("MAINFRAME_TIMEOUT: The connection took too long to respond.")), 30000)
+            setTimeout(() => reject(new Error("MAINFRAME_TIMEOUT: The connection took too long to respond.")), 60000)
           )
         ]);
       }

@@ -33,34 +33,43 @@ const safeAuthParse = (str: string): any => {
 const isNoData = (data: any, keywords: string[]) => {
   if (!data) return true;
   
-  // 🛡️ ENHANCED ERROR DETECTION
+  // 🛡️ ENHANCED ERROR DETECTION: Only treat as error if it's a clear failure marker
   const errorVal = data?.error ?? data?.data?.error ?? data?.err;
   if (errorVal !== undefined && errorVal !== null && errorVal !== false && errorVal !== 0 && errorVal !== '0' && errorVal !== 'null' && errorVal !== 'none' && errorVal !== '') {
     if (typeof errorVal === 'string') {
       const lowErr = errorVal.toLowerCase();
-      if (!lowErr.includes('success') && !lowErr.includes('ok') && !lowErr.includes('true')) return true;
-    } else {
-      return true;
+      // If the error message is just "not found", it's "no data", not a system fault
+      if (lowErr.includes('not found') || lowErr.includes('no result')) return true;
+      // Otherwise, it might be a real error (API key expired, etc.), which handleProxy should report
     }
   }
 
-  if (data?.status === false || data?.success === false || data?.status === 'error' || data?.status === 'failed') {
-    const msg = (data?.message || data?.error || data?.results || '').toLowerCase();
-    if (msg.includes('not found') || msg.includes('no data') || msg.includes('does not exist') || msg.includes('no result') || msg.includes('failed')) return true;
+  // Structural checks for empty payloads
+  if (Array.isArray(data) && data.length === 0) return true;
+  if (typeof data === 'object' && data !== null) {
+    const keys = Object.keys(data);
+    if (keys.length === 0) return true;
+    
+    // If it's a wrapper object like { data: [] } or { results: [] }
+    if (keys.length === 1 && (keys[0] === 'data' || keys[0] === 'results' || keys[0] === 'records')) {
+      const inner = data[keys[0]];
+      if (Array.isArray(inner) && inner.length === 0) return true;
+      if (inner === null || inner === undefined) return true;
+    }
   }
 
-  // Structural checks to avoid false positives with markers
-  if (Array.isArray(data) && data.length === 0) return true;
-  if (typeof data === 'object' && data !== null && Object.keys(data).length === 0) return true;
-  if (data?.data && Array.isArray(data.data) && data.data.length === 0) return true;
-  if (data?.results && Array.isArray(data.results) && data.results.length === 0) return true;
-
+  // String markers: Only check if the total JSON length is small. 
+  // Large JSON objects likely have real data even if a keyword like "failed" appears somewhere in a field.
   const str = JSON.stringify(data).toLowerCase();
-  const safeKeywords = keywords.filter(k => 
-    !['error', 'failed', 'invalid', 'false'].includes(k.toLowerCase())
-  );
-  const markers = [...safeKeywords, 'not available', 'no information found'];
-  return markers.some(k => str.includes(k.toLowerCase()));
+  if (str.length < 500) {
+    const safeKeywords = keywords.filter(k => 
+      !['error', 'failed', 'invalid', 'false', '0'].includes(k.toLowerCase())
+    );
+    const markers = [...safeKeywords, 'no information found', 'record not found'];
+    return markers.some(k => str === k.toLowerCase() || str.includes(`"${k.toLowerCase()}"`));
+  }
+
+  return false;
 };
 
 const buildFinalUrl = (
@@ -238,12 +247,13 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
 
       if (primaryFailed || isNoData(finalData, keywords)) {
         if (node.backup_key || node.backup_url) {
+          console.log(`[PROXY] Primary vector yielded no results. Engaging backup node...`);
           const backupUrl = buildFinalUrl(node.backup_url || node.url, node.backup_key || node.key, node.backup_base_url || node.base_url, node.node_type, node.key_param || 'key', node.input_param || 'term', input);
           const backupHeaders = buildHeaders(node.headers, node.auth_type, node.backup_key || node.key);
           const backupBody = resolveBody(node.body_template, input, node.backup_key || node.key);
 
           const backupController = new AbortController();
-          const backupTimeout = setTimeout(() => backupController.abort(), 12000); // Reduce to 12s
+          const backupTimeout = setTimeout(() => backupController.abort(), 15000); 
           
           const backupMethod = node.method || 'GET';
           const backupHasBody = ['POST', 'PUT', 'PATCH'].includes(backupMethod.toUpperCase());
@@ -260,14 +270,10 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
           
           let backupData;
           if (backupRes.ok) {
-            const bType = backupRes.headers.get('content-type') || '';
-            if (bType.includes('application/json')) {
-              backupData = await backupRes.json();
-            } else {
-              try { backupData = JSON.parse(await backupRes.text()); } catch { backupData = { error: 'Invalid JSON' }; }
-            }
+            const bText = await backupRes.text();
+            try { backupData = JSON.parse(bText); } catch { backupData = { error: 'Invalid JSON' }; }
           } else {
-            backupData = { error: 'Backup failed' };
+            backupData = { error: `Backup failed with HTTP ${backupRes.status}` };
           }
 
           latency = Date.now() - startTime;
@@ -283,6 +289,14 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
           }
           finalData = backupData;
         } else {
+          // No backup available. If it was an actual failure (not just empty data), report it.
+          if (primaryFailed) {
+            return res.status(502).json({ 
+              error: 'INTELLIGENCE_NODE_FAULT', 
+              message: 'The primary intelligence node is currently unresponsive. No backup vector available.' 
+            });
+          }
+
           shouldChargeCredits = false;
           await supabase.from('search_history').insert({
             user_id: userId, module: node.module, action: node.action, query: input,
