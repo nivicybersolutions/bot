@@ -56,6 +56,7 @@ function detectInputType(input) {
 const app = express();
 app.use(cors());
 app.use(express.json());
+app.set('trust proxy', 1); // Resolve req.ip correctly when behind Vite proxy or nginx
 
 // 🔍 REQUEST LOGGER: Trace every handshake attempt
 app.use((req, res, next) => {
@@ -967,7 +968,7 @@ app.post('/api/execute', async (req, res) => {
       user_id: userId, module: node.module, action: node.action, query: safeQuery,
       case_id: caseId || null, cost: creditsCharged, status: 'success', 
       node_id: nodeId, latency: result.latency,
-      ip_address: req.ip.replace('::ffff:', ''), mac_address: deviceId || 'UNKNOWN',
+      ip_address: (req.ip || req.socket?.remoteAddress || '0.0.0.0').replace('::ffff:', ''), mac_address: deviceId || 'UNKNOWN',
       result_summary: { preview: safePreview, type: inputType, pii_masked: false }
     });
 

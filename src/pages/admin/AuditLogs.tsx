@@ -155,7 +155,7 @@ const AuditLogs = () => {
                <Activity className="w-3.5 h-3.5 text-indigo-400 opacity-40" />
             </div>
             <div className="w-full h-32">
-               <ResponsiveContainer width="100%" height="100%">
+               <ResponsiveContainer width="100%" height={128} minWidth={0}>
                   <PieChart>
                      <Pie
                         data={stats.data}

@@ -930,7 +930,7 @@ const Reports = () => {
            
            <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
               <div className="lg:col-span-1 h-[250px]">
-                 <ResponsiveContainer width="100%" height="100%">
+                 <ResponsiveContainer width="100%" height={200} minWidth={0}>
                     <LineChart data={charts.growth30d}>
                        <XAxis dataKey="date" hide />
                        <Tooltip contentStyle={{backgroundColor: '#0c0c0c', border: '1px solid #ffffff10', borderRadius: '12px', fontSize: '8px'}} />
@@ -988,7 +988,7 @@ const Reports = () => {
               ))}
            </div>
            <div className="h-[200px] w-full">
-              <ResponsiveContainer width="100%" height="100%">
+              <ResponsiveContainer width="100%" height={250} minWidth={0}>
                  <BarChart data={charts.growth30d}>
                     <XAxis dataKey="date" hide />
                     <Bar dataKey="revenue" fill="#6c63ff" radius={[4, 4, 0, 0]} />
@@ -1156,7 +1156,7 @@ const Reports = () => {
               ))}
            </div>
            <div className="h-[250px]">
-              <ResponsiveContainer width="100%" height="100%">
+              <ResponsiveContainer width="100%" height={250} minWidth={0}>
                  <AreaChart data={charts.growth30d}>
                     <defs>
                        <linearGradient id="colorDebit" x1="0" y1="0" x2="0" y2="1">
