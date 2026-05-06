@@ -83,7 +83,27 @@ SECTION 5: FUNCTIONAL REGISTRY (A TO Z)
 - Content Management: Administrative control panel validates and properly manages members, certificates, and media assets using the Supabase backend.
 - Admin Analytics: Multi-dimensional tactical overview (Recharts) with real-time delta tracking (+/- % change) and resolved telemetry synchronization errors.
 
-SECTION 6: DATA ARCHITECTURE & PERMISSIONS (RECURSION-FREE RLS)
+SECTION 6: DATABASE RELATIONSHIPS & MODULE ARCHITECTURE
+-------------------------------------------------------
+The system utilizes a fully dynamic, database-driven module architecture to manage categories, tools, and API executions.
+
+1. MODULES (`modules` table):
+   - Represents parent categories (e.g., PHONE INTELLIGENCE, CORPORATE).
+   - Fields: `id` (Primary Key), `label` (Display name), `icon_name`, `min_level`, `sort_order`.
+
+2. SUB-MODULES (`sub_modules` table):
+   - Represents the specific intelligence actions within a module (e.g., CDR Lookup, GST Lookup).
+   - Fields: `id` (Primary Key), `module_id` (Foreign Key -> `modules.id`), `name` (Display name & exact match key), `cost`, `access_key`.
+   - Structural Integrity: Parent-child relationship enforced via `module_id` foreign key. Deleting a parent module cascades or requires purging all related sub-modules.
+
+3. API NODES (`api_nodes` table):
+   - The backend execution layer mapping actions to physical API endpoints.
+   - Linkage (Soft Foreign Keys): 
+     - `api_nodes.module` loosely maps to `modules.label` (Uppercase).
+     - `api_nodes.action` MUST exactly match `sub_modules.name` (Case-insensitive logic handles runtime resolutions).
+   - When the user selects a Sub-Module on the frontend, the backend proxy (`server/index.js`) searches `api_nodes` using `ilike` matching on the `action` column to find the correct API configuration.
+
+SECTION 7: DATA ARCHITECTURE & PERMISSIONS (RECURSION-FREE RLS)
 ---------------------------------------------------------------
 All database tables are hardened with a Recursion-Free RLS Architecture using a `SECURITY DEFINER` helper (`is_admin()`).
 
@@ -92,17 +112,17 @@ All database tables are hardened with a Recursion-Free RLS Architecture using a 
 - Authoritative Enforcement: RLS is the single source of truth. Frontend filters are for UX only. Server-side logic explicitly relies on JWT authorization contexts.
 
 2. PROTECTED TABLES:
-- `profiles`, `admins`, `devices`, `search_history`, `audit_logs`, `payments`, `credit_transactions`, `unbinding_requests`.
+- `profiles`, `admins`, `devices`, `search_history`, `audit_logs`, `payments`, `credit_transactions`, `unbinding_requests`, `modules`, `sub_modules`, `api_nodes`.
 - Strict `auth.uid() = user_id` scoping for standard users; Admin escalation via `is_admin()`.
 
-SECTION 7: DESIGN SYSTEM & TACTICAL AESTHETICS
+SECTION 8: DESIGN SYSTEM & TACTICAL AESTHETICS
 ----------------------------------------------
 - THEME: "Midnight Matrix" (#000000 to #0A0A0A).
 - ACCENT: "Moonlight Mint" (#B0E4CC).
 - VISUALS: CSS-driven `dossier-scan`, `perspective-1000` parallax, and `tech-border` geometry. Responsive layouts with clean component registration and hoisting (e.g. NHRC UI structure).
 - TYPOGRAPHY: Outfit (Display), Inter (Interface), JetBrains Mono (Terminal).
 
-SECTION 8: OPERATIONAL HARDENING & SECURITY
+SECTION 9: OPERATIONAL HARDENING & SECURITY
 -------------------------------------------
 - VERCEL CONSOLIDATION: Merged 18+ API standalone files into `api/handler.ts` to bypass serverless limits.
 - SERVER-SIDE RELIABILITY: Auto-reloading processes stabilize architecture, preventing identity-not-found diagnostics and resolving scope-based variable issues.
@@ -111,5 +131,5 @@ SECTION 8: OPERATIONAL HARDENING & SECURITY
 - ERROR HANDLING: Descriptive diagnostic codes (e.g., `IDENT_AUTH_FAULT`, `CRITICAL_MAPPING_FAILURE`, robust fallback warnings for failed database syncs).
 
 ================================================================================
-REPORT ENDS (v7.0)
+REPORT ENDS (v7.1)
 ================================================================================

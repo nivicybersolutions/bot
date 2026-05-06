@@ -1,11 +1,10 @@
-import { useAppRefresh } from '@/hooks/useAppRefresh';
 import { ChevronRight } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { useAccessControl } from "@/hooks/useAccessControl";
-import { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
 import { DynamicIcon } from "../ui/DynamicIcon";
+import { useQuery } from "@tanstack/react-query";
 
 interface Module {
   id: string;
@@ -18,45 +17,40 @@ interface Module {
 }
 
 export function ModuleCards() {
-  const lastRefreshed = useAppRefresh();
-
   const navigate = useNavigate();
   const { hasAccess } = useAccessControl();
-  const [modules, setModules] = useState<Module[]>([]);
-  const [subCounts, setSubCounts] = useState<Record<string, number>>({});
 
-  useEffect(() => {
-    const fetchModules = async () => {
-      try {
-        const { data: mData, error: mError } = await supabase.from('modules').select('*').order('sort_order');
-        const { data: sData, error: sError } = await supabase.from('sub_modules').select('module_id');
+  const { data: moduleData, isLoading } = useQuery({
+    queryKey: ['dashboard-modules'],
+    queryFn: async () => {
+      console.log("[MODULES] Synchronizing Intelligence Inventory...");
+      const { data: mData, error: mError } = await supabase.from('modules').select('*').order('sort_order');
+      const { data: sData, error: sError } = await supabase.from('sub_modules').select('module_id');
 
-        if (mError) {
-          console.error('[ModuleCards] Failed to fetch modules:', mError);
-        } else {
-          setModules(mData || []);
-        }
-
-        if (sError) {
-          console.error('[ModuleCards] Failed to fetch sub_modules:', sError);
-        } else if (sData) {
-          const counts: Record<string, number> = {};
-          sData.forEach(sub => {
-            counts[sub.module_id] = (counts[sub.module_id] || 0) + 1;
-          });
-          setSubCounts(counts);
-        }
-      } catch (err) {
-        console.warn("[MODULES] Failed to fetch data. SQL Migration might be missing.");
+      if (mError) throw mError;
+      
+      const counts: Record<string, number> = {};
+      if (sData) {
+        sData.forEach(sub => {
+          counts[sub.module_id] = (counts[sub.module_id] || 0) + 1;
+        });
       }
-    };
-    fetchModules();
-  }, [lastRefreshed]);
+
+      return {
+        modules: (mData || []) as Module[],
+        subCounts: counts
+      };
+    },
+    staleTime: 60000, // Modules rarely change, cache for 1 minute
+  });
+
+  const modules = moduleData?.modules || [];
+  const subCounts = moduleData?.subCounts || {};
 
   return (
     <div>
-      <h3 className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-2.5">Intelligence Modules</h3>
-      <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5">
+      <h3 className="text-[11px] font-black text-muted-foreground uppercase tracking-[0.2em] mb-3 ml-2 opacity-50">Log: Intelligence Inventory</h3>
+      <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
         {modules
           .filter(mod => hasAccess(mod.id))
           .map((mod, index) => {

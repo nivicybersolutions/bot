@@ -11,6 +11,7 @@ import { supabase } from "@/lib/supabase";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 
 const UserManagement = () => {
   const lastRefreshed = useAppRefresh();
@@ -31,34 +32,23 @@ const UserManagement = () => {
   const [newUser, setNewUser] = useState({ full_name: "", email: "", phone: "", password: "", role: "student", level: 3, department: "Intelligence Wing" });
   const [newAdmin, setNewAdmin] = useState({ full_name: "", email: "", phone: "", password: "", department: "L3" });
 
-  const fetchData = async () => {
-    try {
-      setLoading(true);
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 15000);
-
+  const { data: userData, isLoading: loading, error: queryError, refetch } = useQuery({
+    queryKey: ['users-list', activeTab, activeLevel, lastRefreshed],
+    queryFn: async () => {
       const endpoint = activeTab === 'subjects' 
         ? `/api/admin/list-subjects?level=${activeLevel}`
         : `/api/admin/list-admins`;
 
-      const response = await fetch(endpoint, { signal: controller.signal });
+      const response = await fetch(endpoint);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const data = await response.json();
-      clearTimeout(timeout);
-      setItems(data || []);
-    } catch (err: any) {
-      console.error("[UserManagement] Fetch Error:", err);
-      setItems([]);
-    } finally {
-      setLoading(false);
-    }
-  };
+      return await response.json();
+    },
+    refetchInterval: 30000,
+    staleTime: 15000,
+  });
 
-  useEffect(() => {
-    fetchData();
-    const interval = setInterval(fetchData, 15000);
-    return () => clearInterval(interval);
-  }, [activeTab, activeLevel, lastRefreshed]);
+  const items = userData || [];
+  const fetchData = () => refetch();
 
   const handleUpdateLevel = async (user: any, newLevel: number) => {
     try {

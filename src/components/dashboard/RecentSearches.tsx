@@ -1,8 +1,9 @@
-import { useState, useEffect } from "react";
 import { Clock, CheckCircle, XCircle, Search, Loader2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { formatDistanceToNow } from "date-fns";
 import { useAuth } from "@/contexts/AuthContext";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
 
 interface SearchRecord {
   id: string;
@@ -15,95 +16,74 @@ interface SearchRecord {
 
 const maskTarget = (query: string) => {
   if (!query) return '***';
-  
-  // Email pattern
   if (query.includes('@') && query.includes('.')) {
     const [u, domain] = query.split('@');
     return u.length > 2 ? `${u.substring(0, 2)}***@${domain}` : `***@${domain}`;
   }
-  
-  // UPI ID
   if (query.includes('@')) {
     const [handle, provider] = query.split('@');
-    if (handle.length > 2) {
-      return `${handle.substring(0, 2)}***@${provider}`;
-    }
-    return `${'*'.repeat(handle.length)}@${provider}`;
+    return handle.length > 2 ? `${handle.substring(0, 2)}***@${provider}` : `***@${provider}`;
   }
-
-  // Phone Number
   const cleanPhone = query.replace(/\D/g, '');
   if (cleanPhone.length >= 10) {
     return `${cleanPhone.substring(0, 2)}XXXXXX${cleanPhone.substring(cleanPhone.length - 2)}`;
   }
-
-  // Vehicle Number (Typical Indian Format: DL 01 AB 1234)
   if (/^[A-Z]{2}\s?\d{1,2}\s?[A-Z]{1,2}\s?\d{4}$/i.test(query)) {
     const clean = query.replace(/\s/g, '');
     return `${clean.substring(0, 4)}***${clean.substring(clean.length - 2)}`;
   }
-  
-  if (query.length <= 2) {
-    return '*'.repeat(query.length);
-  }
-  
-  if (query.length > 6) {
-    return query.substring(0, 3) + '****' + query.substring(query.length - 2);
-  }
+  if (query.length <= 2) return '*'.repeat(query.length);
+  if (query.length > 6) return query.substring(0, 3) + '****' + query.substring(query.length - 2);
   return query.substring(0, 2) + '***';
 }
 
-
-
 export function RecentSearches() {
   const { user } = useAuth();
-  const [searches, setSearches] = useState<SearchRecord[]>([]);
-  const [loading, setLoading] = useState(true);
+
+  const { data: searches, isLoading: loading, refetch } = useQuery({
+    queryKey: ['recent-searches', user?.id],
+    queryFn: async () => {
+      if (!user) return [];
+      const { data, error } = await supabase
+        .from('search_history')
+        .select('*')
+        .eq('user_id', user.id)
+        .order('created_at', { ascending: false })
+        .limit(5);
+
+      if (error) throw error;
+      return data || [];
+    },
+    enabled: !!user,
+    staleTime: 15000,
+  });
 
   useEffect(() => {
-    const fetchSearches = async () => {
-      if (!user) return;
-      try {
-        let query = supabase
-          .from('search_history')
-          .select('*');
-
-        // ALWAYS filter to the current user's history
-        query = query.eq('user_id', user.id);
-
-        const { data, error } = await query
-          .order('created_at', { ascending: false })
-          .limit(5);
-
-        if (error) throw error;
-        setSearches(data || []);
-      } catch (err) {
-        console.error("Fetch history error", err);
-      } finally {
-        setLoading(false);
+    const intervalId = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        refetch();
       }
-    };
+    }, 30000);
+    return () => clearInterval(intervalId);
+  }, [refetch]);
 
-    fetchSearches();
-    const interval = setInterval(fetchSearches, 30000);
-    return () => clearInterval(interval);
-  }, []);
+  const searchList = searches || [];
 
   return (
     <div className="mt-2">
       <h3 className="text-[11px] font-black text-muted-foreground uppercase tracking-[0.2em] mb-3 ml-2 opacity-50">Log: Historical Intelligence</h3>
       <div className="glass-panel-subtle rounded-[2rem] overflow-hidden border border-white/5 min-h-[100px]">
-        {loading && searches.length === 0 ? (
+        {loading && searchList.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-10 gap-3">
              <Loader2 className="w-6 h-6 text-primary animate-spin opacity-20" />
              <p className="text-[8px] font-black uppercase tracking-widest text-muted-foreground">Syncing Matrix...</p>
           </div>
-        ) : searches.length === 0 ? (
+        ) : searchList.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-10 gap-2">
              <Search className="w-6 h-6 text-muted-foreground opacity-20" />
              <p className="text-[8px] font-black uppercase tracking-widest text-muted-foreground">No records detected</p>
           </div>
-        ) : searches.map((s, i) => (
+        ) : searchList.map((s: SearchRecord) => (
           <div key={s.id} className="flex items-center justify-between px-5 py-3.5 border-b border-white/[0.03] last:border-0 hover:bg-white/[0.02] transition-all group cursor-default">
             <div className="flex items-center gap-4">
               <div className={`w-8 h-8 rounded-full flex items-center justify-center ${s.status === "success" ? 'bg-success/10' : s.status === 'no_data' ? 'bg-amber-500/10' : 'bg-destructive/10'}`}>

@@ -1,32 +1,27 @@
-import { useState, useEffect } from "react";
 import { Search, Activity, Wallet, Clock, Loader2 } from "lucide-react";
 import { Area, AreaChart, ResponsiveContainer } from "recharts";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/contexts/AuthContext";
+import { useQuery } from "@tanstack/react-query";
 
 export function StatsCards() {
-
   const { user, profile } = useAuth();
-  const [liveStats, setLiveStats] = useState([
-    { label: "Total Searches", value: "...", change: "---", up: true, icon: Search, sparkline: [0, 0, 0, 0, 0, 0, 0] },
-    { label: "Active Modules", value: "16", change: "ALL_ACTIVE", up: true, icon: Activity, sparkline: [16, 16, 16, 16, 16, 16, 16] },
-    { label: "Credits Balance", value: "...", change: "---", up: false, icon: Wallet, sparkline: [0, 0, 0, 0, 0, 0, 0] },
-    { label: "Avg Response", value: "...", change: "---", up: true, icon: Clock, sparkline: [0, 0, 0, 0, 0, 0, 0] },
-  ]);
-  const [loading, setLoading] = useState(true);
 
-  const fetchStats = async () => {
-    if (!user || !profile) return;
-    
-    try {
-      // 1. Total Searches (IDENTITY FILTERED)
+  const { data: statsData, isLoading: loading } = useQuery({
+    queryKey: ['dashboard-stats', user?.id, profile?.credits],
+    queryFn: async () => {
+      if (!user || !profile) return null;
+      
+      console.log("[STATS] Fetching live telemetry...");
+      
+      // 1. Total Searches
       let countQuery = supabase.from('search_history').select('*', { count: 'exact', head: true });
       if (!profile.is_admin) {
         countQuery = countQuery.eq('user_id', user.id);
       }
       const { count: searchCount } = await countQuery;
 
-      // 2. Latency / Response (IDENTITY FILTERED)
+      // 2. Latency / Response
       let latencyQuery = supabase.from('search_history').select('latency').not('latency', 'is', null);
       if (!profile.is_admin) {
         latencyQuery = latencyQuery.eq('user_id', user.id);
@@ -37,8 +32,7 @@ export function StatsCards() {
         ? (latencyData.reduce((acc, curr) => acc + (curr.latency || 0), 0) / latencyData.length).toFixed(1)
         : "0.0";
 
-      // 3. Update Stats Array
-      setLiveStats([
+      return [
         { 
           label: "Total Searches", 
           value: (searchCount || 0).toLocaleString(), 
@@ -58,8 +52,8 @@ export function StatsCards() {
         { 
           label: "Credits Balance", 
           value: `₹${(profile.credits || 0).toLocaleString()}`, 
-          change: profile.credits > 1000 ? "SAFE" : "LOW", 
-          up: profile.credits > 1000, 
+          change: (profile.credits || 0) > 1000 ? "SAFE" : "LOW", 
+          up: (profile.credits || 0) > 1000, 
           icon: Wallet, 
           sparkline: [50, 45, 48, 42, 38, 44, 40] 
         },
@@ -71,19 +65,19 @@ export function StatsCards() {
           icon: Clock, 
           sparkline: [20, 18, 22, 15, 12, 14, 12] 
         },
-      ]);
-    } catch (err) {
-      console.error("Stats Fetch Error:", err);
-    } finally {
-      setLoading(false);
-    }
-  };
+      ];
+    },
+    enabled: !!user && !!profile,
+    refetchInterval: 60000,
+    staleTime: 30000,
+  });
 
-  useEffect(() => {
-    fetchStats();
-    const interval = setInterval(fetchStats, 60000); // 1-minute telemetry refresh
-    return () => clearInterval(interval);
-  }, [user, profile]);
+  const liveStats = statsData || [
+    { label: "Total Searches", value: "...", change: "---", up: true, icon: Search, sparkline: [0, 0, 0, 0, 0, 0, 0] },
+    { label: "Active Modules", value: "16", change: "ALL_ACTIVE", up: true, icon: Activity, sparkline: [16, 16, 16, 16, 16, 16, 16] },
+    { label: "Credits Balance", value: "...", change: "---", up: false, icon: Wallet, sparkline: [0, 0, 0, 0, 0, 0, 0] },
+    { label: "Avg Response", value: "...", change: "---", up: true, icon: Clock, sparkline: [0, 0, 0, 0, 0, 0, 0] },
+  ];
 
   return (
     <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4 mb-2">
@@ -108,7 +102,7 @@ export function StatsCards() {
               </div>
               <div className="w-16 h-8 opacity-50 group-hover:opacity-100 transition-opacity">
                 <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={stat.sparkline.map((v) => ({ v }))}>
+                  <AreaChart data={stat.sparkline.map((v: any) => ({ v }))}>
                     <defs>
                       <linearGradient id={`spark-${index}`} x1="0" y1="0" x2="0" y2="1">
                         <stop offset="0%" stopColor="hsl(var(--primary))" stopOpacity={0.4} />
@@ -126,4 +120,4 @@ export function StatsCards() {
       ))}
     </div>
   );
-}
+}

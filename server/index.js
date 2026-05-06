@@ -617,13 +617,14 @@ async function executeNode(node, input) {
   const isKeyMode = node.node_type === 'key' || (!node.url && node.key && node.base_url);
 
   try {
-    if (isKeyMode) {
-      if (!node.base_url || !node.key) throw new Error('Incomplete Key Mode config');
+    if (isKeyMode && node.base_url) {
+      if (!node.key) throw new Error('Incomplete Key Mode config: Missing Key');
       const separator = node.base_url.includes('?') ? '&' : '?';
       finalUrl = `${node.base_url}${separator}${node.key_param || 'key'}=${encodeURIComponent(node.key)}&${node.input_param || 'term'}=${encodeURIComponent(input)}`;
     } else {
       if (!node.url) throw new Error('No URL configured');
-      finalUrl = node.url.replace(/\{input\}|\{term\}|\{mobile\}|\{query\}|\{phone\}/g, encodeURIComponent(input));
+      // Harden placeholder replacement to handle missing brackets like {term or {input
+      finalUrl = node.url.replace(/\{input\}?|\{term\}?|\{mobile\}?|\{query\}?|\{phone\}?/g, encodeURIComponent(input));
       finalUrl = finalUrl.replace(/([^:])\/\//g, '$1/');
       
       const hasKeyInUrl = /key=|api_key=|token=|\{key\}/i.test(finalUrl);

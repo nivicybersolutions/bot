@@ -124,10 +124,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // to prevent infinite loading screens on extremely slow production networks.
     failSafeTimer = setTimeout(() => {
       if (isMounted) {
-        console.warn("[AUTH] Handshake Protocol Timeout: Forcing UI visibility after 5s hang.");
+        console.warn("[AUTH] Handshake Protocol Timeout: Forcing UI visibility after 3s hang.");
         setIsLoading(false);
       }
-    }, 5000);
+    }, 3000);
 
     initAuth();
 

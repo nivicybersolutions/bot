@@ -15,6 +15,7 @@ import {
   ResponsiveContainer, Cell, Legend, PieChart, Pie, 
   LineChart, Line, AreaChart, Area, ComposedChart 
 } from "recharts";
+import { useQuery } from "@tanstack/react-query";
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import logo from "@/assets/logo.png";
@@ -100,31 +101,11 @@ const Reports = () => {
 
 
   const [isExporting, setIsExporting] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [data, setData] = useState<any>(null);
-  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
-  const otpThreshold = 3; // Number of failed attempts before flagging as critical
+  const lastRefreshed = useAppRefresh();
 
-  const fetchAllData = async (force = false) => {
-    setLoading(true);
-    try {
-      if (!force) {
-        const cached = localStorage.getItem(CACHE_KEY);
-        if (cached) {
-          try {
-            const { timestamp, payload } = JSON.parse(cached);
-            if (Date.now() - timestamp < CACHE_DURATION) {
-              setData(payload);
-              setLastUpdated(new Date(timestamp));
-              setLoading(false);
-              return;
-            }
-          } catch (e) {
-            localStorage.removeItem(CACHE_KEY);
-          }
-        }
-      }
-
+  const { data, isLoading: loading, error: queryError, refetch } = useQuery({
+    queryKey: ['reports-data', lastRefreshed],
+    queryFn: async () => {
       console.log("[REPORTS] Initializing Massive Analytics Extraction...");
       
       const now = new Date();
@@ -142,21 +123,17 @@ const Reports = () => {
         unbindingReqs,
         secConfigRes
       ] = await Promise.all([
-        supabase.from('audit_logs').select('*, profiles(full_name, email, role)').order('created_at', { ascending: false }),
-        supabase.from('api_nodes').select('*'),
-        supabase.from('profiles').select('*').order('created_at', { ascending: false }),
-        supabase.from('credit_transactions').select('*'),
-        supabase.from('payments').select('*, profiles(full_name, email, role)').order('created_at', { ascending: false }),
-        supabase.from('unbinding_requests').select('*').eq('status', 'pending'),
+        supabase.from('search_history').select('created_at, status, module, user_id, cost, latency').order('created_at', { ascending: false }),
+        supabase.from('api_nodes').select('status'),
+        supabase.from('profiles').select('id, full_name, email, role, created_at, status, credits').order('created_at', { ascending: false }),
+        supabase.from('credit_transactions').select('type, created_at, amount, user_id'),
+        supabase.from('payments').select('amount, status, created_at').order('created_at', { ascending: false }),
+        supabase.from('unbinding_requests').select('id').eq('status', 'pending'),
         supabase.from('security_config').select('value').eq('key', 'otp_failure_alert_threshold').single()
       ]);
 
       if (auditLogs.error) throw auditLogs.error;
-      const otpThreshold = (secConfigRes.data?.value as any)?.attempts || 3;
-      if (apiNodes.error) console.error("Nodes Error:", apiNodes.error);
-      if (profiles.error) console.error("Profiles Error:", profiles.error);
-      if (creditTx.error) console.error("Credits Error:", creditTx.error);
-
+      
       const logs = auditLogs.data || [];
       const nodes = apiNodes.data || [];
       const users = profiles.data || [];
@@ -166,7 +143,6 @@ const Reports = () => {
 
       // --- CALCULATIONS ---
       
-      // Today vs Yesterday
       const logsToday = logs.filter(l => l.created_at >= startOfDay).length;
       const logsYesterday = logs.filter(l => l.created_at >= yesterday && l.created_at < startOfDay).length;
       const searchesChange = getRelativeChange(logsToday, logsYesterday);
@@ -183,27 +159,22 @@ const Reports = () => {
       const creditsYesterday = txs.filter(t => t.type === 'debit' && t.created_at >= yesterday && t.created_at < startOfDay).reduce((a, b) => a + b.amount, 0);
       const creditsChange = getRelativeChange(creditsToday, creditsYesterday);
 
-      // Section 1: User Growth
       const usersThisWeek = users.filter(u => u.created_at >= startOfWeek).length;
       const usersThisMonth = users.filter(u => u.created_at >= startOfMonth).length;
-      
-      // Section 2: Revenue
       const totalRevenue = pays.filter(p => p.status === 'success').reduce((a, b) => a + b.amount, 0);
       const revThisWeek = pays.filter(p => p.status === 'success' && p.created_at >= startOfWeek).reduce((a, b) => a + b.amount, 0);
       const revThisMonth = pays.filter(p => p.status === 'success' && p.created_at >= startOfMonth).reduce((a, b) => a + b.amount, 0);
 
-      // Section 3: Search Intel
       const successLogs = logs.filter(l => l.status === 'success').length;
-      const failedLogs = logs.filter(l => l.status === 'failed' || l.status === 'error').length;
+      const failedLogs = logs.length - successLogs;
       const successRate = logs.length > 0 ? (successLogs / logs.length * 100).toFixed(1) : "0";
 
-      // Module Stats
       const modulesGrouped = groupBy(logs, 'module');
       const moduleStats = Object.keys(modulesGrouped).map(mod => {
         const modLogs = modulesGrouped[mod];
         const modSuccess = modLogs.filter((l: any) => l.status === 'success').length;
         const modFailed = modLogs.length - modSuccess;
-        const totalCredits = modLogs.reduce((a: any, b: any) => a + (b.credit_cost || 0), 0);
+        const totalCredits = modLogs.reduce((a: any, b: any) => a + (b.cost || 0), 0);
         const avgLatency = modLogs.reduce((a: any, b: any) => a + (b.latency || 0), 0) / modLogs.length;
         return {
           module: mod,
@@ -216,7 +187,6 @@ const Reports = () => {
         };
       }).sort((a, b) => b.total - a.total);
 
-      // Leaderboard
       const leaderboard = users.map(user => {
         const userLogs = logs.filter(l => l.user_id === user.id);
         const userSpent = txs.filter(t => t.user_id === user.id && t.type === 'debit').reduce((a, b) => a + b.amount, 0);
@@ -227,12 +197,8 @@ const Reports = () => {
         };
       }).sort((a, b) => b.totalSearches - a.totalSearches).slice(0, 20);
 
-      // Security Report
       const blockedUsers = users.filter(u => u.status === 'blocked').length;
-      const flaggedUsers = blockedUsers; // Simplified as failed_otp_attempts column is missing
-      const lockedUsers = 0; // Column lockout_until is missing
 
-      // Section 10: Charts Data Population
       const last7DaysData: any[] = [];
       const last30DaysData: any[] = [];
       const hourlyDataToday: any[] = [];
@@ -291,11 +257,11 @@ const Reports = () => {
         latencyData24h.push({ time: hour, ms: avgL.toFixed(0) });
       }
 
-      const payload = {
+      return {
         summary: {
           totalQueries: logs.length,
           activeNodes: nodes.filter(n => n.status === 'live').length,
-          securityFlags: flaggedUsers + blockedUsers,
+          securityFlags: blockedUsers,
           creditsUsed: txs.filter(t => t.type === 'debit').reduce((a, b) => a + b.amount, 0),
           today: {
             searches: { val: logsToday, change: searchesChange },
@@ -361,23 +327,12 @@ const Reports = () => {
           distribution: moduleStats.map(m => ({ name: m.module, value: m.total, color: `#${Math.floor(Math.random()*16777215).toString(16)}` }))
         }
       };
+    },
+    staleTime: 5 * 60 * 1000,
+    refetchInterval: 5 * 60 * 1000,
+  });
 
-      setData(payload);
-      setLastUpdated(new Date());
-      localStorage.setItem(CACHE_KEY, JSON.stringify({ timestamp: Date.now(), payload }));
-      toast.success("Intelligence Grid Synchronized.");
-
-    } catch (err: any) {
-      console.error("Extraction Error:", err);
-      toast.error("Handshake Failed: " + err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchAllData();
-  }, [lastRefreshed]);
+  const lastUpdated = new Date();
 
   const downloadCSV = (rows: any[], filename: string) => {
     if (!rows.length) return;
@@ -644,7 +599,7 @@ const Reports = () => {
        {/* 📅 SECTION 8: TODAY AT A GLANCE */}
        <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} className="glass-panel-subtle p-6 border border-white/10 bg-white/[0.02] rounded-[2rem] relative overflow-hidden">
           <div className="absolute top-0 right-0 p-6 flex gap-4">
-             <button onClick={() => fetchAllData(true)} className="p-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 transition-all text-muted-foreground hover:text-white">
+             <button onClick={() => refetch()} className="p-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 transition-all text-muted-foreground hover:text-white">
                 <RefreshCcw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
              </button>
              <div className="text-[8px] font-black uppercase tracking-widest text-muted-foreground opacity-40 text-right">

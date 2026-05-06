@@ -24,14 +24,14 @@ interface NavItem {
   minLevel?: number;
 }
 
-const userNav = [
+const userNav: NavItem[] = [
   { id: "dashboard", icon: LayoutDashboard, label: "Dashboard", path: "/dashboard" },
   { id: "history", icon: History, label: "History", path: "/search-history" },
   { id: "profile", icon: User, label: "Profile", path: "/profile" },
   { id: "wallet", icon: Wallet, label: "Wallet", path: "/wallet" },
 ];
 
-const adminNav = [
+const adminNav: NavItem[] = [
   { icon: LayoutDashboard, label: "Overview", path: "/admin" },
   { icon: Users, label: "Users", path: "/admin/users" },
   { icon: MonitorSmartphone, label: "MAC Binding", path: "/admin/mac-binding" },
@@ -94,14 +94,8 @@ export function LeftPanel() {
     if (!isAdminRoute) fetchNav();
   }, [isAdminRoute, lastRefreshed]);
 
-  useEffect(() => {
-    // Synchronize skeleton timing with dashboard; show skeleton on each refresh
-    setIsLoading(true);
-    const timer = setTimeout(() => {
-      setIsLoading(false);
-    }, 100);
-    return () => clearTimeout(timer);
-  }, [lastRefreshed]);
+  // Artificial loading delay removed to improve responsiveness.
+  // Sidebar now renders immediately using cached auth profile.
 
   const [healthStatus, setHealthStatus] = useState<'healthy' | 'degraded' | 'down'>('healthy');
   const currencySymbol = useMemo(() => {
@@ -215,7 +209,7 @@ export function LeftPanel() {
                     {item.icon ? (
                        <item.icon className={`w-3.5 h-3.5 flex-shrink-0 ${isActive ? "text-background" : ""}`} />
                     ) : (
-                       <DynamicIcon name={item.icon_name} className={`w-3.5 h-3.5 flex-shrink-0 ${isActive ? "text-background" : ""}`} />
+                       <DynamicIcon name={(item as NavItem).icon_name} className={`w-3.5 h-3.5 flex-shrink-0 ${isActive ? "text-background" : ""}`} />
                     )}
                     <span>{item.label}</span>
                   </Link>

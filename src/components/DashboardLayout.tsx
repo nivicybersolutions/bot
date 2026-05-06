@@ -438,7 +438,7 @@ export function DashboardLayout() {
 
     const delayDebounceFn = setTimeout(() => {
       performSearch();
-    }, 200);
+    }, 400);
 
     return () => clearTimeout(delayDebounceFn);
   }, [searchQuery, profile?.id, profile?.is_admin, subModules, hasAccess]);

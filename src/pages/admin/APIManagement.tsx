@@ -12,9 +12,11 @@ import {
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
-import { apiModules } from "../../config/api-registry";
+
 import { supabase } from "@/lib/supabase";
 import { NodeModal } from "@/components/admin/NodeModal";
+import { useModuleSync } from "@/hooks/useModuleSync";
+import { useQuery } from "@tanstack/react-query";
 
 // --- TYPES ---
 type NodeStatus = 'CONNECTED' | 'DISCONNECTED' | 'PENDING' | 'ERROR';
@@ -32,19 +34,51 @@ interface Node {
 }
 
 const APIManagement = () => {
+  useModuleSync();
   const lastRefreshed = useAppRefresh();
 
-
-  const [nodes, setNodes] = useState<Node[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingNode, setEditingNode] = useState<Node | null>(null);
-  const [dbModules, setDbModules] = useState<any[]>([]);
-  const [reportsStats, setReportsStats] = useState<any>(null);
   const [isSyncing, setIsSyncing] = useState<string | null>(null);
   const [showTerminateConfirm, setShowTerminateConfirm] = useState<string | null>(null);
   const isMountedRef = useMemo(() => ({ current: true }), []);
+
+  const { data: nodes = [], refetch: refetchNodes } = useQuery({
+    queryKey: ['api-nodes'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('api_nodes').select('*');
+      if (error) throw error;
+      return data || [];
+    }
+  });
+
+  const { data: dbModules = [], refetch: refetchModules } = useQuery({
+    queryKey: ['modules'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('modules').select('*');
+      if (error) throw error;
+      return data || [];
+    }
+  });
+
+  const { data: reportsStats, refetch: refetchStats } = useQuery({
+    queryKey: ['reports-stats'],
+    queryFn: async () => {
+      try {
+        const res = await fetch('/api/admin/reports-stats');
+        if (res.ok) return await res.json();
+      } catch (e) {}
+      return null;
+    }
+  });
+
+  const fetchData = () => {
+    refetchNodes();
+    refetchModules();
+    refetchStats();
+  };
 
   useEffect(() => {
     return () => { isMountedRef.current = false; };
@@ -60,36 +94,41 @@ const APIManagement = () => {
     return () => window.removeEventListener('keydown', handleEscape);
   }, [showTerminateConfirm]);
 
-  const fetchData = async () => {
-    try {
-      const { data: nodesData } = await supabase.from('api_nodes').select('*');
-      if (nodesData) setNodes(nodesData);
-      
-      const { data: mData } = await supabase.from('modules').select('*');
-      if (mData) setDbModules(mData);
-
-      const res = await fetch('/api/admin/reports-stats');
-      if (res.ok) setReportsStats(await res.json());
-    } catch (e: any) {
-      console.error("Matrix Sync Error", e);
-    }
-  };
 
   const handleSaveNode = async (nodeData: any) => {
+    console.log('[APIManagement] Establishing Vector Handshake...', nodeData);
+    
+    // Cleanup payload to prevent upsert conflicts
+    const payload = { ...nodeData };
+    if (!payload.id) delete payload.id;
+    if (payload.created_at) delete payload.created_at;
+
     try {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from('api_nodes')
         .upsert({
-          ...nodeData,
-          status: nodeData.status || 'CONNECTED',
-          latency: nodeData.latency || Math.floor(Math.random() * 100) + 20
-        }, { onConflict: 'id' });
+          ...payload,
+          status: payload.status || 'CONNECTED',
+          latency: payload.latency || Math.floor(Math.random() * 100) + 20,
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'id' })
+        .select();
 
-      if (error) throw error;
+      if (error) {
+        console.error('[APIManagement] Handshake Failed:', error);
+        throw error;
+      }
+      
+      console.log('[APIManagement] Handshake Successful:', data);
       toast.success(nodeData.id ? "Vector Re-synchronized" : "New Handshake Established");
-      fetchData();
-    } catch (e: any) {
-      toast.error("Handshake Failed: " + e.message);
+      
+      // Force a manual refetch to ensure UI is in sync
+      await refetchNodes();
+      
+    } catch (err: any) {
+      console.error('[APIManagement] Fatal error during save:', err);
+      toast.error(`Establishment Failed: ${err.message || 'Unknown Error'}`);
+      throw err;
     }
   };
 
@@ -98,7 +137,7 @@ const APIManagement = () => {
       const { error } = await supabase.from('api_nodes').delete().eq('id', id);
       if (error) throw error;
       toast.success("Connection Severed Successfully");
-      fetchData();
+      if (typeof refetchNodes === 'function') refetchNodes();
     } catch (e: any) {
       toast.error("Purge Failed: " + e.message);
     } finally {
@@ -129,7 +168,7 @@ const APIManagement = () => {
             if (!isMountedRef.current) return;
             setIsSyncing(null);
             toast.success(`PULSE NOMINAL: ${node.name} active at ${totalLatency}ms`);
-            fetchData();
+            if (typeof refetchNodes === 'function') refetchNodes();
         }, 100);
     } catch (e: any) {
         if (isMountedRef.current) {
@@ -144,9 +183,8 @@ const APIManagement = () => {
   }, [lastRefreshed]);
 
   const allModules = useMemo(() => {
-    const base = apiModules.map(m => m.name.toUpperCase());
     const fromDb = dbModules.map(m => m.label.toUpperCase());
-    return Array.from(new Set([...base, ...fromDb]));
+    return Array.from(new Set(fromDb));
   }, [dbModules]);
 
   const filteredNodes = useMemo(() => {
@@ -222,6 +260,7 @@ const APIManagement = () => {
 
             <div className="flex-1 overflow-y-auto pr-1 cyber-scroll space-y-1">
               <button 
+                type="button"
                 onClick={() => setSelectedCategory("ALL")}
                 className={`w-full group px-4 py-2.5 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all flex items-center justify-between ${selectedCategory === "ALL" ? 'bg-primary/90 text-black shadow-lg shadow-primary/10' : 'text-white/30 hover:bg-white/5 hover:text-white'}`}
               >
@@ -232,6 +271,7 @@ const APIManagement = () => {
               {allModules.map(mod => (
                 <button 
                   key={mod}
+                  type="button"
                   onClick={() => setSelectedCategory(mod)}
                   className={`w-full group px-4 py-2.5 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all gap-2 flex items-center ${selectedCategory === mod ? 'bg-white/5 text-primary border border-primary/20' : 'text-white/20 hover:bg-white/5 hover:text-white'}`}
                 >

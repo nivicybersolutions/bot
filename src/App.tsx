@@ -46,6 +46,7 @@ const Themes = lazy(() => import("./pages/admin/Themes"));
 const AddModules = lazy(() => import("./pages/admin/AddModules"));
 const UserDossier = lazy(() => import("./pages/admin/UserDossier"));
 const AdminSettings = lazy(() => import("./pages/admin/AdminSettings"));
+const DynamicModule = lazy(() => import("./pages/DynamicModule"));
 
 import { AdminGuard } from "./components/AdminGuard";
 import GlobalBackground from "@/components/GlobalBackground";
@@ -161,7 +162,7 @@ const App = () => {
         <AuthProvider>
           <ThemeProvider>
             <ThemeInitializer />
-            <AnimatePresence mode="wait">
+            <AnimatePresence>
               {!isAppVisible && <GlobalLoader onComplete={() => setIsAppVisible(true)} />}
             </AnimatePresence>
             
@@ -191,6 +192,7 @@ const App = () => {
                       <Route path="/search-history" element={<SearchHistory />} />
                       <Route path="/profile" element={<Profile />} />
                       <Route path="/wallet" element={<WalletPage />} />
+                      <Route path="/intel/:categoryId" element={<DynamicModule />} />
                       
                       {/* Admin Routes */}
                       <Route path="/admin" element={<AdminGuard><AdminDashboard /></AdminGuard>} />

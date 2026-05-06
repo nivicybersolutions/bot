@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
-import { X, Save, Globe, Key, Database, Zap } from "lucide-react";
+import { Plus, X, Search, Terminal, Zap, Shield, Globe, Lock, Cpu, Database, Save, Key, AlertCircle, Command } from "lucide-react";
+import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -54,6 +55,7 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
 
   const [dbModules, setDbModules] = useState<DbModule[]>([]);
   const [dbSubModules, setDbSubModules] = useState<DbSubModule[]>([]);
+  const [activeTab, setActiveTab] = useState('AUTO');
 
   const fetchDatabaseData = async () => {
     try {
@@ -84,54 +86,8 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
 
     let parsed = false;
 
-    // Detect cURL
-    if (text.trim().startsWith('curl')) {
-      if (!isTextInput) e.preventDefault();
-      parsed = true;
-      const methodMatch = text.match(/-X\s+([A-Z]+)/);
-      if (methodMatch) updateField('method', methodMatch[1]);
-      
-      const urlMatch = text.match(/curl\s+(?:-X\s+[A-Z]+\s+)?['"]?(https?:\/\/[^\s'"]+)/);
-      if (urlMatch) {
-         updateField('url', urlMatch[1]);
-         try {
-           const urlObj = new URL(urlMatch[1]);
-           if (!formData.name) updateField('name', urlObj.hostname.split('.')[0].toUpperCase() + ' API');
-         } catch(err) {}
-      }
-
-      const headerMatches = [...text.matchAll(/-H\s+['"]([^'"]+)['"]/g)];
-      headerMatches.forEach(m => {
-        const header = m[1];
-        if (header.toLowerCase().includes('authorization: bearer')) {
-          updateField('auth_type', 'bearer');
-          updateField('key', header.split(/Bearer /i)[1]);
-        } else if (header.toLowerCase().includes('x-api-key')) {
-          updateField('auth_type', 'x-api-key');
-          updateField('key', header.split(':')[1].trim());
-        } else if (header.toLowerCase().includes('apikey')) {
-          updateField('auth_type', 'apikey');
-          updateField('key', header.split(':')[1].trim());
-        }
-      });
-      // Do not auto-assign module/submodule
-    } else if (text.trim().startsWith('http')) {
-      // Basic URL detect
-      parsed = true;
-      if (target.id !== 'url-input') updateField('url', text.trim());
-      try {
-         const urlObj = new URL(text.trim());
-         if (!formData.name) updateField('name', urlObj.hostname.split('.')[0].toUpperCase() + ' NODE');
-         if (urlObj.searchParams.has('key') || urlObj.searchParams.has('apikey') || urlObj.searchParams.has('api_key')) {
-            updateField('node_type', 'key');
-            updateField('auth_type', 'none');
-            const keyParam = urlObj.searchParams.has('apikey') ? 'apikey' : urlObj.searchParams.has('api_key') ? 'api_key' : 'key';
-            updateField('key_param', keyParam);
-            updateField('key', urlObj.searchParams.get(keyParam) || '');
-         }
-      } catch(err) {}
-    } else if (text.trim().startsWith('{') && text.trim().endsWith('}')) {
-      // JSON config detect
+    // 1. Detect JSON
+    if (text.trim().startsWith('{') && text.trim().endsWith('}')) {
       try {
         const data = JSON.parse(text);
         if (data.url) updateField('url', data.url);
@@ -143,6 +99,65 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
         if (data.credit_cost) updateField('credit_cost', data.credit_cost);
         parsed = true;
       } catch (err) {}
+    }
+
+    // 2. Universal Regex Extraction (for cURL, Node.js, Python, C#, raw URLs)
+    if (!parsed) {
+      // Extract URL
+      const urlMatch = text.match(/https?:\/\/[^\s'"]+/);
+      if (urlMatch) {
+        let extractedUrl = urlMatch[0];
+        // Strip trailing punctuation often found in code
+        extractedUrl = extractedUrl.replace(/[,;)}]+$/, '');
+        if (target.id !== 'url-input') updateField('url', extractedUrl);
+        parsed = true;
+        
+        try {
+          const urlObj = new URL(extractedUrl);
+          if (!formData.name) updateField('name', urlObj.hostname.split('.')[0].toUpperCase() + ' NODE');
+          
+          if (urlObj.searchParams.has('key') || urlObj.searchParams.has('apikey') || urlObj.searchParams.has('api_key')) {
+             updateField('node_type', 'key');
+             updateField('auth_type', 'none');
+             const keyParam = urlObj.searchParams.has('apikey') ? 'apikey' : urlObj.searchParams.has('api_key') ? 'api_key' : 'key';
+             updateField('key_param', keyParam);
+             updateField('key', urlObj.searchParams.get(keyParam) || '');
+          }
+        } catch(err) {}
+      }
+
+      // Extract Method
+      if (/POST|method:\s*['"]POST['"]/i.test(text)) {
+        updateField('method', 'POST');
+      } else if (/GET|method:\s*['"]GET['"]/i.test(text)) {
+        updateField('method', 'GET');
+      }
+
+      // Extract Auth Key
+      const bearerMatch = text.match(/Bearer\s+([A-Za-z0-9-_=\.]+)/i);
+      if (bearerMatch) {
+        updateField('auth_type', 'bearer');
+        updateField('key', bearerMatch[1]);
+        parsed = true;
+      } else {
+        const xApiKeyMatch = text.match(/x-api-key['"\s:]+([A-Za-z0-9-_=\.]+)/i);
+        if (xApiKeyMatch) {
+          updateField('auth_type', 'x-api-key');
+          updateField('key', xApiKeyMatch[1]);
+          parsed = true;
+        } else {
+          const apiKeyMatch = text.match(/apikey['"\s:]+([A-Za-z0-9-_=\.]+)/i);
+          if (apiKeyMatch) {
+            updateField('auth_type', 'apikey');
+            updateField('key', apiKeyMatch[1]);
+            parsed = true;
+          }
+        }
+      }
+    }
+
+    if (parsed && target.tagName !== 'TEXTAREA') {
+       if (!isTextInput) e.preventDefault();
     }
 
     if (parsed) {
@@ -189,6 +204,8 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
       console.error(err);
       if (err instanceof Error) {
         setError(err.message);
+      } else if (typeof err === 'object' && err !== null && 'message' in err) {
+        setError(String((err as any).message));
       } else {
         setError(String(err));
       }
@@ -196,11 +213,10 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
       setSaving(false);
     }
   };
-
-  return (
+  return createPortal(
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4">
           <motion.div 
             initial={{ opacity: 0 }} 
             animate={{ opacity: 1 }} 
@@ -215,18 +231,18 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
             role="dialog"
             aria-modal="true"
             aria-labelledby="nodeModalTitle"
-            className="relative w-full max-w-2xl bg-[#0d0d12] border border-white/10 rounded-[2.5rem] shadow-2xl overflow-hidden"
+            className="relative w-full max-w-2xl max-h-[90vh] flex flex-col bg-[#0d0d12] border border-white/10 rounded-[2.5rem] shadow-2xl overflow-hidden"
           >
-            <div className="p-8 border-b border-white/5 flex items-center justify-between bg-white/[0.02]">
+            <div className="p-8 border-b border-white/5 flex-shrink-0 flex items-center justify-between bg-white/[0.02]">
               <div className="flex items-center gap-4">
                 <div className="w-12 h-12 rounded-2xl bg-primary/10 flex items-center justify-center border border-primary/20">
                   <Zap className="w-6 h-6 text-primary" />
                 </div>
                 <div>
                   <h2 id="nodeModalTitle" className="text-xl font-black text-white uppercase tracking-tight">
-                    {initialData ? 'Synchronize Vector' : 'Establish New Handshake'}
+                    UNIVERSAL HANDSHAKE
                   </h2>
-                  <p className="text-[10px] text-muted-foreground uppercase font-black tracking-[0.3em] opacity-40">Intelligence Node Configuration</p>
+                  <p className="text-[10px] text-muted-foreground uppercase font-black tracking-[0.3em] opacity-40">Neural Matrix Ingestion</p>
                 </div>
               </div>
               <button onClick={onClose} className="p-3 rounded-xl hover:bg-white/5 text-muted-foreground hover:text-white transition-all">
@@ -234,194 +250,200 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
               </button>
             </div>
 
-            <form id="node-modal-form" onSubmit={handleSubmit} onPaste={handleGlobalPaste} className="p-8 space-y-8 max-h-[75vh] overflow-y-auto no-scrollbar">
+            <form id="node-modal-form" onSubmit={handleSubmit} onPaste={handleGlobalPaste} className="p-8 space-y-8 flex-1 overflow-y-auto no-scrollbar">
               {error && (
                 <div className="p-4 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 text-xs font-bold uppercase tracking-widest animate-in fade-in slide-in-from-top-1">
                   Handshake Failed: {error}
                 </div>
               )}
-              {/* SECTION 1: IDENTITY */}
-              <div className="space-y-4">
-                <div className="flex items-center gap-3 mb-2">
-                  <div className="w-1.5 h-4 bg-primary rounded-full" />
-                  <h3 className="text-[11px] font-black uppercase tracking-[0.2em] text-white/90">Identity Vector</h3>
+              
+              {/* TABS */}
+              <div className="flex bg-black/40 border border-white/5 rounded-xl p-1">
+                {['AUTO', 'URL', 'KEY', 'CODE'].map(tab => (
+                  <button
+                    key={tab}
+                    type="button"
+                    onClick={() => setActiveTab(tab)}
+                    className={`flex-1 py-2.5 text-[9px] font-black uppercase tracking-widest rounded-lg transition-all ${
+                      activeTab === tab 
+                        ? 'bg-white text-black shadow-lg' 
+                        : 'text-white/40 hover:text-white hover:bg-white/5'
+                    }`}
+                  >
+                    {tab}
+                  </button>
+                ))}
+              </div>
+
+              {/* MAGIC INGESTION AREA */}
+              <div className="space-y-2">
+                <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Matrix Ingestion Vector</label>
+                <textarea 
+                  className="w-full h-24 bg-[#0a0a0a] border border-white/5 rounded-xl p-4 text-xs font-mono text-white placeholder:text-white/20 focus:ring-1 focus:ring-primary/50 focus:border-primary/50 transition-all outline-none resize-none"
+                  placeholder="PASTE URL, API KEY, OR CODE SNIPPET..."
+                  onPaste={(e) => {
+                    // Flash primary color to indicate successful paste handling
+                    const target = e.target as HTMLTextAreaElement;
+                    target.style.borderColor = 'rgba(168,240,198,0.8)';
+                    setTimeout(() => target.style.borderColor = '', 500);
+                  }}
+                />
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <div className="space-y-2">
+                  <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Category / Module</label>
+                  <select 
+                    value={formData.module} 
+                    onChange={e => {
+                      updateField('module', e.target.value);
+                      updateField('action', '');
+                    }}
+                    className="w-full bg-[#0a0a0a] border border-white/5 rounded-xl h-11 px-4 text-xs text-white uppercase font-black outline-none focus:ring-1 focus:ring-primary/50 transition-all"
+                    required
+                  >
+                    <option value="" className="bg-[#0d0d12]">SELECT MODULE</option>
+                    {dbModules.map(m => (
+                      <option key={m.id} value={m.label?.toUpperCase?.() || ''} className="bg-[#0d0d12]">{m.label?.toUpperCase?.() || 'UNKNOWN'}</option>
+                    ))}
+                  </select>
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                  <div className="space-y-2">
-                    <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Node Display Name</label>
+                <div className="space-y-2">
+                  <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Specific Action (Sub-Module)</label>
+                  <select 
+                    value={formData.action} 
+                    onChange={e => updateField('action', e.target.value)}
+                    className="w-full bg-[#0a0a0a] border border-white/5 rounded-xl h-11 px-4 text-xs text-white uppercase font-black outline-none focus:ring-1 focus:ring-primary/50 transition-all"
+                    required
+                    disabled={!formData.module}
+                  >
+                    <option value="" className="bg-[#0d0d12]">SELECT SUB-MODULE</option>
+                    {dbSubModules
+                      .filter(sm => {
+                         if (!formData.module) return true;
+                         const parentMod = dbModules.find(m => m.label?.toUpperCase?.() === formData.module);
+                         if (!parentMod) return false;
+                         return sm.module_id === parentMod.id;
+                      })
+                      .map(sm => (
+                      <option key={sm.id} value={sm.name?.toUpperCase?.() || ''} className="bg-[#0d0d12]">{sm.name || 'Unnamed'}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* IDENTITY & ACCESS */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-4 border-t border-white/5">
+                <div className="space-y-2">
+                  <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1 flex items-center gap-1">Identity Tag (Neural) <span className="text-primary">*</span></label>
+                  <Input 
+                    value={formData.name} 
+                    onChange={e => updateField('name', e.target.value)}
+                    className="bg-[#0a0a0a] border-white/5 h-11 text-xs rounded-xl focus:ring-1 focus:ring-primary/50 transition-all" 
+                    placeholder="e.g. OSINT CORE 01" 
+                    required
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1 flex items-center gap-1">Universal Access Key <span className="text-primary">*</span></label>
+                  <div className="relative">
+                    <Key className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-white/20" />
                     <Input 
-                      value={formData.name} 
-                      onChange={e => updateField('name', e.target.value)}
-                      className="bg-white/[0.03] border-white/10 h-11 text-xs rounded-xl focus:ring-1 focus:ring-primary/50 transition-all" 
-                      placeholder="e.g. OSINT CORE 01" 
-                      required
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Category / Module</label>
-                    <select 
-                      value={formData.module} 
-                      onChange={e => {
-                        updateField('module', e.target.value);
-                        updateField('action', ''); // Reset action when module changes
-                      }}
-                      className="w-full bg-white/[0.03] border border-white/10 rounded-xl h-11 px-4 text-xs text-white uppercase font-black outline-none focus:ring-1 focus:ring-primary/50 transition-all"
-                      required
-                    >
-                      <option value="" className="bg-[#0d0d12]">SELECT MODULE</option>
-                      {dbModules.map(m => (
-                        <option key={m.id} value={m.label?.toUpperCase?.() || ''} className="bg-[#0d0d12]">{m.label?.toUpperCase?.() || 'UNKNOWN'}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Specific Action (Sub-Module)</label>
-                    <select 
-                      value={formData.action} 
-                      onChange={e => updateField('action', e.target.value)}
-                      className="w-full bg-white/[0.03] border border-white/10 rounded-xl h-11 px-4 text-xs text-white uppercase font-black outline-none focus:ring-1 focus:ring-primary/50 transition-all"
-                      required
-                      disabled={!formData.module}
-                    >
-                      <option value="" className="bg-[#0d0d12]">SELECT SUB-MODULE</option>
-                      {dbSubModules
-                        .filter(sm => {
-                           if (!formData.module) return true;
-                           const parentMod = dbModules.find(m => m.label?.toUpperCase?.() === formData.module);
-                           if (!parentMod) return false;
-                           return sm.module_id === parentMod.id;
-                        })
-                        .map(sm => (
-                        <option key={sm.id} value={sm.name?.toUpperCase?.() || ''} className="bg-[#0d0d12]">{sm.name || 'Unnamed'}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Credit Cost (Per Request)</label>
-                    <Input 
-                      type="number"
-                      value={formData.credit_cost} 
-                      onChange={e => {
-                        const val = parseInt(e.target.value, 10);
-                        updateField('credit_cost', isNaN(val) ? 0 : val);
-                      }}
-                      className="bg-white/[0.03] border-white/10 h-11 text-xs rounded-xl focus:ring-1 focus:ring-primary/50 transition-all text-primary font-bold" 
+                      type="password"
+                      value={formData.key} 
+                      onChange={e => updateField('key', e.target.value)}
+                      className="bg-[#0a0a0a] border-white/5 h-11 pl-12 text-xs rounded-xl focus:ring-1 focus:ring-info/50 transition-all" 
+                      placeholder="PASTE_KEY_HERE" 
                     />
                   </div>
                 </div>
               </div>
 
-              {/* SECTION 2: PROTOCOL */}
-              <div className="space-y-4">
-                <div className="flex items-center gap-3 mb-2">
-                  <div className="w-1.5 h-4 bg-info rounded-full" />
-                  <h3 className="text-[11px] font-black uppercase tracking-[0.2em] text-white/90">Technical Protocol</h3>
-                </div>
-                
+              {/* PROTOCOL CONFIGURATION */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-4 border-t border-white/5">
                 <div className="space-y-2">
                   <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">API Endpoint (Target URL)</label>
                   <div className="relative">
                     <Globe className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-white/20" />
                     <Input 
-                      id="url-input"
                       value={formData.url} 
                       onChange={e => updateField('url', e.target.value)}
-                      className="bg-white/[0.03] border-white/10 h-12 pl-12 text-xs rounded-xl focus:ring-1 focus:ring-info/50 transition-all" 
+                      className="bg-[#0a0a0a] border-white/5 h-11 pl-12 text-xs rounded-xl focus:ring-1 focus:ring-primary/50 transition-all text-primary" 
                       placeholder="https://api.domain.com/v1/{input}" 
                       required
                     />
                   </div>
-                  <p className="text-[8px] text-muted-foreground uppercase font-bold tracking-widest opacity-40 ml-1 mt-1">PRO TIP: USE {`{INPUT}`} AS A PLACEHOLDER FOR THE SEARCH TERM.</p>
+                  <p className="text-[8px] text-muted-foreground uppercase font-bold tracking-widest opacity-40 ml-1 mt-1">PRO TIP: USE {`{input}`} AS A PLACEHOLDER FOR THE SEARCH TERM.</p>
                 </div>
+                
+                <div className="space-y-2">
+                  <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Authentication Mode</label>
+                  <select 
+                    value={formData.auth_type}
+                    onChange={e => updateField('auth_type', e.target.value)}
+                    className="w-full bg-[#0a0a0a] border border-white/5 rounded-xl h-11 px-4 text-xs text-white uppercase font-black outline-none focus:ring-1 focus:ring-primary/50 transition-all"
+                  >
+                    <option value="bearer">Bearer Token</option>
+                    <option value="apikey">API Key Header</option>
+                    <option value="x-api-key">X-API-Key Header</option>
+                    <option value="none">No Authentication</option>
+                  </select>
+                </div>
+              </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                  <div className="space-y-2">
-                    <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Secret Access Key</label>
-                    <div className="relative">
-                      <Key className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-white/20" />
-                      <Input 
-                        type="password"
-                        value={formData.key} 
-                        onChange={e => updateField('key', e.target.value)}
-                        className="bg-white/[0.03] border-white/10 h-11 pl-12 text-xs rounded-xl focus:ring-1 focus:ring-info/50 transition-all" 
-                        placeholder="PASTE_KEY_HERE" 
-                      />
-                    </div>
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Authentication Mode</label>
-                    <select 
-                      value={formData.auth_type}
-                      onChange={e => updateField('auth_type', e.target.value)}
-                      className="w-full bg-white/[0.03] border border-white/10 rounded-xl h-11 px-4 text-xs text-white uppercase font-black outline-none focus:ring-1 focus:ring-info/50 transition-all"
-                    >
-                      <option value="bearer">Bearer Token</option>
-                      <option value="apikey">API Key Header</option>
-                      <option value="x-api-key">X-API-Key Header</option>
-                      <option value="none">No Authentication</option>
-                    </select>
+              {/* ADVANCED */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <div className="space-y-2">
+                  <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Transfer Protocol</label>
+                  <select 
+                    value={formData.method}
+                    onChange={e => updateField('method', e.target.value)}
+                    className="w-full bg-[#0a0a0a] border border-white/5 rounded-xl h-11 px-4 text-xs text-white uppercase font-black outline-none focus:ring-1 focus:ring-primary/50 transition-all"
+                  >
+                    <option value="GET">GET Request</option>
+                    <option value="POST">POST Request</option>
+                  </select>
+                </div>
+                <div className="space-y-2">
+                  <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Node Architecture</label>
+                  <select 
+                    value={formData.node_type}
+                    onChange={e => updateField('node_type', e.target.value)}
+                    className="w-full bg-[#0a0a0a] border border-white/5 rounded-xl h-11 px-4 text-xs text-white uppercase font-black outline-none focus:ring-1 focus:ring-primary/50 transition-all"
+                  >
+                    <option value="proxy">Standard Proxy</option>
+                    <option value="key">Legacy (Key Append)</option>
+                  </select>
+                </div>
+                <div className="space-y-2">
+                  <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Execution Credits Cost</label>
+                  <div className="relative">
+                    <Database className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-white/20" />
+                    <Input 
+                      type="number"
+                      value={formData.credit_cost} 
+                      onChange={e => updateField('credit_cost', parseInt(e.target.value) || 0)}
+                      className="bg-[#0a0a0a] border-white/5 h-11 pl-12 text-xs rounded-xl focus:ring-1 focus:ring-primary/50 transition-all text-primary" 
+                      placeholder="20" 
+                    />
                   </div>
                 </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                  <div className="space-y-2">
-                    <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Node Architecture</label>
-                    <select 
-                      value={formData.node_type}
-                      onChange={e => updateField('node_type', e.target.value)}
-                      className="w-full bg-white/[0.03] border border-white/10 rounded-xl h-11 px-4 text-xs text-white uppercase font-black outline-none focus:ring-1 focus:ring-info/50 transition-all"
-                    >
-                      <option value="proxy">Standard (Recommended)</option>
-                      <option value="key">Legacy (Key Param Append)</option>
-                    </select>
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Transfer Protocol</label>
-                    <select 
-                      value={formData.method}
-                      onChange={e => updateField('method', e.target.value)}
-                      className="w-full bg-white/[0.03] border border-white/10 rounded-xl h-11 px-4 text-xs text-white uppercase font-black outline-none focus:ring-1 focus:ring-info/50 transition-all"
-                    >
-                      <option value="GET">GET Request</option>
-                      <option value="POST">POST Request</option>
-                    </select>
-                  </div>
-                </div>
-
-                {formData.node_type === 'key' && (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5 p-4 rounded-2xl bg-white/[0.02] border border-white/5 animate-in fade-in slide-in-from-top-2">
-                    <div className="space-y-2">
-                      <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Key Parameter Name</label>
-                      <Input 
-                        value={formData.key_param} 
-                        onChange={e => updateField('key_param', e.target.value)}
-                        className="bg-black/20 border-white/10 h-10 text-xs rounded-lg" 
-                        placeholder="e.g. apikey" 
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Search Parameter Name</label>
-                      <Input 
-                        value={formData.input_param} 
-                        onChange={e => updateField('input_param', e.target.value)}
-                        className="bg-black/20 border-white/10 h-10 text-xs rounded-lg" 
-                        placeholder="e.g. mobile" 
-                      />
-                    </div>
-                  </div>
-                )}
               </div>
             </form>
 
-            <div className="p-8 border-t border-white/5 bg-white/[0.02] flex items-center justify-end gap-4">
-              <Button variant="ghost" onClick={onClose} className="rounded-2xl px-8 h-12 text-[10px] font-black uppercase tracking-[0.2em] hover:bg-white/5">
-                Abort
+            <div className="p-6 border-t border-white/5 bg-[#0d0d12] flex items-center gap-4 flex-shrink-0">
+              <Button 
+                type="button"
+                variant="ghost" 
+                className="flex-1 bg-white/5 hover:bg-white/10 rounded-xl h-12 text-[10px] font-black uppercase tracking-[0.2em] transition-all"
+              >
+                Test Vector
               </Button>
               <Button 
                 form="node-modal-form"
                 type="submit"
                 disabled={saving}
-                className="bg-primary text-black rounded-2xl px-10 h-12 text-[10px] font-black uppercase tracking-[0.2em] shadow-xl shadow-primary/20"
+                className="flex-1 bg-primary text-black hover:bg-primary/90 rounded-xl h-12 text-[10px] font-black uppercase tracking-[0.2em] shadow-[0_0_20px_rgba(168,240,198,0.2)] transition-all"
               >
                 {saving ? (
                   <div className="flex items-center gap-2">
@@ -430,8 +452,8 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
                   </div>
                 ) : (
                   <div className="flex items-center gap-2">
-                    <Save className="w-4 h-4" />
-                    Establish Link
+                    <Zap className="w-4 h-4" />
+                    Establish Vector
                   </div>
                 )}
               </Button>
@@ -439,6 +461,7 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
           </motion.div>
         </div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   );
 };

@@ -8,7 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { useNavigate } from "react-router-dom";
-
+import { useModuleSync } from "@/hooks/useModuleSync";
+import { useQuery } from "@tanstack/react-query";
 // Predefined Icon List
 const PREDEFINED_ICONS = [
   { name: 'Phone', Icon: Phone },
@@ -57,16 +58,15 @@ interface SubModule {
   access_key: string;
   path?: string;
   sort_order: number;
+  input_type?: string;
 }
 
 const AddModules = () => {
+  useModuleSync();
   const lastRefreshed = useAppRefresh();
 
 
   const navigate = useNavigate();
-  const [modules, setModules] = useState<Module[]>([]);
-  const [subModules, setSubModules] = useState<SubModule[]>([]);
-  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
 
@@ -75,7 +75,7 @@ const AddModules = () => {
   const [newModule, setNewModule] = useState<Partial<Module>>({
     label: "",
     icon_name: "Cpu",
-    path: "/custom-intel",
+    path: "/intel/",
     color: "text-primary",
     bg_color: "bg-primary/10",
     min_level: 1,
@@ -89,39 +89,37 @@ const AddModules = () => {
     cost: 5,
     avg_time: "1.5s",
     access_key: "",
-    sort_order: 0
+    sort_order: 0,
+    input_type: "text"
   });
 
   // Editing State
   const [editingSubId, setEditingSubId] = useState<string | null>(null);
   const [editSubData, setEditSubData] = useState<{ name: string; cost: number }>({ name: "", cost: 0 });
-  const isMountedRef = useMemo(() => ({ current: true }), []);
+  const { data: modules = [], isLoading: loadingModules, refetch: refetchModules } = useQuery({
+    queryKey: ['modules'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('modules').select('*').order('sort_order');
+      if (error) throw error;
+      return data as Module[];
+    }
+  });
+
+  const { data: subModules = [], isLoading: loadingSub, refetch: refetchSub } = useQuery({
+    queryKey: ['sub-modules'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('sub_modules').select('*').order('sort_order');
+      if (error) throw error;
+      return data as SubModule[];
+    }
+  });
+
+  const loading = loadingModules || loadingSub;
 
   useEffect(() => {
-    isMountedRef.current = true;
-    const interval = setInterval(() => {
-      if (isMountedRef.current) fetchData();
-    }, 15000);
-    fetchData();
-    return () => {
-      isMountedRef.current = false;
-      clearInterval(interval);
-    };
-  }, [lastRefreshed]);
-
-  const fetchData = async () => {
-    setLoading(true);
-    try {
-      const { data: mData } = await supabase.from('modules').select('*').order('sort_order');
-      const { data: sData } = await supabase.from('sub_modules').select('*').order('sort_order');
-      if (mData) setModules(mData);
-      if (sData) setSubModules(sData);
-    } catch (err) {
-      toast.error("Cloud Handshake Failed: Modules table not found. Please run the SQL migration provided.");
-    } finally {
-      setLoading(false);
-    }
-  };
+    refetchModules();
+    refetchSub();
+  }, [lastRefreshed, refetchModules, refetchSub]);
 
   const handleAddModule = async () => {
     if (!newModule.label) return toast.error("Label Required");
@@ -131,12 +129,12 @@ const AddModules = () => {
       const { error } = await supabase.from('modules').insert({
         ...newModule,
         id,
+        path: `/intel/${id}`,
         sort_order: modules.length
       });
       if (error) throw error;
       toast.success(`Module '${newModule.label}' Synchronized`);
       setShowAddModule(false);
-      fetchData();
     } catch (e: any) {
       toast.error(e.message);
     } finally {
@@ -145,23 +143,56 @@ const AddModules = () => {
   };
 
   const handleAddSub = async (moduleId: string) => {
-    if (!newSub.name) return toast.error("Name Required");
+    console.log('[AddModules] Initiating Sub-module Handshake for:', moduleId, newSub);
+    if (!newSub.name) {
+      toast.error("Sub-Module Name Required");
+      return;
+    }
     setSaving(true);
-    const id = `${moduleId}_${newSub.name.toLowerCase().replace(/\s+/g, '-')}`;
+    const subId = `${moduleId}_${newSub.name.toLowerCase().replace(/\s+/g, '-')}`;
+    
     try {
-      const { error } = await supabase.from('sub_modules').insert({
-        ...newSub,
-        id,
+      const payload = {
+        id: subId,
         module_id: moduleId,
-        access_key: newSub.access_key || id,
+        name: newSub.name,
+        cost: newSub.cost || 0,
+        avg_time: newSub.avg_time || "1.5s",
+        access_key: newSub.access_key || subId,
+        input_type: newSub.input_type || 'text',
         sort_order: subModules.filter(s => s.module_id === moduleId).length
-      });
-      if (error) throw error;
+      };
+      
+      console.log('[AddModules] Pushing Vector Payload:', payload);
+      
+      const { data, error } = await supabase
+        .from('sub_modules')
+        .insert(payload)
+        .select();
+
+      if (error) {
+        console.error('[AddModules] Supabase Push Failed:', error);
+        throw error;
+      }
+      
+      console.log('[AddModules] Vector Established:', data);
       toast.success(`Sub-module '${newSub.name}' Established`);
+      
+      // Reset form and refresh
+      setNewSub({
+        name: "",
+        cost: 5,
+        avg_time: "1.5s",
+        access_key: "",
+        sort_order: 0,
+        input_type: "text"
+      });
       setShowAddSub(null);
-      fetchData();
+      await refetchSub();
+      
     } catch (e: any) {
-      toast.error(e.message);
+      console.error('[AddModules] Fatal Vector Error:', e);
+      toast.error(`Establishment Failed: ${e.message}`);
     } finally {
       setSaving(false);
     }
@@ -201,7 +232,6 @@ const AddModules = () => {
 
       toast.success("Sub-module Vector Updated");
       setEditingSubId(null);
-      fetchData();
     } catch (e: any) {
       toast.error(e.message);
     } finally {
@@ -210,8 +240,23 @@ const AddModules = () => {
   };
 
   const handleDeleteSub = async (id: string) => {
-    if (!confirm("De-register this sub-module vector?")) return;
+    const subModule = subModules.find(s => s.id === id);
+    if (!subModule) return;
+
     try {
+      const { data: bindings } = await supabase
+        .from('api_nodes')
+        .select('id, action')
+        .ilike('action', subModule.name);
+
+      if (bindings && bindings.length > 0) {
+        if (!confirm(`⚠️ WARNING: ${bindings.length} API node(s) bound to "${subModule.name}".\n\nDeleting will orphan these bindings.\n\nContinue anyway?`)) {
+          return;
+        }
+      } else {
+        if (!confirm("De-register this sub-module vector?")) return;
+      }
+
       const { data: current } = await supabase.from('sub_modules').select('name, module_id').eq('id', id).single();
 
       await supabase.from('sub_modules').delete().eq('id', id);
@@ -225,28 +270,38 @@ const AddModules = () => {
       }
 
       toast.success("Sub-module Terminated");
-      fetchData();
     } catch (e: any) {
       toast.error(e.message);
     }
   };
 
   const handleDeleteModule = async (id: string) => {
-    if (!confirm("De-register this parent module? ALL sub-modules will be lost.")) return;
     try {
       const mod = modules.find(m => m.id === id);
-      const categoryDisplayName = mod?.label.toUpperCase() || "";
+      if (!mod) return;
+      
+      const { data: bindings } = await supabase
+        .from('api_nodes')
+        .select('id, action')
+        .ilike('module', mod.label);
+
+      if (bindings && bindings.length > 0) {
+        if (!confirm(`⚠️ WARNING: ${bindings.length} API nodes are bound to this module.\n\nDeleting will orphan these bindings.\n\nContinue anyway?`)) {
+          return;
+        }
+      } else {
+        if (!confirm("De-register this parent module? ALL sub-modules will be lost.")) return;
+      }
+
+      const categoryDisplayName = mod.label.toUpperCase();
 
       await supabase.from('sub_modules').delete().eq('module_id', id);
       const { error } = await supabase.from('modules').delete().eq('id', id);
       
-      if (mod) {
-         await supabase.from('api_nodes').delete().eq('module', categoryDisplayName);
-      }
+      await supabase.from('api_nodes').delete().eq('module', categoryDisplayName);
 
       if (error) throw error;
       toast.success("Parent Module Terminated");
-      fetchData();
     } catch (e: any) {
       toast.error(e.message);
     }
@@ -423,8 +478,35 @@ const AddModules = () => {
                                         className="bg-black/60 border-info/20 h-9 text-xs" 
                                       />
                                   </div>
-                                  <div className="flex items-end h-full">
-                                      <Button onClick={() => handleAddSub(mod.id)} className="w-full bg-info text-white h-9 uppercase text-[9px] font-black tracking-widest hover:opacity-90">Register Vector</Button>
+                                  <div className="space-y-1.5">
+                                      <label htmlFor="sub-input-type" className="text-[8px] font-black uppercase tracking-widest text-info/60">Input Data Type</label>
+                                      <select 
+                                        id="sub-input-type"
+                                        value={newSub.input_type}
+                                        onChange={e => setNewSub({...newSub, input_type: e.target.value})}
+                                        className="w-full bg-black/60 border border-info/20 rounded-xl h-9 px-3 text-[10px] text-white uppercase font-bold outline-none"
+                                      >
+                                         <option value="text">TEXT / GENERAL</option>
+                                         <option value="phone">PHONE NUMBER</option>
+                                         <option value="mail">EMAIL ADDRESS</option>
+                                         <option value="number">NUMERIC ID</option>
+                                         <option value="upi">UPI ID</option>
+                                         <option value="mac">MAC ADDRESS</option>
+                                         <option value="ip">IP ADDRESS</option>
+                                      </select>
+                                  </div>
+                                  <div className="md:col-span-1 flex items-end h-full">
+                                      <Button 
+                                        type="button"
+                                        disabled={saving}
+                                        onClick={(e) => {
+                                          e.preventDefault();
+                                          handleAddSub(mod.id);
+                                        }} 
+                                        className="w-full bg-primary text-black h-9 uppercase text-[9px] font-black tracking-widest hover:opacity-90 transition-all shadow-lg shadow-primary/10"
+                                      >
+                                        {saving ? <Loader2 className="w-3 h-3 animate-spin" /> : 'Register Vector'}
+                                      </Button>
                                   </div>
                                 </div>
                               </div>
@@ -510,10 +592,8 @@ const AddModules = () => {
                                         onClick={() => {
                                           toast.info(`TEST PULSE: Initiating handshake for ${sub.name}...`);
                                           setTimeout(() => {
-                                            if (!isMountedRef.current) return;
                                             toast.success(`PULSE NOMINAL: Sub-module vector active.`);
-                                            fetchData();
-                                          }, 100);
+                                          }, 500);
                                         }}
                                         className="w-9 h-9 flex items-center justify-center text-zinc-600 hover:text-amber-400 hover:bg-amber-400/5 rounded-xl transition-all"
                                         title="Test Pulse"
