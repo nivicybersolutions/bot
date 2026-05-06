@@ -95,17 +95,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const initAuth = async () => {
       try {
-        // 🛡️ PROTOCOL OPTIMIZATION: Only call getSession. 
-        // getUser is handled by checkSession to avoid lock contention.
         const { data: { session }, error } = await supabase.auth.getSession();
         if (error) throw error;
         
-        if (isMounted && session?.user) {
-          await checkSession(session.user);
-        } else if (isMounted) {
-          // No session, but we still need to stop loading
-          setIsLoading(false);
+        if (isMounted) {
+          if (session?.user) {
+            await checkSession(session.user);
+          }
+          // PROTOCOL COMPLETION: Ensure state is updated regardless of session presence
           hasLoadedInitialSession = true;
+          setIsLoading(false);
         }
       } catch (err: any) {
         if (err.message?.includes('NODE_MISMATCH') || err.message?.includes('HARDWARE_BLOCKED')) {
@@ -113,6 +112,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           await logout();
         } else {
           console.warn("Auth Initial Handshake Slow or Offline:", err.message);
+          // Don't hang the UI on non-critical handshake errors
+          if (isMounted) setIsLoading(false);
         }
       } finally {
         if (failSafeTimer) clearTimeout(failSafeTimer);
@@ -132,22 +133,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { data: { subscription: authSubscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
       console.log(`[AUTH] Event: ${event}`);
       try {
-        if (session?.user) {
-          const { data: { user } } = await supabase.auth.getUser();
-          if (user && isMounted) {
-            setUser(user);
-            setOtpVerified(true);
-            if (!profileRef.current || profileRef.current.id !== user.id) {
-              setIsFetchingProfile(true);
-              try {
-                await fetchProfile(user.id);
-              } catch (profileErr: any) {
-                if (profileErr.message?.includes('NODE_MISMATCH') || profileErr.message?.includes('HARDWARE_BLOCKED')) {
-                  await logout();
-                }
-              } finally {
-                if (isMounted) setIsFetchingProfile(false);
+        if (session?.user && isMounted) {
+          // Use session user directly to avoid redundant getUser() network call
+          const currentUser = session.user;
+          setUser(currentUser);
+          setOtpVerified(true);
+
+          if (!profileRef.current || profileRef.current.id !== currentUser.id) {
+            setIsFetchingProfile(true);
+            try {
+              await fetchProfile(currentUser.id);
+            } catch (profileErr: any) {
+              if (profileErr.message?.includes('NODE_MISMATCH') || profileErr.message?.includes('HARDWARE_BLOCKED')) {
+                await logout();
               }
+            } finally {
+              if (isMounted) setIsFetchingProfile(false);
             }
           }
         } else if (event === 'SIGNED_OUT' && isMounted) {
@@ -159,8 +160,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } catch (err) {
         console.error("Auth State Change Error:", err);
       } finally {
-        if (hasLoadedInitialSession && isMounted) {
+        // Ensure loading is stopped if we've handled the initial state or a subsequent event
+        if (isMounted) {
           setIsLoading(false);
+          hasLoadedInitialSession = true;
         }
       }
     });
@@ -344,6 +347,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           supabase.from("access_control").select("*")
         ]);
 
+        if (adminRes.error) console.error("[AUTH] Admin query error:", adminRes.error);
+        if (profileRes.error) console.error("[AUTH] Profile query error:", profileRes.error);
+        if (accessRes.error) console.error("[AUTH] Access control query error:", accessRes.error);
+
         const adminData = adminRes.data;
         const profileData = profileRes.data;
         const accessData = accessRes.data;
@@ -367,10 +374,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           const p = accessData?.find((r: any) => r.level === 'L3');
           finalPermissions = p?.permissions || {};
         } else if (profileData) {
-          const { data: { user: authUser } } = await supabase.auth.getUser();
           finalProfile = { 
             ...profileData, 
-            phone: profileData.phone || authUser?.phone || "",
+            phone: profileData.phone || "",
             is_admin: false
           };
           const p = accessData?.find((r: any) => r.level === ('L' + finalProfile!.level));
@@ -415,11 +421,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
              const { error: upgradeErr } = await supabase.from('devices').update({ mac_address: currentHardwareId }).eq('id', deviceRecord.id);
              if (upgradeErr) throw new Error("HW_UPGRADE_FAILED");
              
-             await supabase.from('audit_logs').insert({
+             // Fire and forget audit log, don't let it block or crash the handshake
+             supabase.from('audit_logs').insert({
                 user_id: userId,
                 action: 'HW_IDENTITY_UPGRADE',
                 details: { device_id: deviceRecord.id, old: deviceRecord.mac_address, new: currentHardwareId }
-             }).catch(() => {});
+             }).then(({ error }) => {
+                if (error) console.warn("[AUTH] Failed to log HW upgrade:", error);
+             });
           } else {
              throw new Error(`NODE_MISMATCH: Hardware binding mismatch.`);
           }

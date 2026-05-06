@@ -271,7 +271,8 @@ const Login = () => {
       setOtpVerified(true);
       console.log('[AUTH] OTP verified, waiting for session...');
       
-      await new Promise(resolve => setTimeout(resolve, 2000));
+      // Rapid session check
+      await new Promise(resolve => setTimeout(resolve, 500));
       
       try {
         const { data: { session } } = await supabase.auth.getSession();
