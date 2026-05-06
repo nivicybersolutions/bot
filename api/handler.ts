@@ -129,15 +129,25 @@ const resolveBody = (template: string | null, input: string, apiKey: string | nu
 
 const DEFAULT_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36';
 
-const buildHeaders = (baseHeaders: any, authType: string | null, key: string | null) => {
+const buildHeaders = (baseHeaders: any, authType: string | null, key: string | null, url: string = '') => {
   const randomIp = `1.1.${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}`;
-  // Note: User-Agent should be updated quarterly or derived from process.env.PROXY_USER_AGENT
   const userAgent = process.env.PROXY_USER_AGENT || DEFAULT_USER_AGENT;
   
+  // Extract domain for Referer
+  let referer = '';
+  try {
+    if (url) {
+      const u = new URL(url);
+      referer = `${u.protocol}//${u.host}/`;
+    }
+  } catch (e) {}
+
   return {
     'User-Agent': userAgent,
     'Accept': 'application/json, text/plain, */*',
     'Accept-Language': 'en-US,en;q=0.9',
+    'Referer': referer || 'https://www.google.com/',
+    'Origin': referer ? referer.replace(/\/$/, '') : undefined,
     'sec-ch-ua': '"Chromium";v="122", "Not(A:Brand";v="24", "Google Chrome";v="122"',
     'sec-ch-ua-mobile': '?0',
     'sec-ch-ua-platform': '"Windows"',
@@ -177,7 +187,7 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
     const keywords = node.no_data_keywords || ['not found', 'no data', 'no result'];
     
     const primaryUrl = buildFinalUrl(node.url, node.key, node.base_url, node.node_type, node.key_param || 'key', node.input_param || 'term', input);
-    const primaryHeaders = buildHeaders(node.headers, node.auth_type, node.key);
+    const primaryHeaders = buildHeaders(node.headers, node.auth_type, node.key, primaryUrl);
     const primaryBody = resolveBody(node.body_template, input, node.key);
     
     console.log(`[PROXY] Handshake established with node: ${node.name}`);
@@ -239,8 +249,10 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
           }
         }
       } else {
-        console.error(`[HANDLER] Fetch failed: HTTP ${primaryRes.status}`);
+        console.error(`[HANDLER] Fetch failed: HTTP ${primaryRes.status} for ${primaryUrl.split('?')[0]}`);
         primaryFailed = true;
+        // Include partial error context for debugging
+        finalData = { error: `Node error ${primaryRes.status}`, details: text.substring(0, 100) };
       }
       
       latency = Date.now() - startTime;
