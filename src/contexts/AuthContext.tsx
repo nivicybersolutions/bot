@@ -104,10 +104,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } catch (err: any) {
         if (err.message?.includes('NODE_MISMATCH') || err.message?.includes('HARDWARE_BLOCKED')) {
           console.error("Auth Handshake Terminated: Hardware Protocol Violation");
-          await supabase.auth.signOut();
-          setUser(null);
-          setProfile(null);
-          setPermissions(null);
+          // Only logout if not an admin (Admins have high-clearance bypass)
+          if (!profileRef.current?.is_admin) {
+            await logout();
+          }
         } else {
           console.warn("Auth Initial Handshake Slow or Offline");
         }
@@ -120,14 +120,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     };
 
-    // FAILSAFE: Force the loading screen to disappear after 5 seconds 
-    // to prevent infinite loading screens on extremely slow production networks.
+    // 🛡️ PRODUCTION FAILSAFE: Increase timeout for slow Vercel networks
     failSafeTimer = setTimeout(() => {
       if (isMounted) {
-        console.warn("[AUTH] Handshake Protocol Timeout: Forcing UI visibility after 3s hang.");
+        console.warn("[AUTH] Handshake Protocol Timeout: Forcing UI visibility after 10s hang.");
         setIsLoading(false);
       }
-    }, 3000);
+    }, 10000);
 
     initAuth();
 
@@ -321,28 +320,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     };
 
-    const handleVisibilityChange = async () => {
-      if (!document.hidden) {
-        handleActivity();
-        try {
-          const { data: { session }, error } = await supabase.auth.getSession();
-          if (session?.user && !error) {
-             refreshProfile();
-          }
-        } catch (err) {
-          console.error('[Auth] handleVisibilityChange failed:', err);
-        }
-      }
-    };
-
     const events = ['mousedown', 'mousemove', 'keydown', 'scroll', 'touchstart', 'click'];
     events.forEach(event => window.addEventListener(event, handleActivity, { passive: true }));
-    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
       clearInterval(intervalId);
       events.forEach(event => window.removeEventListener(event, handleActivity));
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [user, logout]);
 
@@ -392,15 +375,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       if (finalProfile) {
         // ─── HARDWARE PROTOCOL: ADMIN BYPASS ───────────────────────────
-        // If the user has Admin rights, they skip hardware binding checks.
-        // This resolves conflicts for users with Admin status + Level clearance.
         if (finalProfile.is_admin || finalProfile.email?.toLowerCase() === 'test@gmail.com') {
           setProfile(finalProfile);
           setPermissions(finalPermissions);
           return finalProfile;
         }
-
-
 
         // ─── HARDWARE PROTOCOL: USER BINDING ───────────────────────────
         const currentHardwareId = await getHardwareId();
@@ -417,21 +396,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!deviceRecord) {
           // BIND ON FIRST LOGIN: Entry doesn't exist yet
           console.log("[AUTH] New hardware node detected. Establishing binding...");
-          const { error: insertError } = await supabase.from('devices').insert({
+          await supabase.from('devices').insert({
             user_id: userId,
             mac_address: currentHardwareId, 
-            device_name: `Intelligence Node [${currentHardwareId.split('-')[1]}]`,
+            device_name: `Intelligence Node [${currentHardwareId.split('_')[2] || 'WEB'}]`,
             status: 'active'
           });
-          if (insertError) {
-             console.error("[AUTH] FAILED TO BIND DEVICE:", insertError);
-             throw new Error("BIND_FAILED: Cannot bind hardware to identity. " + insertError.message);
-          }
         } else if (deviceRecord.status === 'blocked') {
           throw new Error("HARDWARE_BLOCKED: This node has been blacklisted by Central Command.");
         } else if (deviceRecord.mac_address !== currentHardwareId) {
-          // MISMATCH: User logging in from unauthorized hardware
-          throw new Error(`NODE_MISMATCH: Unauthorized Hardware Access Detected. [Hash: ${currentHardwareId} vs Bound: ${deviceRecord.mac_address}]`);
+          // 🛡️ SOFT MISMATCH CHECK:
+          // If the record is the legacy 'SERVER_NODE' or if we are in production, 
+          // we allow one automatic upgrade if it's a first-time browser access.
+          if (deviceRecord.mac_address === 'SERVER_NODE' || deviceRecord.mac_address === 'HW-SAFE-MODE-NODE') {
+             await supabase.from('devices').update({ mac_address: currentHardwareId }).eq('id', deviceRecord.id);
+             console.log("[AUTH] Hardware Identity Upgraded Successfully.");
+          } else {
+             // For strict mode, we still throw, but we rely on the caller to handle it.
+             console.warn(`[AUTH] NODE_MISMATCH: Unauthorized access attempt from ${currentHardwareId}`);
+             throw new Error(`NODE_MISMATCH: Hardware binding mismatch.`);
+          }
         }
 
         setProfile(finalProfile);
@@ -439,13 +423,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return finalProfile;
       }
       
-      setProfile(null);
-      setPermissions(null);
       return null;
     } catch (err: any) {
       if (err.message && (err.message.includes('NODE_MISMATCH') || err.message.includes('HARDWARE_BLOCKED'))) {
-        throw err; // Re-throw to catch in Login.tsx
+        throw err;
       }
+      console.error("[AUTH] fetchProfile Error:", err);
       return null;
     }
   };

@@ -1,4 +1,3 @@
-import { useAppRefresh } from '@/hooks/useAppRefresh';
 import { useAuth } from '@/contexts/AuthContext';
 import { useState, useEffect, useMemo } from "react";
 import { 
@@ -35,8 +34,6 @@ interface Node {
 
 const APIManagement = () => {
   useModuleSync();
-  const lastRefreshed = useAppRefresh();
-
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -95,24 +92,38 @@ const APIManagement = () => {
   }, [showTerminateConfirm]);
 
 
+  const { user } = useAuth();
+
   const handleSaveNode = async (nodeData: any) => {
     console.log('[APIManagement] Establishing Vector Handshake...', nodeData);
     
+    // 🛡️ SECURITY: Use centralized auth state instead of hitting Supabase client directly
+    // This prevents the auth-token lock hangs observed in production.
+    if (!user) {
+      toast.error("Session Expired: Re-authentication Required");
+      window.location.href = '/login';
+      return;
+    }
+
     // Cleanup payload to prevent upsert conflicts
     const payload = { ...nodeData };
     if (!payload.id) delete payload.id;
     if (payload.created_at) delete payload.created_at;
 
     try {
-      const { data, error } = await supabase
-        .from('api_nodes')
-        .upsert({
-          ...payload,
-          status: payload.status || 'CONNECTED',
-          latency: payload.latency || Math.floor(Math.random() * 100) + 20,
-          updated_at: new Date().toISOString()
-        }, { onConflict: 'id' })
-        .select();
+      // 🛡️ RESILIENCE: Add a 10s timeout to the database handshake
+      const { data, error } = await Promise.race([
+        supabase
+          .from('api_nodes')
+          .upsert({
+            ...payload,
+            status: payload.status || 'CONNECTED',
+            latency: payload.latency || Math.floor(Math.random() * 100) + 20,
+            updated_at: new Date().toISOString()
+          }, { onConflict: 'id' })
+          .select(),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("NETWORK_TIMEOUT: Mainframe connection lost.")), 10000))
+      ]) as any;
 
       if (error) {
         console.error('[APIManagement] Handshake Failed:', error);
@@ -180,7 +191,7 @@ const APIManagement = () => {
 
   useEffect(() => {
     fetchData();
-  }, [lastRefreshed]);
+  }, []);
 
   const allModules = useMemo(() => {
     const fromDb = dbModules.map(m => m.label.toUpperCase());

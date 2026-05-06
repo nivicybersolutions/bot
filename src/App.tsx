@@ -53,7 +53,15 @@ import { AdminGuard } from "./components/AdminGuard";
 import GlobalBackground from "@/components/GlobalBackground";
 import GlobalLoader from "@/components/GlobalLoader";
 
-const queryClient = new QueryClient();
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      refetchOnWindowFocus: false, // Disable aggressive re-fetching on tab focus
+      retry: 1,
+      staleTime: 5000,
+    }
+  }
+});
 
 import { isSupabaseConnected, supabase } from "./lib/supabase";
 import { AlertCircle, Terminal, HelpCircle } from "lucide-react";
@@ -95,20 +103,9 @@ const ProtectedGuard = ({ children }: { children: React.ReactNode }) => {
 const App = () => {
   const [isAppVisible, setIsAppVisible] = useState(false);
 
-  useEffect(() => {
-    const handleVisChange = async () => {
-      if (document.visibilityState === 'visible') {
-        try {
-          await supabase.auth.getSession();
-        } catch (err) {
-          console.error('[App] getSession failed on visibility change:', err);
-        }
-        window.dispatchEvent(new Event('app-focus-refresh'));
-      }
-    };
-    document.addEventListener('visibilitychange', handleVisChange);
-    return () => document.removeEventListener('visibilitychange', handleVisChange);
-  }, []);
+  // 🛡️ REMOVED REDUNDANT VISIBILITY LISTENER
+  // Persistent sessions are now handled via supabase.ts auto-refresh
+  // This prevents race conditions and hangs when tabbing back and forth.
 
   // Vercel Handshake Guard: Stop the blank screen, show high-clearance diagnostics
   if (!isSupabaseConnected) {

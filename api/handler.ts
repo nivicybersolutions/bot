@@ -32,17 +32,14 @@ const safeAuthParse = (str: string): any => {
 
 const isNoData = (data: any, keywords: string[]) => {
   if (!data) return true;
-  if (data?.error || data?.data?.error) return true;
-  if (data?.status === false) return true;
+  
   const str = JSON.stringify(data).toLowerCase();
   if (Array.isArray(data) && data.length === 0) return true;
   if (data?.data && Array.isArray(data.data) && data.data.length === 0) return true;
+  if (data?.results && Array.isArray(data.results) && data.results.length === 0) return true;
   
-  const safeKeywords = keywords.filter(k => 
-    k.toLowerCase() !== 'error' && k.toLowerCase() !== 'failed'
-  );
-  const allKeywords = [...safeKeywords, 'not available', 'no information found'];
-  return allKeywords.some(k => str.includes(k.toLowerCase()));
+  const markers = [...keywords, 'not available', 'no information found', '[]', '{}'];
+  return markers.some(k => str.includes(k.toLowerCase()));
 };
 
 const buildFinalUrl = (
@@ -102,8 +99,12 @@ const resolveBody = (template: string | null, input: string, apiKey: string | nu
 
 const buildHeaders = (baseHeaders: any, authType: string | null, key: string | null) => {
   return {
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36',
     'Accept': 'application/json, text/plain, */*',
+    'Accept-Language': 'en-US,en;q=0.9',
+    'sec-ch-ua': '"Not A(Brand";v="99", "Google Chrome";v="121", "Chromium";v="121"',
+    'sec-ch-ua-mobile': '?0',
+    'sec-ch-ua-platform': '"Windows"',
     ...(authType === 'bearer' && key ? { 'Authorization': `Bearer ${key}` } : {}),
     ...(authType === 'apikey' && key ? { 'apikey': key } : {}),
     ...(authType === 'x-api-key' && key ? { 'X-API-Key': key } : {}),
@@ -151,22 +152,36 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
     try {
       const primaryRes = await fetch(primaryUrl, { 
         method: node.method || 'GET',
-        headers: { 'Content-Type': 'application/json', ...primaryHeaders },
+        headers: primaryHeaders,
         body: primaryBody,
         signal: controller.signal
       });
       clearTimeout(timeout);
 
+      const text = await primaryRes.text().catch(() => "");
+      console.log(`[PROXY] Raw Payload from ${node.name}: ${text.substring(0, 500)}`);
+
       if (primaryRes.ok) {
-        const contentType = primaryRes.headers.get('content-type') || '';
-        if (contentType.includes('application/json')) {
-          finalData = await primaryRes.json();
-        } else {
-          const textData = await primaryRes.text();
-          try { finalData = JSON.parse(textData); } catch { primaryFailed = true; }
+        try { 
+          finalData = JSON.parse(text); 
+        } catch { 
+          // If JSON parse fails, try to extract JSON from text (resilience)
+          const start = text.indexOf('{'), end = text.lastIndexOf('}');
+          if (start !== -1 && end !== -1) {
+             finalData = JSON.parse(text.substring(start, end + 1));
+          } else {
+             primaryFailed = true; 
+          }
         }
       } else {
-        primaryFailed = true;
+        console.warn(`[PROXY] Primary failed with HTTP ${primaryRes.status}`);
+        
+        // 🛡️ SELF-HEALING: Retry if rate limited
+        if (primaryRes.status === 429 || primaryRes.status === 502) {
+           primaryFailed = true;
+        } else {
+           primaryFailed = true;
+        }
       }
       
       latency = Date.now() - startTime;

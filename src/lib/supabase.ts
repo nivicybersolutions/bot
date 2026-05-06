@@ -15,7 +15,25 @@ if (typeof window !== 'undefined') {
 
 export const supabase = createClient(
   supabaseUrl || 'https://placeholder.supabase.co', 
-  supabaseAnonKey || 'placeholder_key'
+  supabaseAnonKey || 'placeholder_key',
+  {
+    auth: {
+      persistSession: true,
+      autoRefreshToken: true,
+      detectSessionInUrl: true,
+      storage: window.localStorage
+    },
+    global: {
+      fetch: (url, options) => {
+        return Promise.race([
+          fetch(url, options),
+          new Promise<Response>((_, reject) => 
+            setTimeout(() => reject(new Error("MAINFRAME_TIMEOUT: The connection took too long to respond.")), 15000)
+          )
+        ]);
+      }
+    }
+  }
 );
 
 
