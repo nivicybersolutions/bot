@@ -33,13 +33,23 @@ const safeAuthParse = (str: string): any => {
 const isNoData = (data: any, keywords: string[]) => {
   if (!data) return true;
   
-  // Only treat error field as failure when it's a truthy non-false value (not error:false, error:null, error:0)
-  const errorVal = data?.error ?? data?.data?.error;
-  if (errorVal && errorVal !== false && errorVal !== null && errorVal !== 0) return true;
-  if (data?.status === false || data?.success === false) {
-    const msg = (data?.message || data?.error || '').toLowerCase();
-    // Only mark as no-data if the message explicitly says so
-    if (msg.includes('not found') || msg.includes('no data') || msg.includes('does not exist') || msg.includes('no result')) return true;
+  // 🛡️ ENHANCED ERROR DETECTION
+  const errorVal = data?.error ?? data?.data?.error ?? data?.err;
+  // Only treat as error if it's a string that doesn't look like success, or a true boolean
+  if (errorVal !== undefined && errorVal !== null && errorVal !== false && errorVal !== 0 && errorVal !== '0' && errorVal !== 'null' && errorVal !== 'none' && errorVal !== '') {
+    // If it's a string, check if it's a "success" message disguised as an error key
+    if (typeof errorVal === 'string') {
+      const lowErr = errorVal.toLowerCase();
+      if (!lowErr.includes('success') && !lowErr.includes('ok') && !lowErr.includes('true')) return true;
+    } else {
+      return true;
+    }
+  }
+
+  if (data?.status === false || data?.success === false || data?.status === 'error' || data?.status === 'failed') {
+    const msg = (data?.message || data?.error || data?.results || '').toLowerCase();
+    // Only mark as no-data if the message explicitly implies failure/missing
+    if (msg.includes('not found') || msg.includes('no data') || msg.includes('does not exist') || msg.includes('no result') || msg.includes('failed')) return true;
   }
 
   const str = JSON.stringify(data).toLowerCase();
@@ -50,7 +60,8 @@ const isNoData = (data: any, keywords: string[]) => {
   const safeKeywords = keywords.filter(k => 
     k.toLowerCase() !== 'error' && 
     k.toLowerCase() !== 'failed' &&
-    k.toLowerCase() !== 'invalid'
+    k.toLowerCase() !== 'invalid' &&
+    k.toLowerCase() !== 'false'
   );
   const markers = [...safeKeywords, 'not available', 'no information found', '[]', '{}'];
   return markers.some(k => str.includes(k.toLowerCase()));
@@ -112,13 +123,17 @@ const resolveBody = (template: string | null, input: string, apiKey: string | nu
 };
 
 const buildHeaders = (baseHeaders: any, authType: string | null, key: string | null) => {
+  const randomIp = `1.1.${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}`;
   return {
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36',
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
     'Accept': 'application/json, text/plain, */*',
     'Accept-Language': 'en-US,en;q=0.9',
-    'sec-ch-ua': '"Not A(Brand";v="99", "Google Chrome";v="121", "Chromium";v="121"',
+    'sec-ch-ua': '"Chromium";v="122", "Not(A:Brand";v="24", "Google Chrome";v="122"',
     'sec-ch-ua-mobile': '?0',
     'sec-ch-ua-platform': '"Windows"',
+    'X-Forwarded-For': randomIp,
+    'X-Real-IP': randomIp,
+    'Client-IP': randomIp,
     ...(authType === 'bearer' && key ? { 'Authorization': `Bearer ${key}` } : {}),
     ...(authType === 'apikey' && key ? { 'apikey': key } : {}),
     ...(authType === 'x-api-key' && key ? { 'X-API-Key': key } : {}),
@@ -154,6 +169,9 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
     const primaryUrl = buildFinalUrl(node.url, node.key, node.base_url, node.node_type, node.key_param || 'key', node.input_param || 'term', input);
     const primaryHeaders = buildHeaders(node.headers, node.auth_type, node.key);
     const primaryBody = resolveBody(node.body_template, input, node.key);
+    
+    console.log(`[PROXY] Handshake established with node: ${node.name}`);
+    console.log(`[PROXY] Target Vector: ${primaryUrl.split('?')[0]} (Params masked)`);
     
     let finalData: any = null;
     let shouldChargeCredits = true;
