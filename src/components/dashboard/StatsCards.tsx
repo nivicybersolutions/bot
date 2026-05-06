@@ -5,6 +5,7 @@ import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/contexts/AuthContext";
 
 export function StatsCards() {
+
   const { user, profile } = useAuth();
   const [liveStats, setLiveStats] = useState([
     { label: "Total Searches", value: "...", change: "---", up: true, icon: Search, sparkline: [0, 0, 0, 0, 0, 0, 0] },

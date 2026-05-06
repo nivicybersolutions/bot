@@ -55,6 +55,7 @@ interface SearchResult {
 }
 
 export function DashboardLayout() {
+
   const location = useLocation();
   const navigate = useNavigate();
   const [isLeftOpen, setIsLeftOpen] = useState(false);

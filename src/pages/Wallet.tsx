@@ -1,3 +1,4 @@
+import { useAppRefresh } from '@/hooks/useAppRefresh';
 import { useAuth } from "@/contexts/AuthContext";
 import { useState, useEffect } from "react";
 import { Wallet as WalletIcon, Plus, ArrowDown, ArrowUp, RefreshCw, Zap, ShieldCheck, CreditCard, Sparkles, Gift, Loader2 } from "lucide-react";
@@ -18,6 +19,9 @@ const subscriptionPlans = [
 ];
 
 const WalletPage = () => {
+  const lastRefreshed = useAppRefresh();
+
+
   const { profile, fetchProfile } = useAuth();
   const [activeTab, setActiveTab] = useState<'recharge' | 'subscription'>('recharge');
   const [isProcessing, setIsProcessing] = useState(false);
@@ -49,7 +53,7 @@ const WalletPage = () => {
       setFetchingHistory(false);
     };
     fetchHistory();
-  }, [profile?.id]);
+  }, [profile?.id, lastRefreshed]);
 
   const handlePayment = async (plan: any) => {
     if (!profile?.id) {

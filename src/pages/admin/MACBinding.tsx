@@ -1,3 +1,5 @@
+import { useAppRefresh } from '@/hooks/useAppRefresh';
+import { useAuth } from '@/contexts/AuthContext';
 import { useState, useEffect } from "react";
 import { 
   MonitorSmartphone, CheckCircle, XCircle, AlertTriangle, 
@@ -9,6 +11,9 @@ import { toast } from "sonner";
 import { motion, AnimatePresence } from "framer-motion";
 
 const MACBinding = () => {
+  const lastRefreshed = useAppRefresh();
+
+
   const [requests, setRequests] = useState<any[]>([]);
   const [bindings, setBindings] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -90,7 +95,7 @@ const MACBinding = () => {
 
   useEffect(() => {
     refreshAll();
-  }, []);
+  }, [lastRefreshed]);
 
   const resolveRequest = async (requestId: string, userId: string, status: 'approved' | 'rejected') => {
     const toastId = toast.loading(`${status === 'approved' ? 'CLEARING' : 'REJECTING'} HARDWARE BINDING...`);

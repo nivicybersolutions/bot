@@ -1,3 +1,4 @@
+import { useAppRefresh } from '@/hooks/useAppRefresh';
 import { useNavigate } from "react-router-dom";
 import { Car, ChevronRight } from "lucide-react";
 import { motion } from "framer-motion";
@@ -13,6 +14,8 @@ const STATIC_SUBMODULES = [
 ];
 
 const VehicleIntel = () => {
+  const lastRefreshed = useAppRefresh();
+
   const navigate = useNavigate();
   const { hasAccess } = useAccessControl();
   const [subModules, setSubModules] = useState<any[]>(STATIC_SUBMODULES);
@@ -34,7 +37,7 @@ const VehicleIntel = () => {
       }
     };
     fetchSubModules();
-  }, []);
+  }, [lastRefreshed]);
 
   if (!hasAccess("vehicle")) return null;
 

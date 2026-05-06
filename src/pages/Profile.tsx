@@ -6,11 +6,14 @@ import { supabase } from "@/lib/supabase";
 import avatar from "@/assets/avatar.png";
 
 const Profile = () => {
+
   const { user, profile, updateProfile } = useAuth();
   const [isEditing, setIsEditing] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [updateModal, setUpdateModal] = useState<{isOpen: boolean; field: string}>({ isOpen: false, field: 'phone' });
   const [updateRequest, setUpdateRequest] = useState({ newValue: "", reason: "" });
+  const [passwords, setPasswords] = useState({ new: "", confirm: "" });
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
 
   // Local state for editable fields
   const [formData, setFormData] = useState({
@@ -39,6 +42,25 @@ const Profile = () => {
       toast.error(error.message || "Failed to update profile");
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handlePasswordChange = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!passwords.new) return toast.error("Please enter a new password.");
+    if (passwords.new !== passwords.confirm) return toast.error("Passwords do not match.");
+    if (passwords.new.length < 6) return toast.error("Password must be at least 6 characters.");
+    
+    setIsChangingPassword(true);
+    try {
+      const { error } = await supabase.auth.updateUser({ password: passwords.new });
+      if (error) throw error;
+      toast.success("Password updated successfully.");
+      setPasswords({ new: "", confirm: "" });
+    } catch (err: any) {
+      toast.error(err.message || "Failed to update password.");
+    } finally {
+      setIsChangingPassword(false);
     }
   };
 
@@ -109,7 +131,7 @@ const Profile = () => {
   return (
     <div className="space-y-6 w-full h-full max-w-5xl mx-auto">
       <div className="flex items-center justify-between mb-2">
-        <h2 className="text-xl font-bold tracking-[0.2em] uppercase text-white drop-shadow-[0_0_10px_rgba(255,255,255,0.3)]">Athentication Profile</h2>
+        <h2 className="text-xl font-bold tracking-[0.2em] uppercase text-white drop-shadow-[0_0_10px_rgba(255,255,255,0.3)]">User Profile</h2>
         {!isEditing ? (
           <button 
             onClick={() => setIsEditing(true)}
@@ -198,21 +220,38 @@ const Profile = () => {
         <div className="glass-panel rounded-[2.5rem] p-8 md:p-10 border border-white/5 relative overflow-hidden">
           <div className="flex items-center gap-3 mb-6">
             <Lock className="w-4 h-4 text-primary" />
-            <h3 className="text-sm font-bold text-white uppercase tracking-widest">Security Credentials</h3>
+            <h3 className="text-sm font-bold text-white uppercase tracking-widest">Password Settings</h3>
           </div>
           
-          <form className="grid grid-cols-1 md:grid-cols-2 gap-6" onSubmit={(e) => e.preventDefault()}>
-            <div className="space-y-2">
-              <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest ml-1">Current Password</label>
-              <input type="password" placeholder="••••••••" className="w-full bg-black/40 rounded-2xl px-4 py-3.5 text-xs text-white placeholder:text-muted-foreground/20 border border-white/10 outline-none focus:border-primary/50 transition-all" />
-            </div>
+          <form className="grid grid-cols-1 md:grid-cols-2 gap-6" onSubmit={handlePasswordChange}>
             <div className="space-y-2">
               <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest ml-1">New Password</label>
-              <input type="password" placeholder="••••••••" className="w-full bg-black/40 rounded-2xl px-4 py-3.5 text-xs text-white placeholder:text-muted-foreground/20 border border-white/10 outline-none focus:border-primary/50 transition-all" />
+              <input 
+                type="password" 
+                value={passwords.new}
+                onChange={(e) => setPasswords({ ...passwords, new: e.target.value })}
+                placeholder="••••••••" 
+                className="w-full bg-black/40 rounded-2xl px-4 py-3.5 text-xs text-white placeholder:text-muted-foreground/20 border border-white/10 outline-none focus:border-primary/50 transition-all" 
+              />
+            </div>
+            <div className="space-y-2">
+              <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest ml-1">Confirm Password</label>
+              <input 
+                type="password" 
+                value={passwords.confirm}
+                onChange={(e) => setPasswords({ ...passwords, confirm: e.target.value })}
+                placeholder="••••••••" 
+                className="w-full bg-black/40 rounded-2xl px-4 py-3.5 text-xs text-white placeholder:text-muted-foreground/20 border border-white/10 outline-none focus:border-primary/50 transition-all" 
+              />
             </div>
             <div className="md:col-span-2 flex justify-end">
-              <button type="button" className="bg-[#B0E4CC]/10 text-[#B0E4CC] border border-[#B0E4CC]/30 px-6 py-3 rounded-2xl font-bold text-[10px] uppercase tracking-widest hover:bg-[#B0E4CC]/20 transition-all">
-                Cycle Auth Key
+              <button 
+                type="submit" 
+                disabled={isChangingPassword}
+                className="bg-[#B0E4CC]/10 text-[#B0E4CC] border border-[#B0E4CC]/30 px-6 py-3 rounded-2xl font-bold text-[10px] uppercase tracking-widest hover:bg-[#B0E4CC]/20 transition-all disabled:opacity-50"
+              >
+                {isChangingPassword ? <RefreshCcw className="w-3 h-3 animate-spin inline mr-2" /> : null}
+                Change Password
               </button>
             </div>
           </form>

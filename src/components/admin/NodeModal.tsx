@@ -3,6 +3,7 @@ import { X, Save, Globe, Key, Database, Zap } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { supabase } from "@/lib/supabase";
 
 export interface NodeConfig {
   id?: string;
@@ -47,6 +48,19 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
   const [formData, setFormData] = useState<NodeConfig>(DEFAULT_NODE_FORM);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [dbModules, setDbModules] = useState<any[]>([]);
+  const [dbSubModules, setDbSubModules] = useState<any[]>([]);
+
+  const fetchDatabaseData = async () => {
+    try {
+      const { data: mData } = await supabase.from('modules').select('*');
+      if (mData) setDbModules(mData);
+      const { data: smData } = await supabase.from('sub_modules').select('*');
+      if (smData) setDbSubModules(smData);
+    } catch (err) {
+      console.error("Failed to fetch registry data", err);
+    }
+  };
 
   useEffect(() => {
     if (isOpen) {
@@ -56,6 +70,7 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
         setFormData(DEFAULT_NODE_FORM);
       }
       setError(null);
+      fetchDatabaseData();
     }
     // Explicitly removed initialData from dependencies to prevent overwriting unsaved changes if the parent re-renders
   }, [isOpen]);
@@ -156,23 +171,41 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
                   </div>
                   <div className="space-y-2">
                     <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Category / Module</label>
-                    <Input 
+                    <select 
                       value={formData.module} 
-                      onChange={e => updateField('module', e.target.value)}
-                      className="bg-white/[0.03] border-white/10 h-11 text-xs rounded-xl focus:ring-1 focus:ring-primary/50 transition-all" 
-                      placeholder="e.g. PHONE INTELLIGENCE" 
+                      onChange={e => {
+                        updateField('module', e.target.value);
+                        updateField('action', ''); // Reset action when module changes
+                      }}
+                      className="w-full bg-white/[0.03] border border-white/10 rounded-xl h-11 px-4 text-xs text-white uppercase font-black outline-none focus:ring-1 focus:ring-primary/50 transition-all"
                       required
-                    />
+                    >
+                      <option value="" className="bg-[#0d0d12]">SELECT MODULE</option>
+                      {dbModules.map(m => (
+                        <option key={m.id} value={m.label.toUpperCase()} className="bg-[#0d0d12]">{m.label.toUpperCase()}</option>
+                      ))}
+                    </select>
                   </div>
                   <div className="space-y-2">
-                    <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Specific Action</label>
-                    <Input 
+                    <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Specific Action (Sub-Module)</label>
+                    <select 
                       value={formData.action} 
                       onChange={e => updateField('action', e.target.value)}
-                      className="bg-white/[0.03] border-white/10 h-11 text-xs rounded-xl focus:ring-1 focus:ring-primary/50 transition-all" 
-                      placeholder="e.g. GST Lookup" 
+                      className="w-full bg-white/[0.03] border border-white/10 rounded-xl h-11 px-4 text-xs text-white uppercase font-black outline-none focus:ring-1 focus:ring-primary/50 transition-all"
                       required
-                    />
+                      disabled={!formData.module}
+                    >
+                      <option value="" className="bg-[#0d0d12]">SELECT SUB-MODULE</option>
+                      {dbSubModules
+                        .filter(sm => {
+                           if (!formData.module) return true;
+                           const parentMod = dbModules.find(m => m.label.toUpperCase() === formData.module);
+                           return parentMod ? sm.module_id === parentMod.id : true;
+                        })
+                        .map(sm => (
+                        <option key={sm.id} value={sm.label.toUpperCase()} className="bg-[#0d0d12]">{sm.label}</option>
+                      ))}
+                    </select>
                   </div>
                   <div className="space-y-2">
                     <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Credit Cost (Per Request)</label>

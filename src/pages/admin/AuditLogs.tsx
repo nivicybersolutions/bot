@@ -1,3 +1,5 @@
+import { useAppRefresh } from '@/hooks/useAppRefresh';
+import { useAuth } from '@/contexts/AuthContext';
 import { useState, useEffect, useMemo } from "react";
 import { FileText, Search, User, LogIn, AlertTriangle, Key, Loader2, CheckCircle, XCircle, Database, Shield, Globe, Clock, ArrowUpRight, Activity, Zap } from "lucide-react";
 import { supabase } from "@/lib/supabase";
@@ -36,6 +38,9 @@ interface TransformedLog {
 const iconMap = { search: Search, login: LogIn, alert: AlertTriangle, api: Key };
 
 const AuditLogs = () => {
+  const lastRefreshed = useAppRefresh();
+
+
   const [liveLogs, setLiveLogs] = useState<TransformedLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -110,7 +115,7 @@ const AuditLogs = () => {
       controller.abort();
       clearInterval(interval);
     };
-  }, []);
+  }, [lastRefreshed]);
 
   const syncCode = useMemo(() => Math.random().toString(36).substring(7).toUpperCase(), []);
   

@@ -46,6 +46,7 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType>({} as AuthContextType);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<DatabaseProfile | null>(null);
   const [permissions, setPermissions] = useState<Record<string, boolean> | null>(null);
@@ -181,33 +182,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     let isSubMounted = true;
     let lastUpdateTime = 0;
+    let channel: any = null;
 
-    const channel = supabase
-      .channel(`profile-updates-${user.id}`)
-      .on(
-        'postgres_changes',
-        {
-          event: 'UPDATE',
-          schema: 'public',
-          table: 'profiles',
-          filter: `id=eq.${user.id}`
-        },
-        (payload) => {
-          if (!isSubMounted) return;
-          console.log('[AUTH] Live Profile Update Received: user_id:', payload.new?.id);
-          // Throttle updates to prevent race conditions from rapid successive events
-          const now = Date.now();
-          if (now - lastUpdateTime > 300) {
-            lastUpdateTime = now;
-            setProfile(prev => prev ? { ...prev, ...payload.new, is_admin: prev.is_admin } : (payload.new as DatabaseProfile));
+    const setupSubscription = () => {
+      if (channel) {
+        supabase.removeChannel(channel);
+      }
+      channel = supabase
+        .channel(`profile-updates-${user.id}`)
+        .on(
+          'postgres_changes',
+          {
+            event: 'UPDATE',
+            schema: 'public',
+            table: 'profiles',
+            filter: `id=eq.${user.id}`
+          },
+          (payload) => {
+            if (!isSubMounted) return;
+            console.log('[AUTH] Live Profile Update Received: user_id:', payload.new?.id);
+            // Throttle updates to prevent race conditions from rapid successive events
+            const now = Date.now();
+            if (now - lastUpdateTime > 300) {
+              lastUpdateTime = now;
+              setProfile(prev => prev ? { ...prev, ...payload.new, is_admin: prev.is_admin } : (payload.new as DatabaseProfile));
+            }
           }
-        }
-      )
-      .subscribe();
+        )
+        .subscribe();
+    };
+
+    setupSubscription();
 
     return () => {
       isSubMounted = false;
-      supabase.removeChannel(channel);
+      if (channel) supabase.removeChannel(channel);
     };
   }, [user?.id]);
   const logout = useCallback(async () => {
@@ -303,9 +312,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     };
 
-    const handleVisibilityChange = () => {
+    const handleVisibilityChange = async () => {
       if (!document.hidden) {
         handleActivity();
+        const { data: { session }, error } = await supabase.auth.getSession();
+        if (session?.user && !error) {
+           refreshProfile();
+        }
       }
     };
 

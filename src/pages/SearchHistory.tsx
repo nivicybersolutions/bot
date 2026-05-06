@@ -1,3 +1,4 @@
+import { useAppRefresh } from '@/hooks/useAppRefresh';
 import { useState, useEffect } from "react";
 import { Clock, CheckCircle, XCircle, Filter, History as HistoryIcon, Search, Loader2 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -64,6 +65,9 @@ const maskTarget = (query: string) => {
 }
 
 const SearchHistory = () => {
+  const lastRefreshed = useAppRefresh();
+
+
   const { user, profile } = useAuth();
   const [history, setHistory] = useState<HistoryRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -94,7 +98,7 @@ const SearchHistory = () => {
 
   useEffect(() => {
     fetchHistory();
-  }, []);
+  }, [lastRefreshed]);
 
   return (
     <div className="space-y-6 w-full h-full pb-20 no-scrollbar animate-fade-in overflow-y-auto pr-1">

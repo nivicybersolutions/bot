@@ -1,3 +1,5 @@
+import { useAppRefresh } from '@/hooks/useAppRefresh';
+import { useAuth } from '@/contexts/AuthContext';
 import { useState, useEffect, useMemo } from "react";
 import { Plus, Trash2, Save, Cpu, Layers, Layout, ChevronRight, Search, Type, Palette, Globe, Shield, Box, Smartphone, Hash, Database, Zap, ArrowLeft, Loader2, Mail, Phone, Car, Building2, Wrench, Edit2, X } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -59,6 +61,9 @@ interface SubModule {
 }
 
 const AddModules = () => {
+  const lastRefreshed = useAppRefresh();
+
+
   const navigate = useNavigate();
   const [modules, setModules] = useState<Module[]>([]);
   const [subModules, setSubModules] = useState<SubModule[]>([]);
@@ -103,7 +108,7 @@ const AddModules = () => {
       isMountedRef.current = false;
       clearInterval(interval);
     };
-  }, []);
+  }, [lastRefreshed]);
 
   const fetchData = async () => {
     setLoading(true);
@@ -219,7 +224,9 @@ const AddModules = () => {
   const handleDeleteModule = async (id: string) => {
     if (!confirm("De-register this parent module? ALL sub-modules will be lost.")) return;
     try {
-      await supabase.from('modules').delete().eq('id', id);
+      await supabase.from('sub_modules').delete().eq('module_id', id);
+      const { error } = await supabase.from('modules').delete().eq('id', id);
+      if (error) throw error;
       toast.success("Parent Module Terminated");
       fetchData();
     } catch (e: any) {

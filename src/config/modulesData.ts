@@ -4,7 +4,20 @@
 // on LevelAccessControl.tsx (HMR breaks when a component file exports
 // non-component values like this array).
 
-export const MODULES_DATA = [
+export interface SubModule {
+  id: string;
+  name: string;
+}
+
+export interface Module {
+  id: string;
+  iconName: string;
+  title: string;
+  desc: string;
+  subModules: SubModule[];
+}
+
+export const MODULES_DATA: Module[] = [
   {
     id: "phone",
     iconName: "Phone",
@@ -72,16 +85,16 @@ export const MODULES_DATA = [
     title: "Standalone Modules",
     desc: "Bypass typical dependencies and run ad-hoc scripts",
     subModules: [
-      { id: "std_aadhaar", name: "Aadhaar Card Lookup" },
-      { id: "std_family-member", name: "Family Member Details" },
-      { id: "std_ifsc", name: "IFSC Code Details" },
-      { id: "std_ip-geolocation", name: "IP Address Geolocation" },
-      { id: "std_imei", name: "IMEI Number Info" },
-      { id: "std_owner-mobile", name: "Check Owner Mobile Number" },
-      { id: "std_mobile-owner", name: "Mobile Number Owner Info" },
-      { id: "std_gst-details", name: "GST Number Details" },
-      { id: "std_pincode", name: "Pincode Lookup" },
-      { id: "std_cnic", name: "CNIC Lookup" },
+      { id: "standalone_aadhaar", name: "Aadhaar Card Lookup" },
+      { id: "standalone_family-member", name: "Family Member Details" },
+      { id: "standalone_ifsc", name: "IFSC Code Details" },
+      { id: "standalone_ip-geolocation", name: "IP Address Geolocation" },
+      { id: "standalone_imei", name: "IMEI Number Info" },
+      { id: "standalone_owner-mobile", name: "Check Owner Mobile Number" },
+      { id: "standalone_mobile-owner", name: "Mobile Number Owner Info" },
+      { id: "standalone_gst-details", name: "GST Number Details" },
+      { id: "standalone_pincode", name: "Pincode Lookup" },
+      { id: "standalone_cnic", name: "CNIC Lookup" },
     ],
   },
 ];

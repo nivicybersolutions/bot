@@ -1,3 +1,4 @@
+import { useAppRefresh } from '@/hooks/useAppRefresh';
 import { useNavigate } from "react-router-dom";
 import { Cpu, ChevronRight } from "lucide-react";
 import { motion } from "framer-motion";
@@ -13,6 +14,8 @@ const STATIC_SUBMODULES = [
 ];
 
 const IntelModules = () => {
+  const lastRefreshed = useAppRefresh();
+
   const navigate = useNavigate();
   const { hasAccess } = useAccessControl();
   const [subModules, setSubModules] = useState<any[]>(STATIC_SUBMODULES);
@@ -34,7 +37,7 @@ const IntelModules = () => {
       }
     };
     fetchSubModules();
-  }, []);
+  }, [lastRefreshed]);
 
   if (!hasAccess("modules")) return null;
 

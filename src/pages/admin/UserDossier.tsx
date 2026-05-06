@@ -1,3 +1,5 @@
+import { useAppRefresh } from '@/hooks/useAppRefresh';
+import { useAuth } from '@/contexts/AuthContext';
 import { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { 
@@ -44,6 +46,9 @@ interface Transaction {
 }
 
 const UserDossier = () => {
+  const lastRefreshed = useAppRefresh();
+
+
   const { userId } = useParams();
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
@@ -138,7 +143,7 @@ const UserDossier = () => {
 
   useEffect(() => {
     fetchData();
-  }, [userId]);
+  }, [userId, lastRefreshed]);
 
   const generatePDF = () => {
     if (!user) return;

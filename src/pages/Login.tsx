@@ -1,3 +1,4 @@
+import { useAppRefresh } from '@/hooks/useAppRefresh';
 import { useState, useEffect, useRef } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { Mail, Lock, Eye, EyeOff, RefreshCcw, User, Phone, Briefcase, GraduationCap, Shield, Upload, CheckCircle2, ArrowRight, ArrowLeft } from "lucide-react";
@@ -12,6 +13,9 @@ import logo from "@/assets/logo.png";
 type AuthMode = "login" | "register" | "forgot" | "reset";
 
 const Login = () => {
+  const lastRefreshed = useAppRefresh();
+
+
   const [mode, setMode] = useState<AuthMode>("login");
   const [step, setStep] = useState(1);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -52,7 +56,7 @@ const Login = () => {
     if (searchParams.get("mode") === "reset" || window.location.hash.includes("type=recovery")) {
       setMode("reset");
     }
-  }, []);
+  }, [lastRefreshed]);
 
   // Redirect if already authenticated - WITH STRICT OTP ENFORCEMENT
   useEffect(() => {

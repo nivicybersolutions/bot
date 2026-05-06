@@ -1,3 +1,5 @@
+import { useAppRefresh } from '@/hooks/useAppRefresh';
+import { useAuth } from '@/contexts/AuthContext';
 import { useState, useEffect } from "react";
 import { Search, MoreVertical, Shield, ShieldAlert, Loader2, Plus, X, User, UserPlus, UserCheck, ShieldCheck, Trash2, Ban, Edit2, Key, Database, Eye, EyeOff, Phone, Mail, Building2, Zap, ChevronRight } from "lucide-react";
 import {
@@ -12,6 +14,9 @@ import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
 
 const UserManagement = () => {
+  const lastRefreshed = useAppRefresh();
+
+
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<'subjects' | 'admins'>('subjects');
   const [activeLevel, setActiveLevel] = useState<number | 'all'>('all');

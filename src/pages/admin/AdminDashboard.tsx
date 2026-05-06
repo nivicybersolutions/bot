@@ -1,3 +1,4 @@
+import { useAppRefresh } from '@/hooks/useAppRefresh';
 import { useState, useEffect } from "react";
 import { Users, Clock, Wallet, Activity, AlertTriangle, CheckCircle, XCircle, Loader2, Database, TrendingUp, BarChart3, Shield, Edit2, Save, X, Eye, Mail, User, Upload, ShieldAlert, Zap, ArrowUpRight, Layers, Search } from "lucide-react";
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis, Cell, PieChart, Pie, Legend, ComposedChart, Line, Area, AreaChart } from "recharts";
@@ -58,6 +59,7 @@ const CustomTooltip = ({ active, payload, label }: any) => {
 };
 
 const AdminDashboard = () => {
+  const lastRefreshed = useAppRefresh();
   const [isLoading, setIsLoading] = useState(true);
   const [liveStats, setLiveStats] = useState({
     items: initialStats,
@@ -278,16 +280,8 @@ const AdminDashboard = () => {
   };
 
   useEffect(() => {
-    let isMounted = true;
-    const interval = setInterval(() => {
-      if (isMounted) fetchData();
-    }, 15000);
     fetchData();
-    return () => {
-      isMounted = false;
-      clearInterval(interval);
-    };
-  }, []);
+  }, [lastRefreshed]);
 
   const handleApprove = async (id: string, name: string) => {
     try {

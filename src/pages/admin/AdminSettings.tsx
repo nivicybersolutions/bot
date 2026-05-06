@@ -1,3 +1,4 @@
+import { useAppRefresh } from '@/hooks/useAppRefresh';
 import { useState, useEffect } from "react";
 import { Shield, Save, History, CheckCircle, RefreshCcw, Loader2, Eye, Edit3 } from "lucide-react";
 import { motion } from "framer-motion";
@@ -36,6 +37,9 @@ const PolicyEditor = ({
   onTabChange,
   placeholder
 }: PolicyEditorProps) => {
+  const lastRefreshed = useAppRefresh();
+
+
   return (
     <div className="glass-panel-subtle p-6 bg-black/40 border border-white/5 rounded-[2rem] flex flex-col justify-between h-full">
       <div>
@@ -155,7 +159,7 @@ const AdminSettings = () => {
 
   useEffect(() => {
     fetchPoliciesAndLogs();
-  }, []);
+  }, [lastRefreshed]);
 
   const handleUpdatePolicy = async (key: string) => {
     const isTerms = key === "terms_and_conditions";

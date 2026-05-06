@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { useAppRefresh } from '@/hooks/useAppRefresh';
+import { useState, useEffect, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { ShieldCheck, Phone, Mail, Box, ArrowLeft, ChevronDown, ChevronUp, Car, Building2, Cpu, Save, Loader2, Smartphone, Shield, Globe, Database, Layers, Layout, Wrench, Zap, Hash } from "lucide-react";
 import { supabase } from "@/lib/supabase";
@@ -15,6 +16,9 @@ const PREDEFINED_ICONS: Record<string, any> = {
 };
 
 const DynamicIcon = ({ name, className }: { name: string; className?: string }) => {
+  const lastRefreshed = useAppRefresh();
+
+
   const IconComponent = PREDEFINED_ICONS[name] || Cpu;
   return <IconComponent className={className} />;
 };
@@ -31,15 +35,19 @@ const LevelAccessControl = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
+  const resolvedRef = useRef(false);
+
   useEffect(() => {
     let isMounted = true;
+    resolvedRef.current = false;
 
     // ── Failsafe: force loading=false after 8 s no matter what ────────
     // After a page reload (triggered by Vite HMR), the SIGNED_IN event
     // fires fetchProfile which hits hardware detection in parallel.
     // That can stall the Supabase calls here and keep loading forever.
     const failsafe = setTimeout(() => {
-      if (!isMounted) return;
+      if (!isMounted || resolvedRef.current) return;
+      resolvedRef.current = true;
       console.warn("[ACCESS] Fetch timeout — falling back to static module data");
       setDynamicModules(
         MODULES_DATA.map(m => ({
@@ -74,42 +82,21 @@ const LevelAccessControl = () => {
         const dbModIds = new Set((mData || []).map(m => m.id));
         const finalModules = [...(mData || [])];
 
-        MODULES_DATA.forEach(sMod => {
-          if (!dbModIds.has(sMod.id)) {
-            finalModules.push({
-              id: sMod.id,
-              label: sMod.title,
-              icon_name: sMod.iconName,
-              sort_order: 999,
-            });
-          }
-        });
-
         const combined = finalModules.map(m => {
-          const staticMatch = MODULES_DATA.find(sm => sm.id === m.id);
           const dbSubs = (sData || []).filter(s => s.module_id === m.id);
-          const isDbModule = dbModIds.has(m.id);
-
-          let subModules: any[];
-          if (isDbModule) {
-            subModules = dbSubs.map(s => ({ ...s, access_key: s.access_key || s.id }));
-          } else {
-            const subMap = new Map<string, any>();
-            (staticMatch?.subModules || []).forEach(s =>
-              subMap.set(s.id, { ...s, access_key: s.id })
-            );
-            subModules = Array.from(subMap.values());
-          }
+          const subModules = dbSubs.map(s => ({ ...s, access_key: s.access_key || s.id }));
 
           return {
             ...m,
-            title: m.label || staticMatch?.title || m.id,
-            desc: staticMatch?.desc || `Dynamic Architecture Vector: ${m.id}`,
+            title: m.label || m.id,
+            desc: `Dynamic Architecture Vector: ${m.id}`,
             subModules,
           };
         });
 
-        if (isMounted) setDynamicModules(combined);
+        if (isMounted && !resolvedRef.current) {
+          setDynamicModules(combined);
+        }
 
         // 3. Fetch Permissions for this level
         const { data: rightsData } = await supabase
@@ -128,16 +115,21 @@ const LevelAccessControl = () => {
           });
         });
 
-        setAccessState(
-          rightsData?.permissions
-            ? { ...defaults, ...rightsData.permissions }
-            : defaults
-        );
+        if (!resolvedRef.current) {
+          setAccessState(
+            rightsData?.permissions
+              ? { ...defaults, ...rightsData.permissions }
+              : defaults
+          );
+        }
       } catch (err) {
         console.error("Infrastructure Handshake Failure:", err);
       } finally {
-        clearTimeout(failsafe);
-        if (isMounted) setLoading(false);
+        if (isMounted && !resolvedRef.current) {
+          resolvedRef.current = true;
+          clearTimeout(failsafe);
+          setLoading(false);
+        }
       }
     };
 

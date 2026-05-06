@@ -1,3 +1,4 @@
+import { useAppRefresh } from '@/hooks/useAppRefresh';
 import { useNavigate } from "react-router-dom";
 import { Phone, ChevronRight } from "lucide-react";
 import { motion } from "framer-motion";
@@ -18,6 +19,8 @@ const STATIC_SUBMODULES = [
 ];
 
 const PhoneIntel = () => {
+  const lastRefreshed = useAppRefresh();
+
   const navigate = useNavigate();
   const { hasAccess } = useAccessControl();
   const [subModules, setSubModules] = useState<any[]>(STATIC_SUBMODULES);
@@ -39,7 +42,7 @@ const PhoneIntel = () => {
       }
     };
     fetchSubModules();
-  }, []);
+  }, [lastRefreshed]);
   
   if (!hasAccess("phone")) return null;
 

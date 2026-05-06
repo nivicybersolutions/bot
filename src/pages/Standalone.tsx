@@ -1,3 +1,4 @@
+import { useAppRefresh } from '@/hooks/useAppRefresh';
 import { useNavigate } from "react-router-dom";
 import { Wrench, ChevronRight, Lock } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
@@ -21,6 +22,8 @@ const STATIC_SUBMODULES = [
 ];
 
 const Standalone = () => {
+  const lastRefreshed = useAppRefresh();
+
   const navigate = useNavigate();
   const { user, profile } = useAuth();
   const level = profile?.level ?? 1;
@@ -44,7 +47,7 @@ const Standalone = () => {
       }
     };
     fetchSubModules();
-  }, []);
+  }, [lastRefreshed]);
 
   if (!hasAccess("standalone")) return null;
 

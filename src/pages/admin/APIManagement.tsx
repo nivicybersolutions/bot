@@ -1,3 +1,5 @@
+import { useAppRefresh } from '@/hooks/useAppRefresh';
+import { useAuth } from '@/contexts/AuthContext';
 import { useState, useEffect, useMemo } from "react";
 import { 
   Zap, Search, Activity, Settings2, Plus, 
@@ -30,6 +32,9 @@ interface Node {
 }
 
 const APIManagement = () => {
+  const lastRefreshed = useAppRefresh();
+
+
   const [nodes, setNodes] = useState<Node[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
@@ -135,16 +140,8 @@ const APIManagement = () => {
   };
 
   useEffect(() => {
-    let isMounted = true;
-    const interval = setInterval(() => {
-      if (isMounted) fetchData();
-    }, 15000);
     fetchData();
-    return () => {
-      isMounted = false;
-      clearInterval(interval);
-    };
-  }, []);
+  }, [lastRefreshed]);
 
   const allModules = useMemo(() => {
     const base = apiModules.map(m => m.name.toUpperCase());

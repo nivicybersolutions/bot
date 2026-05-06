@@ -1,3 +1,5 @@
+import { useAppRefresh } from '@/hooks/useAppRefresh';
+import { useAuth } from '@/contexts/AuthContext';
 import { useState, useEffect, useMemo } from "react";
 import { 
   FileText, Download, TrendingUp, AlertCircle, ShieldCheck, 
@@ -95,6 +97,9 @@ const SectionHeader = ({ icon: Icon, title, subtitle, color = "text-primary" }: 
 );
 
 const Reports = () => {
+  const lastRefreshed = useAppRefresh();
+
+
   const [isExporting, setIsExporting] = useState(false);
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<any>(null);
@@ -373,7 +378,7 @@ const Reports = () => {
 
   useEffect(() => {
     fetchAllData();
-  }, []);
+  }, [lastRefreshed]);
 
   const downloadCSV = (rows: any[], filename: string) => {
     if (!rows.length) return;

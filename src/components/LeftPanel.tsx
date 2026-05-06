@@ -1,3 +1,4 @@
+import { useAppRefresh } from '@/hooks/useAppRefresh';
 import { useState, useEffect, useMemo } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
@@ -12,15 +13,10 @@ import { useAccessControl } from "@/hooks/useAccessControl";
 import logo from "@/assets/logo.png";
 import { Skeleton } from "@/components/ui/skeleton";
 import { supabase } from "@/lib/supabase";
+import { DynamicIcon } from "@/components/ui/DynamicIcon";
 
 const userNav = [
   { id: "dashboard", icon: LayoutDashboard, label: "Dashboard", path: "/dashboard" },
-  { id: "phone", icon: Phone, label: "Phone Intel", path: "/phone-intel", minLevel: 1 },
-  { id: "email", icon: Mail, label: "Email Intel", path: "/email-intel", minLevel: 1 },
-  { id: "vehicle", icon: Car, label: "Vehicle Intel", path: "/vehicle-intel", minLevel: 2 },
-  { id: "corporate", icon: Building2, label: "Corporate Intel", path: "/corporate-intel", minLevel: 3 },
-  { id: "modules", icon: Cpu, label: "Intel Modules", path: "/intel-modules", minLevel: 2 },
-  { id: "standalone", icon: Wrench, label: "Standalone", path: "/standalone", minLevel: 1 },
   { id: "history", icon: History, label: "History", path: "/search-history" },
   { id: "profile", icon: User, label: "Profile", path: "/profile" },
   { id: "wallet", icon: Wallet, label: "Wallet", path: "/wallet" },
@@ -41,15 +37,49 @@ const adminNav = [
 ];
 
 export function LeftPanel() {
+  const lastRefreshed = useAppRefresh();
+
+
   const location = useLocation();
   const navigate = useNavigate();
   const { user, profile, logout, isLoading: authLoading } = useAuth();
   const { hasAccess } = useAccessControl();
   const isAdminRoute = location.pathname.startsWith("/admin");
-  const navItems = isAdminRoute ? adminNav : userNav;
+  const [dynamicUserNav, setDynamicUserNav] = useState<any[]>(userNav);
+  const navItems = isAdminRoute ? adminNav : dynamicUserNav;
   const level = profile?.level ?? 1;
 
   const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    const fetchNav = async () => {
+      try {
+        const { data } = await supabase.from('modules').select('*').order('sort_order');
+        const top = [{ id: "dashboard", icon: LayoutDashboard, label: "Dashboard", path: "/dashboard" }];
+        const bottom = [
+          { id: "history", icon: History, label: "History", path: "/search-history" },
+          { id: "profile", icon: User, label: "Profile", path: "/profile" },
+          { id: "wallet", icon: Wallet, label: "Wallet", path: "/wallet" },
+        ];
+        
+        let dynamicModules: any[] = [];
+        if (data && data.length > 0) {
+           dynamicModules = data.map(m => ({
+             id: m.id,
+             icon_name: m.icon_name,
+             label: m.label,
+             path: m.path,
+             minLevel: m.min_level || 1
+           }));
+        }
+        
+        setDynamicUserNav([...top, ...dynamicModules, ...bottom]);
+      } catch (e) {
+         console.warn("Could not fetch dynamic modules for navigation, falling back to static base");
+      }
+    };
+    if (!isAdminRoute) fetchNav();
+  }, [isAdminRoute]);
 
   useEffect(() => {
     // Synchronize skeleton timing with dashboard
@@ -57,7 +87,7 @@ export function LeftPanel() {
       setIsLoading(false);
     }, 100);
     return () => clearTimeout(timer);
-  }, []);
+  }, [lastRefreshed]);
 
   const [healthStatus, setHealthStatus] = useState<'healthy' | 'degraded' | 'down'>('healthy');
   const currencySymbol = useMemo(() => {
@@ -69,7 +99,7 @@ export function LeftPanel() {
     } catch {
       return '₹';
     }
-  }, []);
+  }, [lastRefreshed]);
 
   useEffect(() => {
     const checkHealth = async () => {
@@ -95,7 +125,7 @@ export function LeftPanel() {
       clearInterval(interval);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, []);
+  }, [lastRefreshed]);
 
   const handleLogout = async () => {
     await logout();
@@ -168,7 +198,11 @@ export function LeftPanel() {
                         : "text-secondary-foreground hover:bg-secondary hover:text-foreground"
                     }`}
                   >
-                    <item.icon className={`w-3.5 h-3.5 flex-shrink-0 ${isActive ? "text-background" : ""}`} />
+                    {item.icon ? (
+                       <item.icon className={`w-3.5 h-3.5 flex-shrink-0 ${isActive ? "text-background" : ""}`} />
+                    ) : (
+                       <DynamicIcon name={item.icon_name} className={`w-3.5 h-3.5 flex-shrink-0 ${isActive ? "text-background" : ""}`} />
+                    )}
                     <span>{item.label}</span>
                   </Link>
                 </motion.div>

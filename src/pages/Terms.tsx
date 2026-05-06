@@ -1,3 +1,4 @@
+import { useAppRefresh } from '@/hooks/useAppRefresh';
 import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
@@ -23,6 +24,8 @@ By accessing or using the Cyber Chitragupta platform (the "Platform"), owned and
 The Platform, including its software, architecture, UI, design, text, animations, and proprietary databases, is the exclusive property of Nivi Cyber Solutions. You are granted a limited, revocable license to use the Platform in accordance with your verified tier.`;
 
 const Terms = () => {
+  const lastRefreshed = useAppRefresh();
+
   const [content, setContent] = useState<string>("");
   const [updatedAt, setUpdatedAt] = useState<string>("May 4, 2026");
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -60,7 +63,7 @@ const Terms = () => {
     };
 
     fetchTerms();
-  }, []);
+  }, [lastRefreshed]);
 
   return (
     <div className="min-h-screen flex items-center justify-center p-4 relative overflow-hidden bg-transparent selection:bg-primary/30">

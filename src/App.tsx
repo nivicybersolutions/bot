@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useState, useEffect } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Route, Routes, Navigate } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
@@ -53,7 +53,7 @@ import GlobalLoader from "@/components/GlobalLoader";
 
 const queryClient = new QueryClient();
 
-import { isSupabaseConnected } from "./lib/supabase";
+import { isSupabaseConnected, supabase } from "./lib/supabase";
 import { AlertCircle, Terminal, HelpCircle } from "lucide-react";
 
 import { useTheme } from "./hooks/useTheme";
@@ -92,6 +92,17 @@ const ProtectedGuard = ({ children }: { children: React.ReactNode }) => {
 
 const App = () => {
   const [isAppVisible, setIsAppVisible] = useState(false);
+
+  useEffect(() => {
+    const handleVisChange = () => {
+      if (document.visibilityState === 'visible') {
+        supabase.auth.getSession();
+        window.dispatchEvent(new Event('app-focus-refresh'));
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisChange);
+    return () => document.removeEventListener('visibilitychange', handleVisChange);
+  }, []);
 
   // Vercel Handshake Guard: Stop the blank screen, show high-clearance diagnostics
   if (!isSupabaseConnected) {
@@ -154,7 +165,7 @@ const App = () => {
               <GlobalBackground />
               <Toaster />
               <Sonner />
-              <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+              <BrowserRouter>
                 <Suspense fallback={<PageLoader />}>
                   <Routes>
                     <Route path="/" element={<Navigate to="/login" replace />} />

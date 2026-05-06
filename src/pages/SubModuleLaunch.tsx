@@ -102,7 +102,7 @@ const SubModuleLaunch = () => {
 
   // Pre-calculate action and cost from registry
   const resolvedAction = useMemo(() => {
-    if (dbSubModule) return dbSubModule.name;
+    if (dbSubModule) return dbSubModule.label || dbSubModule.name || dbSubModule.id;
 
     const allActionNames = Object.values(moduleEndpoints).flat();
     return allActionNames.find(name => 
@@ -140,24 +140,32 @@ const SubModuleLaunch = () => {
 
     try {
       // 1. Map URL Category to Admin Display Name
-      const categoryMap: Record<string, string> = {
-        "phone-intel": "PHONE INTELLIGENCE",
-        "vehicle-intel": "VEHICLE INTELLIGENCE",
-        "email-intel": "EMAIL INTELLIGENCE",
-        "corporate-intel": "CORPORATE INTELLIGENCE",
-        "intel-modules": "INTEL MODULES",
-        "standalone": "STANDALONE",
-        "admin-only": "ADMIN ONLY"
-      };
-      const categoryDisplayName = categoryMap[category || ""] || "";
+      let categoryDisplayName = "";
+      if (dbSubModule?.module_id) {
+         const { data: parentMod } = await supabase.from('modules').select('label').eq('id', dbSubModule.module_id).maybeSingle();
+         if (parentMod) categoryDisplayName = parentMod.label;
+      }
+      
+      if (!categoryDisplayName) {
+        const categoryMap: Record<string, string> = {
+          "phone-intel": "PHONE INTELLIGENCE",
+          "vehicle-intel": "VEHICLE INTELLIGENCE",
+          "email-intel": "EMAIL INTELLIGENCE",
+          "corporate-intel": "CORPORATE INTELLIGENCE",
+          "intel-modules": "INTEL MODULES",
+          "standalone": "STANDALONE",
+          "admin-only": "ADMIN ONLY"
+        };
+        categoryDisplayName = categoryMap[category || ""] || (category || "").replace(/-/g, ' ').toUpperCase();
+      }
 
       // 2. Resolve Secure Node configuration from Supabase
       const { data: node, error: nodeErr } = await supabase
         .from('api_nodes')
         .select('id, name')
         .eq('status', 'CONNECTED')
-        .eq('module', categoryDisplayName)
-        .eq('action', searchAction)
+        .ilike('module', categoryDisplayName)
+        .ilike('action', searchAction)
         .maybeSingle();
 
       if (nodeErr || !node?.id) {

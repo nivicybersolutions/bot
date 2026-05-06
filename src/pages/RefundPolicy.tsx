@@ -1,3 +1,4 @@
+import { useAppRefresh } from '@/hooks/useAppRefresh';
 import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
@@ -20,6 +21,8 @@ const fallbackRefundPolicy = `1. Cancellation Policy
 If you believe you have been incorrectly billed, you must contact Nivi Cyber Solutions support before initiating any chargebacks or payment disputes with your banking institution.`;
 
 const RefundPolicy = () => {
+  const lastRefreshed = useAppRefresh();
+
   const [content, setContent] = useState<string>("");
   const [updatedAt, setUpdatedAt] = useState<string>("May 4, 2026");
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -57,7 +60,7 @@ const RefundPolicy = () => {
     };
 
     fetchPolicy();
-  }, []);
+  }, [lastRefreshed]);
 
   return (
     <div className="min-h-screen flex items-center justify-center p-4 relative overflow-hidden bg-transparent selection:bg-primary/30">

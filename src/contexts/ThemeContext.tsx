@@ -1,3 +1,4 @@
+import { useAuth } from '@/contexts/AuthContext';
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { hexToHsl } from '@/lib/utils';
 import { supabase } from '@/lib/supabase';
@@ -35,6 +36,7 @@ interface ThemeContextType {
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export const ThemeProvider = ({ children }: { children: ReactNode }) => {
+
   const [theme, setTheme] = useState<Theme>(DEFAULT_THEME);
   const [previewTheme, setPreviewTheme] = useState<Theme | null>(null);
 

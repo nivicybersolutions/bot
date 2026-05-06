@@ -1,3 +1,5 @@
+import { useAppRefresh } from '@/hooks/useAppRefresh';
+import { useAuth } from '@/contexts/AuthContext';
 import { ChevronRight, Phone, Mail, Car, Building2, Cpu, Wrench } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
@@ -6,20 +8,13 @@ import { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
 import { DynamicIcon } from "../ui/DynamicIcon";
 
-// Static Fallback Data
-const STATIC_MODULES = [
-  { id: "phone", icon_name: "Phone", label: "Phone Intelligence", path: "/phone-intel", color: "text-primary", bg_color: "bg-primary/10" },
-  { id: "email", icon_name: "Mail", label: "Email Intelligence", path: "/email-intel", color: "text-info", bg_color: "bg-info/10" },
-  { id: "vehicle", icon_name: "Car", label: "Vehicle Intelligence", path: "/vehicle-intel", color: "text-success", bg_color: "bg-success/10" },
-  { id: "corporate", icon_name: "Building2", label: "Corporate Intelligence", path: "/corporate-intel", color: "text-warning", bg_color: "bg-warning/10" },
-  { id: "modules", icon_name: "Cpu", label: "Intel Modules", path: "/intel-modules", color: "text-info", bg_color: "bg-info/10" },
-  { id: "standalone", icon_name: "Wrench", label: "Standalone Modules", path: "/standalone", color: "text-muted-foreground", bg_color: "bg-secondary" },
-];
-
 export function ModuleCards() {
+  const lastRefreshed = useAppRefresh();
+
+
   const navigate = useNavigate();
   const { hasAccess } = useAccessControl();
-  const [modules, setModules] = useState<any[]>(STATIC_MODULES);
+  const [modules, setModules] = useState<any[]>([]);
   const [subCounts, setSubCounts] = useState<Record<string, number>>({});
 
   useEffect(() => {
@@ -28,9 +23,7 @@ export function ModuleCards() {
         const { data: mData } = await supabase.from('modules').select('*').order('sort_order');
         const { data: sData } = await supabase.from('sub_modules').select('module_id');
         
-        if (mData && mData.length > 0) {
-          setModules(mData);
-        }
+        setModules(mData || []);
 
         if (sData) {
           const counts: Record<string, number> = {};
@@ -40,11 +33,11 @@ export function ModuleCards() {
           setSubCounts(counts);
         }
       } catch (err) {
-        console.warn("[MODULES] Using static data. SQL Migration might be missing.");
+        console.warn("[MODULES] Failed to fetch data. SQL Migration might be missing.");
       }
     };
     fetchModules();
-  }, []);
+  }, [lastRefreshed]);
 
   return (
     <div>
