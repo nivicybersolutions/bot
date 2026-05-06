@@ -21,14 +21,14 @@ export const supabase = createClient(
       persistSession: true,
       autoRefreshToken: true,
       detectSessionInUrl: true,
-      storage: window.localStorage
+      storage: typeof window !== 'undefined' ? window.localStorage : undefined
     },
     global: {
       fetch: (url, options) => {
         return Promise.race([
           fetch(url, options),
           new Promise<Response>((_, reject) => 
-            setTimeout(() => reject(new Error("MAINFRAME_TIMEOUT: The connection took too long to respond.")), 15000)
+            setTimeout(() => reject(new Error("MAINFRAME_TIMEOUT: The connection took too long to respond.")), 30000)
           )
         ]);
       }

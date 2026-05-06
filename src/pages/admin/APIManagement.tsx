@@ -16,6 +16,7 @@ import { supabase } from "@/lib/supabase";
 import { NodeModal } from "@/components/admin/NodeModal";
 import { useModuleSync } from "@/hooks/useModuleSync";
 import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 
 // --- TYPES ---
 type NodeStatus = 'CONNECTED' | 'DISCONNECTED' | 'PENDING' | 'ERROR';
@@ -34,6 +35,7 @@ interface Node {
 
 const APIManagement = () => {
   useModuleSync();
+  const navigate = useNavigate();
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -101,7 +103,7 @@ const APIManagement = () => {
     // This prevents the auth-token lock hangs observed in production.
     if (!user) {
       toast.error("Session Expired: Re-authentication Required");
-      window.location.href = '/login';
+      navigate('/login', { replace: true });
       return;
     }
 
@@ -110,22 +112,28 @@ const APIManagement = () => {
     if (!payload.id) delete payload.id;
     if (payload.created_at) delete payload.created_at;
 
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 10000);
+
     try {
-      // 🛡️ RESILIENCE: Add a 10s timeout to the database handshake
-      const { data, error } = await Promise.race([
-        supabase
-          .from('api_nodes')
-          .upsert({
-            ...payload,
-            status: payload.status || 'CONNECTED',
-            latency: payload.latency || Math.floor(Math.random() * 100) + 20,
-            updated_at: new Date().toISOString()
-          }, { onConflict: 'id' })
-          .select(),
-        new Promise((_, reject) => setTimeout(() => reject(new Error("NETWORK_TIMEOUT: Mainframe connection lost.")), 10000))
-      ]) as any;
+      // 🛡️ RESILIENCE: Use AbortController for the database handshake
+      const { data, error } = await supabase
+        .from('api_nodes')
+        .upsert({
+          ...payload,
+          status: payload.status || 'CONNECTED',
+          latency: payload.latency ?? null, // Use null as sentinel for unknown latency
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'id' })
+        .select()
+        .abortSignal(controller.signal);
+
+      clearTimeout(timeoutId);
 
       if (error) {
+        if (error.message?.includes('abort')) {
+          throw new Error("NETWORK_TIMEOUT: Mainframe connection lost.");
+        }
         console.error('[APIManagement] Handshake Failed:', error);
         throw error;
       }

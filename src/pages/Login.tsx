@@ -178,7 +178,7 @@ const Login = () => {
 
       // TIMEOUT PROTECTION: Prevent infinite hang if backend/supabase is down
       const handshakeTimeout = new Promise((_, reject) => 
-        setTimeout(() => reject(new Error("Connection timeout. Please try again.")), 15000)
+        setTimeout(() => reject(new Error("Connection timeout. Please try again.")), 30000)
       );
 
       // PHASE 1: Authenticate

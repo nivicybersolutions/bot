@@ -94,28 +94,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const initAuth = async () => {
       try {
+        // 🛡️ PROTOCOL OPTIMIZATION: Only call getSession. 
+        // getUser is handled by checkSession to avoid lock contention.
         const { data: { session }, error } = await supabase.auth.getSession();
         if (error) throw error;
+        
         if (isMounted && session?.user) {
-          const { data: { user }, error: userError } = await supabase.auth.getUser();
-          if (userError || !user) throw userError || new Error("Session invalid");
-          await checkSession(user);
+          await checkSession(session.user);
+        } else if (isMounted) {
+          // No session, but we still need to stop loading
+          setIsLoading(false);
+          hasLoadedInitialSession = true;
         }
       } catch (err: any) {
         if (err.message?.includes('NODE_MISMATCH') || err.message?.includes('HARDWARE_BLOCKED')) {
           console.error("Auth Handshake Terminated: Hardware Protocol Violation");
-          // Only logout if not an admin (Admins have high-clearance bypass)
-          if (!profileRef.current?.is_admin) {
-            await logout();
-          }
+          await logout();
         } else {
-          console.warn("Auth Initial Handshake Slow or Offline");
+          console.warn("Auth Initial Handshake Slow or Offline:", err.message);
         }
       } finally {
-        if (isMounted) {
-          setIsLoading(false);
-          hasLoadedInitialSession = true;
-        }
         if (failSafeTimer) clearTimeout(failSafeTimer);
       }
     };
@@ -394,25 +392,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
 
         if (!deviceRecord) {
-          // BIND ON FIRST LOGIN: Entry doesn't exist yet
+          // BIND ON FIRST LOGIN
           console.log("[AUTH] New hardware node detected. Establishing binding...");
-          await supabase.from('devices').insert({
+          const { error: insertErr } = await supabase.from('devices').insert({
             user_id: userId,
             mac_address: currentHardwareId, 
             device_name: `Intelligence Node [${currentHardwareId.split('_')[2] || 'WEB'}]`,
             status: 'active'
           });
+          
+          if (insertErr) {
+            console.error("[AUTH] Device Registration Failure:", insertErr.message);
+            toast.error("Security Protocol Violation: Could not register hardware node.");
+            throw new Error("DEVICE_REG_FAILED");
+          }
         } else if (deviceRecord.status === 'blocked') {
           throw new Error("HARDWARE_BLOCKED: This node has been blacklisted by Central Command.");
         } else if (deviceRecord.mac_address !== currentHardwareId) {
-          // 🛡️ SOFT MISMATCH CHECK:
-          // If the record is the legacy 'SERVER_NODE' or if we are in production, 
-          // we allow one automatic upgrade if it's a first-time browser access.
+          // 🛡️ SOFT MISMATCH CHECK
           if (deviceRecord.mac_address === 'SERVER_NODE' || deviceRecord.mac_address === 'HW-SAFE-MODE-NODE') {
-             await supabase.from('devices').update({ mac_address: currentHardwareId }).eq('id', deviceRecord.id);
-             console.log("[AUTH] Hardware Identity Upgraded Successfully.");
+             const { error: upgradeErr } = await supabase.from('devices').update({ mac_address: currentHardwareId }).eq('id', deviceRecord.id);
+             
+             if (upgradeErr) {
+                console.error(`[AUTH] Hardware Identity Upgrade Failed [Device: ${deviceRecord.id}]:`, upgradeErr.message);
+                throw new Error("HW_UPGRADE_FAILED");
+             }
+             
+             console.log(`[AUTH] Hardware Identity Upgraded: Node ${deviceRecord.id} -> ${currentHardwareId}`);
+             // Audit log entry for tracking
+             await supabase.from('audit_logs').insert({
+                user_id: userId,
+                action: 'HW_IDENTITY_UPGRADE',
+                details: { device_id: deviceRecord.id, old: deviceRecord.mac_address, new: currentHardwareId }
+             }).catch(() => {});
           } else {
-             // For strict mode, we still throw, but we rely on the caller to handle it.
              console.warn(`[AUTH] NODE_MISMATCH: Unauthorized access attempt from ${currentHardwareId}`);
              throw new Error(`NODE_MISMATCH: Hardware binding mismatch.`);
           }

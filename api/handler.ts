@@ -35,9 +35,7 @@ const isNoData = (data: any, keywords: string[]) => {
   
   // 🛡️ ENHANCED ERROR DETECTION
   const errorVal = data?.error ?? data?.data?.error ?? data?.err;
-  // Only treat as error if it's a string that doesn't look like success, or a true boolean
   if (errorVal !== undefined && errorVal !== null && errorVal !== false && errorVal !== 0 && errorVal !== '0' && errorVal !== 'null' && errorVal !== 'none' && errorVal !== '') {
-    // If it's a string, check if it's a "success" message disguised as an error key
     if (typeof errorVal === 'string') {
       const lowErr = errorVal.toLowerCase();
       if (!lowErr.includes('success') && !lowErr.includes('ok') && !lowErr.includes('true')) return true;
@@ -48,22 +46,20 @@ const isNoData = (data: any, keywords: string[]) => {
 
   if (data?.status === false || data?.success === false || data?.status === 'error' || data?.status === 'failed') {
     const msg = (data?.message || data?.error || data?.results || '').toLowerCase();
-    // Only mark as no-data if the message explicitly implies failure/missing
     if (msg.includes('not found') || msg.includes('no data') || msg.includes('does not exist') || msg.includes('no result') || msg.includes('failed')) return true;
   }
 
-  const str = JSON.stringify(data).toLowerCase();
+  // Structural checks to avoid false positives with markers
   if (Array.isArray(data) && data.length === 0) return true;
+  if (typeof data === 'object' && data !== null && Object.keys(data).length === 0) return true;
   if (data?.data && Array.isArray(data.data) && data.data.length === 0) return true;
   if (data?.results && Array.isArray(data.results) && data.results.length === 0) return true;
-  
+
+  const str = JSON.stringify(data).toLowerCase();
   const safeKeywords = keywords.filter(k => 
-    k.toLowerCase() !== 'error' && 
-    k.toLowerCase() !== 'failed' &&
-    k.toLowerCase() !== 'invalid' &&
-    k.toLowerCase() !== 'false'
+    !['error', 'failed', 'invalid', 'false'].includes(k.toLowerCase())
   );
-  const markers = [...safeKeywords, 'not available', 'no information found', '[]', '{}'];
+  const markers = [...safeKeywords, 'not available', 'no information found'];
   return markers.some(k => str.includes(k.toLowerCase()));
 };
 
@@ -122,10 +118,15 @@ const resolveBody = (template: string | null, input: string, apiKey: string | nu
     .replace('{token}', safeKey);
 };
 
+const DEFAULT_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36';
+
 const buildHeaders = (baseHeaders: any, authType: string | null, key: string | null) => {
   const randomIp = `1.1.${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}`;
+  // Note: User-Agent should be updated quarterly or derived from process.env.PROXY_USER_AGENT
+  const userAgent = process.env.PROXY_USER_AGENT || DEFAULT_USER_AGENT;
+  
   return {
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+    'User-Agent': userAgent,
     'Accept': 'application/json, text/plain, */*',
     'Accept-Language': 'en-US,en;q=0.9',
     'sec-ch-ua': '"Chromium";v="122", "Not(A:Brand";v="24", "Google Chrome";v="122"',
@@ -187,7 +188,6 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
       const primaryRes = await fetch(primaryUrl, { 
         method,
         headers: {
-          // Only send Content-Type when there's actually a body — Cloudflare WAF blocks GET+Content-Type
           ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
           ...primaryHeaders
         },
@@ -196,30 +196,42 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
       });
       clearTimeout(timeout);
 
-      const text = await primaryRes.text().catch(() => "");
-      console.log(`[PROXY] Raw Payload from ${node.name}: ${text.substring(0, 500)}`);
+      let text = "";
+      try {
+        text = await primaryRes.text();
+      } catch (readErr: any) {
+        console.error(`[HANDLER] Failed to read response body: ${readErr.message}`);
+      }
+
+      // Redact sensitive data from logs
+      const logPreview = text.length > 0 ? `Length: ${text.length}b, Type: ${primaryRes.headers.get('content-type')}` : "Empty body";
+      console.log(`[PROXY] Response from ${node.name}: HTTP ${primaryRes.status} (${logPreview})`);
 
       if (primaryRes.ok) {
         try { 
           finalData = JSON.parse(text); 
         } catch { 
-          // If JSON parse fails, try to extract JSON from text (resilience)
-          const start = text.indexOf('{'), end = text.lastIndexOf('}');
-          if (start !== -1 && end !== -1) {
-             finalData = JSON.parse(text.substring(start, end + 1));
-          } else {
-             primaryFailed = true; 
+          // Resilient Extraction: Check for both {} and []
+          try {
+            const startObj = text.indexOf('{'), endObj = text.lastIndexOf('}');
+            const startArr = text.indexOf('['), endArr = text.lastIndexOf(']');
+            
+            const start = (startObj !== -1 && (startArr === -1 || startObj < startArr)) ? startObj : startArr;
+            const end = (endObj !== -1 && (endArr === -1 || endObj > endArr)) ? endObj : endArr;
+
+            if (start !== -1 && end !== -1 && end > start) {
+              finalData = JSON.parse(text.substring(start, end + 1));
+            } else {
+              primaryFailed = true;
+            }
+          } catch (extractErr) {
+            console.error("[HANDLER] Extraction failed:", extractErr);
+            primaryFailed = true;
           }
         }
       } else {
-        console.error(`[HANDLER] Primary fetch failed: HTTP ${primaryRes.status} from ${primaryUrl.split('?')[0]}`);
-        
-        // 🛡️ SELF-HEALING: Retry if rate limited or server error
-        if (primaryRes.status === 429 || primaryRes.status === 502) {
-           primaryFailed = true;
-        } else {
-           primaryFailed = true;
-        }
+        console.error(`[HANDLER] Fetch failed: HTTP ${primaryRes.status}`);
+        primaryFailed = true;
       }
       
       latency = Date.now() - startTime;

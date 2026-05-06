@@ -87,7 +87,8 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
         console.warn("[THEME] DB handshake timeout, using cached/default theme.");
       }
     };
-    fetchTheme();
+    // TACTICAL DELAY: Wait 1.5s for auth handshake to clear locks
+    const timer = setTimeout(fetchTheme, 1500);
 
     // REAL-TIME SYNC: Subscribe to theme changes
     const channel = supabase
@@ -105,6 +106,7 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
       .subscribe();
 
     return () => {
+      clearTimeout(timer);
       supabase.removeChannel(channel);
     };
   }, []);
