@@ -57,6 +57,12 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
+// 🔍 REQUEST LOGGER: Trace every handshake attempt
+app.use((req, res, next) => {
+  console.log(`[REQUEST] ${req.method} ${req.url}`);
+  next();
+});
+
 // Content Security Policy for Production
 app.use((req, res, next) => {
   res.setHeader(
@@ -650,10 +656,13 @@ async function executeNode(node, input) {
     console.log(`[HANDSHAKE] Routing through REST Proxy: ${node.name} -> ${finalUrl}`);
 
     let fetchHeaders = { 
-      'Content-Type': 'application/json',
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36',
       'Accept': 'application/json, text/plain, */*',
-      'Referer': 'https://chitrgupta-intel.gov.in/'
+      'Accept-Language': 'en-US,en;q=0.9',
+      'sec-ch-ua': '"Not A(Brand";v="99", "Google Chrome";v="121", "Chromium";v="121"',
+      'sec-ch-ua-mobile': '?0',
+      'sec-ch-ua-platform': '"Windows"',
+      'Upgrade-Insecure-Requests': '1'
     };
 
     // 🛡️ SECURE AUTH PROXIFICATION
@@ -722,12 +731,15 @@ async function executeNode(node, input) {
     const latency = Date.now() - startTime;
     const text = await response.text().catch(() => "");
     
+    // 🔍 DEBUG: Print raw response to diagnose parsing/hit issues
+    console.log(`[HANDSHAKE_RESPONSE] Raw Payload (${text.length} bytes): ${text.substring(0, 500)}${text.length > 500 ? '...' : ''}`);
+
     if (!response.ok) {
       console.warn(`[HANDSHAKE_FAIL] Upstream error: HTTP ${response.status} from ${finalUrl.split('?')[0]}...`);
       
       // 🛡️ SELF-HEALING: If +91 failed, try the raw 10-digit number (some regional APIs are picky)
-      if (normalizedInput.startsWith('+91') && (response.status === 502 || response.status === 404)) {
-        console.log(`[SERVER] Standardized format failed. Re-attempting with raw input: ${input.trim()}`);
+      if (normalizedInput.startsWith('+91') && (response.status === 502 || response.status === 404 || response.status === 429)) {
+        console.log(`[SERVER] Standardized format failed (HTTP ${response.status}). Re-attempting with raw input: ${input.trim()}`);
         return executeNode({ ...node, status: 'CONNECTED' }, input.trim());
       }
 
@@ -758,6 +770,7 @@ async function executeNode(node, input) {
       }
     }
 
+    console.log(`[HANDSHAKE_SUCCESS] Data resolved. Latency: ${latency}ms`);
     return { data, latency };
   } catch (err) {
     return { error: err.message, latency: Date.now() - startTime };
@@ -932,7 +945,7 @@ app.post('/api/execute', async (req, res) => {
     const result = await executeNode(node, input);
     
     if (result.error) {
-      return res.status(502).json({ error: `Node Handshake Failed: ${result.error}`, latency: result.latency });
+      return res.status(500).json({ error: `Node Handshake Failed: ${result.error}`, latency: result.latency });
     }
 
     const keywords = node.no_data_keywords || [];
@@ -1272,8 +1285,8 @@ const PORT = process.env.PORT || 3001;
 
 // Only listen if not in a serverless environment (like Vercel)
 if (!process.env.VERCEL) {
-  app.listen(PORT, () => {
-    console.log(`[SERVER] Hardened Node running on port ${PORT}`);
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`[SERVER] Hardened Node running on port ${PORT} (IPv4)`);
   });
 }
 
