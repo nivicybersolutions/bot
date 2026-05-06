@@ -78,8 +78,9 @@ import { ThemeProvider } from "@/contexts/ThemeContext";
 const ProtectedGuard = ({ children }: { children: React.ReactNode }) => {
   const { user, profile, isLoading, otpVerified, isFetchingProfile } = useAuth();
   
+  // If the root App loader is still active, we don't need to show anything here
   if (isLoading) {
-    return <GlobalLoader onComplete={() => {}} />;
+    return null;
   }
 
   // Handle case where user is authenticated but profile is still being fetched (resilience)
@@ -90,7 +91,9 @@ const ProtectedGuard = ({ children }: { children: React.ReactNode }) => {
       // Redirect to login instead of hanging on the loading screen forever.
       return <Navigate to="/login" replace />;
     }
-    return <GlobalLoader onComplete={() => {}} />;
+    // Still fetching profile - the root App loader should still be visible,
+    // but as a fallback we return null to let the parent handle visibility.
+    return null;
   }
   
   if (!user || !profile || !otpVerified) {
@@ -101,7 +104,18 @@ const ProtectedGuard = ({ children }: { children: React.ReactNode }) => {
 };
 
 const App = () => {
+  const { isLoading } = useAuth();
+  const [introFinished, setIntroFinished] = useState(false);
   const [isAppVisible, setIsAppVisible] = useState(false);
+
+  // Synchronize Intro Animation with Auth Handshake
+  useEffect(() => {
+    if (introFinished && !isLoading) {
+      // Small delay to allow the 100% progress to be seen before fading
+      const timer = setTimeout(() => setIsAppVisible(true), 300);
+      return () => clearTimeout(timer);
+    }
+  }, [introFinished, isLoading]);
 
   // 🛡️ REMOVED REDUNDANT VISIBILITY LISTENER
   // Persistent sessions are now handled via supabase.ts auto-refresh
@@ -161,10 +175,12 @@ const App = () => {
           <ThemeProvider>
             <ThemeInitializer />
             <AnimatePresence>
-              {!isAppVisible && <GlobalLoader onComplete={() => setIsAppVisible(true)} />}
+              {!isAppVisible && (
+                <GlobalLoader onComplete={() => setIntroFinished(true)} />
+              )}
             </AnimatePresence>
             
-            <div className={isAppVisible ? "opacity-100 transition-opacity duration-1000" : "opacity-0 invisible"}>
+            <div className={isAppVisible ? "opacity-100 transition-opacity duration-1000" : "opacity-0 invisible h-0 overflow-hidden"}>
               <GlobalBackground />
               <Toaster />
               <Sonner />
