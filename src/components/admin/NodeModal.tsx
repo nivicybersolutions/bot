@@ -62,6 +62,82 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
     }
   };
 
+  const handleGlobalPaste = (e: React.ClipboardEvent) => {
+    // Only intercept if we are pasting into the container or general inputs, not if we are actively typing a name
+    const target = e.target as HTMLElement;
+    const isTextInput = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA';
+    
+    const text = e.clipboardData.getData('text');
+    if (!text) return;
+
+    let parsed = false;
+
+    // Detect cURL
+    if (text.trim().startsWith('curl')) {
+      if (!isTextInput) e.preventDefault();
+      parsed = true;
+      const methodMatch = text.match(/-X\s+([A-Z]+)/);
+      if (methodMatch) updateField('method', methodMatch[1]);
+      
+      const urlMatch = text.match(/curl\s+(?:-X\s+[A-Z]+\s+)?['"]?(https?:\/\/[^\s'"]+)/);
+      if (urlMatch) {
+         updateField('url', urlMatch[1]);
+         try {
+           const urlObj = new URL(urlMatch[1]);
+           if (!formData.name) updateField('name', urlObj.hostname.split('.')[0].toUpperCase() + ' API');
+         } catch(err) {}
+      }
+
+      const headerMatches = [...text.matchAll(/-H\s+['"]([^'"]+)['"]/g)];
+      headerMatches.forEach(m => {
+        const header = m[1];
+        if (header.toLowerCase().includes('authorization: bearer')) {
+          updateField('auth_type', 'bearer');
+          updateField('key', header.split(/Bearer /i)[1]);
+        } else if (header.toLowerCase().includes('x-api-key')) {
+          updateField('auth_type', 'x-api-key');
+          updateField('key', header.split(':')[1].trim());
+        } else if (header.toLowerCase().includes('apikey')) {
+          updateField('auth_type', 'apikey');
+          updateField('key', header.split(':')[1].trim());
+        }
+      });
+      // Do not auto-assign module/submodule
+    } else if (text.trim().startsWith('http')) {
+      // Basic URL detect
+      parsed = true;
+      if (target.id !== 'url-input') updateField('url', text.trim());
+      try {
+         const urlObj = new URL(text.trim());
+         if (!formData.name) updateField('name', urlObj.hostname.split('.')[0].toUpperCase() + ' NODE');
+         if (urlObj.searchParams.has('key') || urlObj.searchParams.has('apikey') || urlObj.searchParams.has('api_key')) {
+            updateField('node_type', 'key');
+            updateField('auth_type', 'none');
+            const keyParam = urlObj.searchParams.has('apikey') ? 'apikey' : urlObj.searchParams.has('api_key') ? 'api_key' : 'key';
+            updateField('key_param', keyParam);
+            updateField('key', urlObj.searchParams.get(keyParam) || '');
+         }
+      } catch(err) {}
+    } else if (text.trim().startsWith('{') && text.trim().endsWith('}')) {
+      // JSON config detect
+      try {
+        const data = JSON.parse(text);
+        if (data.url) updateField('url', data.url);
+        if (data.key) updateField('key', data.key);
+        if (data.method) updateField('method', data.method);
+        if (data.name) updateField('name', data.name);
+        if (data.auth_type) updateField('auth_type', data.auth_type);
+        if (data.node_type) updateField('node_type', data.node_type);
+        if (data.credit_cost) updateField('credit_cost', data.credit_cost);
+        parsed = true;
+      } catch (err) {}
+    }
+
+    if (parsed) {
+       // toast.success("Intelligence Ingestion: API Parsed"); // Optionally notify
+    }
+  };
+
   useEffect(() => {
     if (isOpen) {
       if (initialData) {
@@ -146,7 +222,7 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
               </button>
             </div>
 
-            <form id="node-modal-form" onSubmit={handleSubmit} className="p-8 space-y-8 max-h-[75vh] overflow-y-auto no-scrollbar">
+            <form id="node-modal-form" onSubmit={handleSubmit} onPaste={handleGlobalPaste} className="p-8 space-y-8 max-h-[75vh] overflow-y-auto no-scrollbar">
               {error && (
                 <div className="p-4 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 text-xs font-bold uppercase tracking-widest animate-in fade-in slide-in-from-top-1">
                   Handshake Failed: {error}
@@ -182,7 +258,7 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
                     >
                       <option value="" className="bg-[#0d0d12]">SELECT MODULE</option>
                       {dbModules.map(m => (
-                        <option key={m.id} value={m.label.toUpperCase()} className="bg-[#0d0d12]">{m.label.toUpperCase()}</option>
+                        <option key={m.id} value={m.label?.toUpperCase?.() || ''} className="bg-[#0d0d12]">{m.label?.toUpperCase?.() || 'UNKNOWN'}</option>
                       ))}
                     </select>
                   </div>
@@ -199,11 +275,11 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
                       {dbSubModules
                         .filter(sm => {
                            if (!formData.module) return true;
-                           const parentMod = dbModules.find(m => m.label.toUpperCase() === formData.module);
+                           const parentMod = dbModules.find(m => m.label?.toUpperCase?.() === formData.module);
                            return parentMod ? sm.module_id === parentMod.id : true;
                         })
                         .map(sm => (
-                        <option key={sm.id} value={sm.label.toUpperCase()} className="bg-[#0d0d12]">{sm.label}</option>
+                        <option key={sm.id} value={sm.name?.toUpperCase?.() || ''} className="bg-[#0d0d12]">{sm.name || 'Unnamed'}</option>
                       ))}
                     </select>
                   </div>
@@ -234,6 +310,7 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
                   <div className="relative">
                     <Globe className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-white/20" />
                     <Input 
+                      id="url-input"
                       value={formData.url} 
                       onChange={e => updateField('url', e.target.value)}
                       className="bg-white/[0.03] border-white/10 h-12 pl-12 text-xs rounded-xl focus:ring-1 focus:ring-info/50 transition-all" 

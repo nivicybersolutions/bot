@@ -213,7 +213,18 @@ const AddModules = () => {
   const handleDeleteSub = async (id: string) => {
     if (!confirm("De-register this sub-module vector?")) return;
     try {
+      const { data: current } = await supabase.from('sub_modules').select('name, module_id').eq('id', id).single();
+
       await supabase.from('sub_modules').delete().eq('id', id);
+      
+      if (current) {
+         const mod = modules.find(m => m.id === current.module_id);
+         const categoryDisplayName = mod?.label.toUpperCase() || "";
+         await supabase.from('api_nodes').delete()
+           .eq('module', categoryDisplayName)
+           .eq('action', current.name);
+      }
+
       toast.success("Sub-module Terminated");
       fetchData();
     } catch (e: any) {
@@ -224,8 +235,16 @@ const AddModules = () => {
   const handleDeleteModule = async (id: string) => {
     if (!confirm("De-register this parent module? ALL sub-modules will be lost.")) return;
     try {
+      const mod = modules.find(m => m.id === id);
+      const categoryDisplayName = mod?.label.toUpperCase() || "";
+
       await supabase.from('sub_modules').delete().eq('module_id', id);
       const { error } = await supabase.from('modules').delete().eq('id', id);
+      
+      if (mod) {
+         await supabase.from('api_nodes').delete().eq('module', categoryDisplayName);
+      }
+
       if (error) throw error;
       toast.success("Parent Module Terminated");
       fetchData();
