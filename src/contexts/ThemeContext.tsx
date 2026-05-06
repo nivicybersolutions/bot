@@ -76,7 +76,7 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
 
         const { data } = await Promise.race([
           supabase.from('site_config').select('value').eq('key', 'site-theme').maybeSingle(),
-          new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout")), 10000))
+          new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout")), 30000))
         ]) as any;
 
         if (data?.value) {

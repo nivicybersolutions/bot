@@ -56,6 +56,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [idleWarningTime, setIdleWarningTime] = useState<number | null>(null);
 
   const profileRef = useRef<DatabaseProfile | null>(null);
+  const fetchPromiseRef = useRef<Promise<DatabaseProfile | null> | null>(null);
 
   useEffect(() => {
     profileRef.current = profile;
@@ -121,10 +122,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // 🛡️ PRODUCTION FAILSAFE: Increase timeout for slow Vercel networks
     failSafeTimer = setTimeout(() => {
       if (isMounted) {
-        console.warn("[AUTH] Handshake Protocol Timeout: Forcing UI visibility after 10s hang.");
+        console.warn("[AUTH] Handshake Protocol Timeout: Forcing UI visibility after 30s hang.");
         setIsLoading(false);
       }
-    }, 10000);
+    }, 30000);
 
     initAuth();
 
@@ -328,7 +329,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [user, logout]);
 
   const fetchProfile = async (userId: string) => {
-    try {
+    if (fetchPromiseRef.current) {
+      console.log("[AUTH] Profile fetch already in progress, attaching to existing handshake...");
+      return fetchPromiseRef.current;
+    }
+
+    fetchPromiseRef.current = (async () => {
+      try {
+        console.log("[AUTH] Initializing Profile Handshake for node:", userId);
       // Execute resilient simultaneous fetch for profile data and permissions
       const [adminRes, profileRes, accessRes] = await Promise.all([
         supabase.from("admins").select("*").eq("id", userId).maybeSingle(),
@@ -443,6 +451,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       console.error("[AUTH] fetchProfile Error:", err);
       return null;
+    } finally {
+      fetchPromiseRef.current = null;
     }
   };
 
