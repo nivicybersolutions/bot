@@ -1,6 +1,7 @@
 import { useAppRefresh } from '@/hooks/useAppRefresh';
 import { useState, useEffect } from "react";
 import { Users, Clock, Wallet, Activity, AlertTriangle, CheckCircle, XCircle, Loader2, Database, TrendingUp, BarChart3, Shield, Edit2, Save, X, Eye, Mail, User, Upload, ShieldAlert, Zap, ArrowUpRight, Layers, Search } from "lucide-react";
+import { CyberLoader } from "@/components/ui/CyberLoader";
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis, Cell, PieChart, Pie, Legend, ComposedChart, Line, Area, AreaChart } from "recharts";
 import { Skeleton } from "@/components/ui/skeleton";
 import { motion, AnimatePresence } from "framer-motion";
@@ -61,6 +62,7 @@ const CustomTooltip = ({ active, payload, label }: any) => {
 const AdminDashboard = () => {
   const lastRefreshed = useAppRefresh();
   const [isLoading, setIsLoading] = useState(true);
+  const [isSyncing, setIsSyncing] = useState(false);
   const [liveStats, setLiveStats] = useState({
     items: initialStats,
     userGrowth: "0.0",
@@ -114,8 +116,11 @@ const AdminDashboard = () => {
     }
   };
 
-  const fetchData = async () => {
+  const fetchData = async (isInitial = false) => {
     try {
+      if (isInitial) setIsLoading(true);
+      else setIsSyncing(true);
+      
       console.log("[DIAGNOSTIC] Initializing Dashboard Sync...");
       
       const now = new Date();
@@ -276,11 +281,16 @@ const AdminDashboard = () => {
       console.error("[DIAGNOSTIC] HARD CRASH in fetchData:", err);
     } finally {
       setIsLoading(false);
+      setIsSyncing(false);
     }
   };
 
   useEffect(() => {
-    fetchData();
+    fetchData(true);
+  }, []);
+
+  useEffect(() => {
+    fetchData(false);
   }, [lastRefreshed]);
 
   const handleApprove = async (id: string, name: string) => {
@@ -330,14 +340,8 @@ const AdminDashboard = () => {
     <div className="space-y-4 w-full h-full pb-20 no-scrollbar">
       <div className="space-y-4 w-full">
         {isLoading ? (
-          <div className="space-y-5 px-1 text-center py-20 flex flex-col items-center justify-center">
-             <div className="relative">
-                <Loader2 className="w-12 h-12 animate-spin text-primary opacity-20" />
-                <div className="absolute inset-0 flex items-center justify-center">
-                   <div className="w-1.5 h-1.5 rounded-full bg-primary animate-ping" />
-                </div>
-             </div>
-             <p className="text-[10px] font-black uppercase tracking-[0.4em] text-muted-foreground animate-pulse">Syncing Auth Matrix...</p>
+          <div className="flex flex-col items-center justify-center py-32 w-full">
+            <CyberLoader label="Syncing Auth Matrix..." />
           </div>
         ) : (
           <>
@@ -347,6 +351,18 @@ const AdminDashboard = () => {
               animate={{ opacity: 1, y: 0 }}
               className="glass-panel-subtle p-5 md:p-8 border border-white/5 relative overflow-hidden"
             >
+              <div className="absolute top-4 right-4 flex items-center gap-2">
+                 <div className="text-[8px] font-black uppercase tracking-widest text-muted-foreground opacity-30 text-right">
+                    Last Sync: {new Date().toLocaleTimeString()}<br/>
+                    {isSyncing ? "Refreshing Data..." : "System Nominal"}
+                 </div>
+                 <button 
+                   onClick={() => fetchData(false)} 
+                   className={`p-2 rounded-lg bg-white/5 border border-white/10 transition-all ${isSyncing ? 'text-primary' : 'text-muted-foreground'}`}
+                 >
+                    <Clock className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+                 </button>
+              </div>
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
                 <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 md:gap-6 w-full sm:w-auto">
                   <div className="w-12 h-12 md:w-14 md:h-14 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center flex-shrink-0">
@@ -552,10 +568,10 @@ const AdminDashboard = () => {
                  </h3>
                  <div className="space-y-3 flex-1">
                    {pendingUsers.length === 0 ? (
-                     <div className="flex flex-col items-center justify-center h-full opacity-20 gap-3">
-                        <CheckCircle className="w-10 h-10 text-success" />
-                        <p className="text-[9px] uppercase font-black tracking-[0.3em]">Queue Nominal: Clear</p>
-                     </div>
+                      <div className="flex flex-col items-center justify-center h-full opacity-20 gap-3 py-10">
+                         <CheckCircle className="w-10 h-10 text-success" />
+                         <p className="text-[9px] uppercase font-black tracking-[0.3em]">Queue Nominal: Clear</p>
+                      </div>
                    ) : pendingUsers.map((u, index) => (
                      <motion.div 
                          key={u.id}

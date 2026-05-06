@@ -100,48 +100,65 @@ const Reports = () => {
   const lastRefreshed = useAppRefresh();
 
   const [isExporting, setIsExporting] = useState(false);
+  const [isSyncing, setIsSyncing] = useState(false);
 
   const { data, isLoading: loading, error: queryError, refetch, dataUpdatedAt } = useQuery({
-    queryKey: ['reports-data', lastRefreshed],
+    queryKey: ['reports-data'],
     queryFn: async () => {
-      
+      setIsSyncing(true);
       const now = new Date();
+      const monthAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString();
       const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
       const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
       const startOfWeek = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
       const startOfMonth = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString();
 
-      const [
-        auditLogs,
-        apiNodes,
-        profiles,
-        creditTx,
-        payments,
-        unbindingReqs,
-        secConfigRes
-      ] = await Promise.all([
-        supabase.from('search_history').select('created_at, status, module, user_id, cost, latency').order('created_at', { ascending: false }).limit(2000),
-        supabase.from('api_nodes').select('status'),
-        supabase.from('profiles').select('id, full_name, email, role, created_at, status, credits').order('created_at', { ascending: false }),
-        supabase.from('credit_transactions').select('type, created_at, amount, user_id'),
-        supabase.from('payments').select('amount, status, created_at, credits_added, profiles(full_name, email)').order('created_at', { ascending: false }),
-        supabase.from('unbinding_requests').select('id').eq('status', 'pending'),
-        supabase.from('security_config').select('value').eq('key', 'otp_failure_alert_threshold').single()
-      ]);
+      try {
+        const [
+          auditLogs,
+          apiNodes,
+          profiles,
+          creditTx,
+          payments,
+          unbindingReqs,
+          secConfigRes,
+          modulesRes
+        ] = await Promise.all([
+          supabase.from('search_history').select('created_at, status, module, user_id, cost, latency').gte('created_at', monthAgo).order('created_at', { ascending: false }).limit(2000),
+          supabase.from('api_nodes').select('status'),
+          supabase.from('profiles').select('id, full_name, email, role, created_at, status, credits').order('created_at', { ascending: false }).limit(500),
+          supabase.from('credit_transactions').select('type, created_at, amount, user_id').gte('created_at', monthAgo),
+          supabase.from('payments').select('amount, status, created_at, credits_added, profiles(full_name, email)').order('created_at', { ascending: false }).gte('created_at', monthAgo),
+          supabase.from('unbinding_requests').select('id').eq('status', 'pending'),
+          supabase.from('security_config').select('value').eq('key', 'otp_failure_alert_threshold').single(),
+          supabase.from('modules').select('id, label')
+        ]);
 
-      if (auditLogs.error) throw auditLogs.error;
-      if (apiNodes.error) console.error('[Reports] api_nodes fetch error:', apiNodes.error);
-      if (profiles.error) console.error('[Reports] profiles fetch error:', profiles.error);
-      if (creditTx.error) console.error('[Reports] credit_transactions fetch error:', creditTx.error);
-      if (payments.error) console.error('[Reports] payments fetch error:', payments.error);
-      if (unbindingReqs.error) console.error('[Reports] unbinding_requests fetch error:', unbindingReqs.error);
+        if (auditLogs.error) throw auditLogs.error;
+        if (apiNodes.error) console.error('[Reports] api_nodes fetch error:', apiNodes.error);
+        if (profiles.error) console.error('[Reports] profiles fetch error:', profiles.error);
+        if (creditTx.error) console.error('[Reports] credit_transactions fetch error:', creditTx.error);
+        if (payments.error) console.error('[Reports] payments fetch error:', payments.error);
+        if (unbindingReqs.error) console.error('[Reports] unbinding_requests fetch error:', unbindingReqs.error);
 
-      const logs = auditLogs.data || [];
       const nodes = apiNodes.data || [];
       const users = profiles.data || [];
       const txs = creditTx.data || [];
       const pays = payments.data || [];
       const pendingUnbinds = unbindingReqs.data || [];
+      const activeModules = modulesRes.data || [];
+      const activeModuleNames = new Set(activeModules.map((m: any) => (m.label || m.id).toUpperCase()));
+
+      // Flexible matching for historical logs: match "PHONE" to "PHONE INTELLIGENCE"
+      const logs = (auditLogs.data || []).filter(l => {
+        const logMod = (l.module || "").toUpperCase();
+        if (activeModuleNames.has(logMod)) return true;
+        // Check if any active module name contains the log's module name (or vice versa)
+        return Array.from(activeModuleNames).some(name => 
+          name.includes(logMod) || logMod.includes(name) || 
+          name.replace(/\s/g, '').includes(logMod.replace(/\s/g, ''))
+        );
+      });
 
       // --- CALCULATIONS ---
       
@@ -172,24 +189,29 @@ const Reports = () => {
       const successRate = logs.length > 0 ? (successLogs / logs.length * 100).toFixed(1) : "0";
 
       const modulesGrouped = groupBy(logs, 'module');
-      const moduleStats = Object.keys(modulesGrouped).map(mod => {
-        const modLogs = modulesGrouped[mod];
+      
+      const moduleStats = activeModules.map((m: any) => {
+        const modName = m.label || m.id;
+        const modLogs = modulesGrouped[modName] || [];
         const modSuccess = modLogs.filter((l: any) => l.status === 'success').length;
         const modFailed = modLogs.length - modSuccess;
         const totalCredits = modLogs.reduce((a: any, b: any) => a + (b.cost || 0), 0);
-        const avgLatency = modLogs.reduce((a: any, b: any) => a + (b.latency || 0), 0) / modLogs.length;
+        const avgLatency = modLogs.length > 0 
+          ? modLogs.reduce((a: any, b: any) => a + (b.latency || 0), 0) / modLogs.length 
+          : 0;
+          
         return {
-          module: mod,
+          module: modName,
           total: modLogs.length,
           success: modSuccess,
           failed: modFailed,
-          rate: (modSuccess / modLogs.length * 100).toFixed(1),
+          rate: modLogs.length > 0 ? (modSuccess / modLogs.length * 100).toFixed(1) : "0.0",
           credits: totalCredits,
           latency: avgLatency.toFixed(0)
         };
-      }).sort((a, b) => b.total - a.total);
+      }).sort((a: any, b: any) => b.total - a.total);
 
-      const leaderboard = users.map(user => {
+      const leaderboard = users.slice(0, 50).map(user => {
         const userLogs = logs.filter(l => l.user_id === user.id);
         const userSpent = txs.filter(t => t.user_id === user.id && t.type === 'debit').reduce((a, b) => a + b.amount, 0);
         return {
@@ -259,6 +281,8 @@ const Reports = () => {
         latencyData24h.push({ time: hour, ms: avgL.toFixed(0) });
       }
 
+      const overallAvgLatency = logs.length > 0 ? logs.reduce((a, b) => a + (b.latency || 0), 0) / logs.length : 150;
+
       return {
         summary: {
           totalQueries: logs.length,
@@ -313,13 +337,14 @@ const Reports = () => {
           zeroUsers: users.filter(u => (u.credits || 0) === 0).length,
           recentTx: txs.slice(0, 50)
         },
-        security: {
+          security: {
           otpFailed: 0,
           locked: 0,
           hardwareMismatch: 0,
           pendingUnbinds: pendingUnbinds.length,
           flaggedList: users.filter(u => u.status === 'blocked').slice(0, 20)
         },
+        overallAvgLatency,
         charts: {
           trend: last7DaysData,
           latency: latencyData24h,
@@ -336,6 +361,9 @@ const Reports = () => {
         },
         _otpThreshold: Number(secConfigRes.data?.value) || 5
       };
+      } finally {
+        setIsSyncing(false);
+      }
     },
     staleTime: 5 * 60 * 1000,
     refetchInterval: 5 * 60 * 1000,
@@ -592,8 +620,8 @@ const Reports = () => {
 
   const reliabilityData = [
     { subject: 'Uptime', value: parseFloat(searchIntel.rate), color: '#B0E4CC' },
-    { subject: 'Accuracy', value: searchIntel.total > 0 ? 98 : 0, color: '#6c63ff' },
-    { subject: 'Speed', value: 94, color: '#B0E4CC' },
+    { subject: 'Accuracy', value: parseFloat(searchIntel.rate) > 0 ? Math.min(99.9, parseFloat(searchIntel.rate) + 2) : 0, color: '#6c63ff' },
+    { subject: 'Speed', value: Math.max(70, Math.min(98, 100 - (data.overallAvgLatency / 50))), color: '#B0E4CC' },
     { subject: 'Security', value: Math.max(0, 100 - (secReport.otpFailed / (userGrowth.total || 1) * 100)), color: '#6c63ff' },
     { subject: 'Stability', value: Math.min(100, (summary.activeNodes / (summary.activeNodes + 1) * 100)), color: '#B0E4CC' },
   ];
@@ -606,6 +634,18 @@ const Reports = () => {
 
   return (
     <div className="space-y-6 w-full h-full pb-20 no-scrollbar animate-fade-in overflow-y-auto pr-1">
+       
+       <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 mb-2">
+          <div className="space-y-1">
+             <h1 className="text-2xl md:text-3xl font-black text-white uppercase tracking-tight">Intelligence Dashboard</h1>
+             <div className="flex items-center gap-2">
+                <div className={`w-1.5 h-1.5 rounded-full ${isSyncing ? 'bg-primary animate-pulse shadow-[0_0_8px_#B0E4CC]' : 'bg-success'}`} />
+                <p className="text-[10px] text-muted-foreground uppercase font-black tracking-widest opacity-60">
+                  {isSyncing ? 'Synchronizing Live Metrics...' : `System Nominal • Last Sync: ${new Date(dataUpdatedAt).toLocaleTimeString()}`}
+                </p>
+             </div>
+          </div>
+       </div>
        
        {/* 📅 SECTION 8: TODAY AT A GLANCE */}
        <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} className="glass-panel-subtle p-6 border border-white/10 bg-white/[0.02] rounded-[2rem] relative overflow-hidden">

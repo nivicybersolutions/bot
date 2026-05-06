@@ -1,6 +1,7 @@
 import { useAppRefresh } from '@/hooks/useAppRefresh';
 import { useState, useEffect } from "react";
 import { Clock, CheckCircle, XCircle, Filter, History as HistoryIcon, Search, Loader2 } from "lucide-react";
+import { CyberLoader } from "@/components/ui/CyberLoader";
 import { motion, AnimatePresence } from "framer-motion";
 import { supabase } from "@/lib/supabase";
 import { formatDistanceToNow } from "date-fns";
@@ -135,9 +136,8 @@ const SearchHistory = () => {
         <div className="divide-y divide-white/[0.03]">
           <AnimatePresence>
             {loading && history.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-20 gap-4">
-                <Loader2 className="w-12 h-12 text-primary animate-spin opacity-20" />
-                <p className="text-[10px] font-black uppercase tracking-[0.3em] text-muted-foreground">Synchronizing with Mainframe...</p>
+              <div className="flex flex-col items-center justify-center py-20 w-full">
+                <CyberLoader label="Accessing Audit Stream..." />
               </div>
             ) : history.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-20 gap-4 text-center">

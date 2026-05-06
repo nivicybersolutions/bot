@@ -52,7 +52,7 @@ const AuditLogs = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
 
   const { data: logsData, isLoading: loading, error: queryError } = useQuery({
-    queryKey: ['audit-logs', lastRefreshed],
+    queryKey: ['audit-logs'],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('search_history')

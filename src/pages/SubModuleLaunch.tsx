@@ -12,6 +12,7 @@ import { generatePDF } from "@/lib/generatePDF";
 
 import { supabase } from "@/lib/supabase";
 import { getHardwareId } from "@/lib/device";
+import { ButtonLoader } from "@/components/ui/CyberLoader";
 
 const SubModuleLaunch = () => {
   const { category, moduleId } = useParams();
@@ -79,7 +80,7 @@ const SubModuleLaunch = () => {
         const { data, error } = await supabase
           .from('sub_modules')
           .select('*')
-          .eq('id', moduleId)
+          .or(`id.eq."${moduleId}",id.ilike."%${moduleId}%",name.ilike."%${moduleId.replace(/[_-]/g, ' ')}%"`)
           .maybeSingle();
         
         if (data) setDbSubModule(data);
@@ -102,13 +103,15 @@ const SubModuleLaunch = () => {
 
   // Pre-calculate action and cost from registry
   const resolvedAction = useMemo(() => {
-    if (dbSubModule) return dbSubModule.label || dbSubModule.name || dbSubModule.id;
+    if (dbSubModule) return dbSubModule.name || dbSubModule.id;
 
     const allActionNames = Object.values(moduleEndpoints).flat();
-    return allActionNames.find(name => 
-      name.toLowerCase().replace(/\s/g, '-').includes(moduleId?.toLowerCase() || "") ||
-      moduleId?.toLowerCase().replace(/-/g, ' ').includes(name.toLowerCase())
-    ) || moduleId || 'Unknown Action';
+    const normalizedId = moduleId?.toLowerCase().replace(/[_-]/g, ' ') || "";
+    
+    return allActionNames.find(name => {
+      const normalizedName = name.toLowerCase();
+      return normalizedName.includes(normalizedId) || normalizedId.includes(normalizedName);
+    }) || moduleId?.replace(/[_-]/g, ' ').toUpperCase() || 'Unknown Action';
   }, [moduleId, dbSubModule]);
 
   const actionCost = dbSubModule?.cost || moduleCosts[resolvedAction] || 5;
@@ -160,16 +163,42 @@ const SubModuleLaunch = () => {
       }
 
       // 2. Resolve Secure Node configuration from Supabase
-      const { data: node, error: nodeErr } = await supabase
+      // 🛡️ AGGRESSIVE RESOLUTION ENGINE
+      const normalizedSearchAction = searchAction.replace(/[_-]/g, ' ').trim();
+      const shortCategory = categoryDisplayName.replace(/ INTELLIGENCE$/, '').trim();
+
+      // Attempt 1: Strict ilike with normalization
+      let { data: node, error: nodeErr } = await supabase
         .from('api_nodes')
-        .select('id, name')
+        .select('id, name, module')
         .eq('status', 'CONNECTED')
-        .ilike('module', categoryDisplayName)
-        .ilike('action', searchAction)
+        .ilike('module', `%${shortCategory}%`)
+        .ilike('action', `%${normalizedSearchAction}%`)
         .maybeSingle();
 
+      // Attempt 2: Flexible Fuzzy match (Scan all connected nodes)
+      if (!node) {
+        console.log("[LAUNCH] Strict match failed, scanning all connected nodes...");
+        const { data: allNodes } = await supabase
+          .from('api_nodes')
+          .select('id, name, module, action')
+          .eq('status', 'CONNECTED');
+        
+        if (allNodes) {
+          node = allNodes.find(n => {
+            const nAct = (n.action || "").toUpperCase().replace(/[_-]/g, ' ');
+            const sAct = normalizedSearchAction.toUpperCase();
+            const nMod = (n.module || "").toUpperCase();
+            const sMod = categoryDisplayName.toUpperCase();
+
+            // Match if action matches partially OR if the sub-module name is contained
+            return (nAct.includes(sAct) || sAct.includes(nAct)) && (sMod.includes(nMod) || nMod.includes(sMod));
+          });
+        }
+      }
+
       if (nodeErr || !node?.id) {
-        const errorMsg = nodeErr ? `Node Resolution Error: ${nodeErr.message}` : `No data breach found for ${searchAction}.`;
+        const errorMsg = nodeErr ? `Node Resolution Error: ${nodeErr.message}` : `No active node found for "${searchAction}" in sector "${categoryDisplayName}". Please ensure your node action matches your sub-module name exactly.`;
         throw new Error(errorMsg);
       }
 
@@ -177,26 +206,42 @@ const SubModuleLaunch = () => {
       const startTime = Date.now();
       const deviceId = await getHardwareId();
       
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 60000); // 60s failsafe as per requirements
+      let response: Response | null = null;
+      let handshakeAttempts = 0;
+      const maxHandshakeAttempts = 2;
 
-      const response = await fetch('/api/execute', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          nodeId: node.id, 
-          input: query.trim(),
-          userId: profile?.id,
-          caseId: caseId || null,
-          deviceId
-        }),
-        signal: controller.signal
-      });
-      clearTimeout(timeoutId);
+      while (handshakeAttempts < maxHandshakeAttempts) {
+        try {
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), 60000); 
 
-      let proxyData: any;
+          response = await fetch('/api/execute', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ 
+              nodeId: node.id, 
+              input: query.trim(),
+              userId: profile?.id,
+              caseId: caseId || null,
+              deviceId
+            }),
+            signal: controller.signal
+          });
+          clearTimeout(timeoutId);
+          
+          if (response.ok || response.status !== 502) break;
+          throw new Error(`HTTP ${response.status}`);
+        } catch (err: any) {
+          handshakeAttempts++;
+          console.warn(`[LAUNCH] Handshake attempt ${handshakeAttempts} failed:`, err.message);
+          if (handshakeAttempts >= maxHandshakeAttempts) throw err;
+          await new Promise(r => setTimeout(r, 1500));
+        }
+      }
+
+      if (!response) throw new Error("Handshake connection failed.");
       const responseText = await response.text();
-      
+      let proxyData: any;
       try {
         proxyData = JSON.parse(responseText);
       } catch (e) {
@@ -553,7 +598,7 @@ const SubModuleLaunch = () => {
               className="w-full bg-primary hover:bg-primary/90 text-black px-6 md:px-8 py-4 md:py-5 rounded-2xl font-black text-[10px] md:text-xs tracking-[0.2em] uppercase transition-all shadow-lg flex items-center justify-center gap-3 md:gap-4 active:scale-[0.99] disabled:opacity-50"
             >
               {loading ? (
-                 <><Loader2 className="w-4 md:w-5 h-4 md:h-5 animate-spin" /><span>Intercepting...</span></>
+                 <ButtonLoader label="Executing Handshake..." />
               ) : (
                 <><Zap size={16} /><span>Execute Handshake</span></>
               )}
@@ -582,8 +627,8 @@ const SubModuleLaunch = () => {
                {renderDossier()}
             </div>
 
-            <div className="bg-black/60 px-8 py-6 border-t border-white/10 grid grid-cols-3 gap-6">
-                <div>
+            <div className="bg-black/60 px-6 md:px-8 py-6 border-t border-white/10 grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div className="text-center md:text-left">
                   <p className="text-[9px] text-muted-foreground font-black uppercase tracking-widest mb-1.5">Category Origin</p>
                   <p className="text-xs text-primary font-black uppercase">{result.category || "GENERAL INTELLIGENCE"}</p>
                 </div>
@@ -591,7 +636,7 @@ const SubModuleLaunch = () => {
                   <p className="text-[9px] text-muted-foreground font-black uppercase tracking-widest mb-1.5">Latency</p>
                   <p className="text-xs text-white font-black">{result.latency} ms</p>
                 </div>
-                <div className="text-right">
+                <div className="text-center md:text-right">
                   <p className="text-[9px] text-muted-foreground font-black uppercase tracking-widest mb-1.5">Timestamp</p>
                   <p className="text-[10px] text-muted-foreground font-mono">{new Date(result.timestamp).toLocaleTimeString()}</p>
                 </div>

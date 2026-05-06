@@ -6,6 +6,7 @@ import { useAccessControl } from "@/hooks/useAccessControl";
 import { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
 import { DynamicIcon } from "@/components/ui/DynamicIcon";
+import { CyberLoader } from "@/components/ui/CyberLoader";
 
 const DynamicModule = () => {
   const { categoryId } = useParams();
@@ -49,8 +50,8 @@ const DynamicModule = () => {
   }, [categoryId, lastRefreshed]);
 
   if (isLoading) return (
-    <div className="flex h-64 items-center justify-center">
-      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+    <div className="flex h-[60vh] items-center justify-center w-full">
+      <CyberLoader label="Scanning Mainframe..." />
     </div>
   );
 

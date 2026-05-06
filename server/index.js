@@ -610,73 +610,151 @@ const isNoData = (data, keywords = []) => {
 /**
  * Main execution logic for an API node
  */
-async function executeNode(node, input) {
-  const startTime = Date.now();
-  let finalUrl = '';
-  const method = node.method || 'GET';
+const buildFinalUrl = (node, input) => {
+  const safeInput = encodeURIComponent(input);
+  const safeKey = node.key ? encodeURIComponent(node.key) : '';
   const isKeyMode = node.node_type === 'key' || (!node.url && node.key && node.base_url);
 
+  if (isKeyMode && node.base_url) {
+    const separator = node.base_url.includes('?') ? '&' : '?';
+    return `${node.base_url}${separator}${node.key_param || 'key'}=${safeKey}&${node.input_param || 'term'}=${safeInput}`;
+  }
+
+  if (!node.url) return '';
+
+  // 🛡️ COMPREHENSIVE PLACEHOLDER REPLACEMENT (Robust Regex)
+  let url = node.url
+    .replace(/\{input\}|\{\{input\}\}|\{term\}|\{mobile\}|\{query\}|\{phone\}/g, safeInput)
+    .replace(/\{key\}|\{api_key\}|\{token\}/g, safeKey);
+
+  // Auto-append key if not in URL and provided
+  const hasKeyInUrl = /key=|api_key=|token=|\{key\}|{api_key}|{token}/i.test(url);
+  if (node.key && !hasKeyInUrl) {
+    const separator = url.includes('?') ? '&' : '?';
+    url += `${separator}${node.key_param || 'key'}=${safeKey}`;
+  }
+
+  return url.replace(/([^:])\/\//g, '$1/');
+};
+
+async function executeNode(node, input) {
+  const startTime = Date.now();
+  const method = node.method || 'GET';
+  
+  let normalizedInput = input.trim();
+
   try {
-    if (isKeyMode && node.base_url) {
-      if (!node.key) throw new Error('Incomplete Key Mode config: Missing Key');
-      const separator = node.base_url.includes('?') ? '&' : '?';
-      finalUrl = `${node.base_url}${separator}${node.key_param || 'key'}=${encodeURIComponent(node.key)}&${node.input_param || 'term'}=${encodeURIComponent(input)}`;
-    } else {
-      if (!node.url) throw new Error('No URL configured');
-      // Harden placeholder replacement to handle missing brackets like {term or {input
-      finalUrl = node.url.replace(/\{input\}?|\{term\}?|\{mobile\}?|\{query\}?|\{phone\}?/g, encodeURIComponent(input));
-      finalUrl = finalUrl.replace(/([^:])\/\//g, '$1/');
-      
-      const hasKeyInUrl = /key=|api_key=|token=|\{key\}/i.test(finalUrl);
-      if (node.key && !hasKeyInUrl) {
-        const separator = finalUrl.includes('?') ? '&' : '?';
-        finalUrl += `${separator}${node.key_param || 'key'}=${encodeURIComponent(node.key)}`;
+    const finalUrl = buildFinalUrl(node, normalizedInput);
+    if (!finalUrl) throw new Error('MALFORMED_URL: Node configuration missing URL or BaseURL.');
+    
+    console.log(`[HANDSHAKE] Routing through REST Proxy: ${node.name} -> ${finalUrl}`);
+
+    let fetchHeaders = { 
+      'Content-Type': 'application/json',
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36',
+      'Accept': 'application/json, text/plain, */*',
+      'Referer': 'https://chitrgupta-intel.gov.in/'
+    };
+
+    // 🛡️ SECURE AUTH PROXIFICATION
+    const authType = String(node.auth_type || '').toLowerCase();
+    if (authType === 'bearer' && node.key) {
+      fetchHeaders['Authorization'] = `Bearer ${node.key}`;
+    } else if (authType === 'x-api-key' && node.key) {
+      fetchHeaders['X-API-Key'] = node.key;
+    } else if (authType === 'apikey' && node.key) {
+      fetchHeaders['apikey'] = node.key;
+    }
+    
+    if (node.headers) {
+      try {
+        const customHeaders = typeof node.headers === 'string' ? JSON.parse(node.headers) : node.headers;
+        Object.entries(customHeaders).forEach(([k, v]) => {
+          fetchHeaders[k] = String(v).replace(/\{key\}|\{token\}|\{api_key\}/g, node.key || '');
+        });
+      } catch (e) {
+        console.warn("[SERVER] Custom headers parse fault:", e.message);
       }
     }
 
-    let fetchHeaders = { 'Content-Type': 'application/json' };
-    if (node.auth_type === 'bearer' && node.key) fetchHeaders['Authorization'] = `Bearer ${node.key}`;
-    if (node.headers) fetchHeaders = { ...fetchHeaders, ...node.headers };
-
-    const commonHeaders = {
-      'User-Agent': 'Chitragupta-Intelligence-Bridge/5.0',
-      'Accept': 'application/json, text/plain, */*',
-      'Referer': process.env.DEFAULT_REFERER || 'https://osint.chitragupta.io/'
-    };
-
     const fetchOptions = {
       method,
-      headers: { ...commonHeaders, ...fetchHeaders },
-      signal: AbortSignal.timeout(15000) // 15s timeout
+      headers: fetchHeaders,
+      signal: AbortSignal.timeout(30000)
     };
 
     if (method === 'POST' && node.body_template) {
-      fetchOptions.body = node.body_template.replace(/\{term\}|\{input\}|\{mobile\}|\{query\}/g, input);
+      fetchOptions.body = node.body_template
+        .replace(/\{term\}|\{input\}|\{mobile\}|\{query\}|\{phone\}/g, input)
+        .replace(/\{key\}|\{api_key\}|\{token\}/g, node.key || '');
     }
 
-    const response = await fetch(finalUrl, fetchOptions);
+    let response;
+    let attempts = 0;
+    const maxAttempts = 2;
+
+    while (attempts < maxAttempts) {
+      try {
+        response = await fetch(finalUrl, fetchOptions);
+        break; // Success or non-network error
+      } catch (fetchErr) {
+        attempts++;
+        console.error(`[HANDSHAKE_FETCH_FAULT] Attempt ${attempts}/${maxAttempts} failed for ${finalUrl.split('?')[0]}:`, fetchErr.message);
+        
+        if (attempts >= maxAttempts) {
+          if (node.backup_url || node.backup_key) {
+            console.log(`[SERVER] Network Fault. Attempting backup...`);
+            const backupNode = { 
+              ...node, 
+              url: node.backup_url || node.url, 
+              key: node.backup_key || node.key,
+              base_url: node.backup_base_url || node.base_url 
+            };
+            return executeNode(backupNode, normalizedInput);
+          }
+          return { error: `NETWORK_FAULT: ${fetchErr.message}`, latency: Date.now() - startTime };
+        }
+        // Small delay before retry
+        await new Promise(r => setTimeout(r, 1000));
+      }
+    }
+
     const latency = Date.now() - startTime;
+    const text = await response.text().catch(() => "");
     
     if (!response.ok) {
-      return { error: `HTTP ${response.status}`, latency };
+      console.warn(`[HANDSHAKE_FAIL] Upstream error: HTTP ${response.status} from ${finalUrl.split('?')[0]}...`);
+      
+      // 🛡️ SELF-HEALING: If +91 failed, try the raw 10-digit number (some regional APIs are picky)
+      if (normalizedInput.startsWith('+91') && (response.status === 502 || response.status === 404)) {
+        console.log(`[SERVER] Standardized format failed. Re-attempting with raw input: ${input.trim()}`);
+        return executeNode({ ...node, status: 'CONNECTED' }, input.trim());
+      }
+
+      // Handle failover to backup if primary fails
+      if (node.backup_url || node.backup_key) {
+        console.log(`[SERVER] Primary failed (HTTP ${response.status}). Attempting backup...`);
+        const backupNode = { 
+          ...node, 
+          url: node.backup_url || node.url, 
+          key: node.backup_key || node.key,
+          base_url: node.backup_base_url || node.base_url 
+        };
+        return executeNode(backupNode, normalizedInput);
+      }
+      
+      return { error: `HTTP ${response.status} (${text.substring(0, 100) || "Unknown Error"})`, latency };
     }
 
-    const text = await response.text();
     let data;
     try {
       data = JSON.parse(text);
     } catch (e) {
-      // Extraction attempt for HTML-wrapped JSON
       const start = text.indexOf('{'), end = text.lastIndexOf('}');
-      const startArr = text.indexOf('['), endArr = text.lastIndexOf(']');
       if (start !== -1 && end !== -1) {
-        console.warn(`[SERVER] JSON parse fallback (object) triggered. Original error: ${e.message}. Context length: ${text.length}, Indices: ${start}-${end}`);
         data = JSON.parse(text.substring(start, end + 1));
-      } else if (startArr !== -1 && endArr !== -1) {
-        console.warn(`[SERVER] JSON parse fallback (array) triggered. Original error: ${e.message}. Context length: ${text.length}, Indices: ${startArr}-${endArr}`);
-        data = JSON.parse(text.substring(startArr, endArr + 1));
       } else {
-        throw new Error('Invalid JSON format');
+        throw new Error('INVALID_RESPONSE: Node returned non-JSON payload.');
       }
     }
 

@@ -1,6 +1,7 @@
 import { useAppRefresh } from '@/hooks/useAppRefresh';
 import { useState, useEffect } from "react";
 import { Search, MoreVertical, Shield, ShieldAlert, Loader2, Plus, X, User, UserPlus, UserCheck, ShieldCheck, Trash2, Ban, Edit2, Key, Database, Eye, EyeOff, Phone, Mail, Building2, Zap, ChevronRight } from "lucide-react";
+import { CyberLoader } from "@/components/ui/CyberLoader";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -20,8 +21,6 @@ const UserManagement = () => {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<'subjects' | 'admins'>('subjects');
   const [activeLevel, setActiveLevel] = useState<number | 'all'>('all');
-  const [items, setItems] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [confirmModal, setConfirmModal] = useState<{isOpen: boolean; userId: string; userName: string; action: 'purge' | 'reject' | 'promote'} | null>(null);
@@ -32,8 +31,8 @@ const UserManagement = () => {
   const [newUser, setNewUser] = useState({ full_name: "", email: "", phone: "", password: "", role: "student", level: 3, department: "Intelligence Wing" });
   const [newAdmin, setNewAdmin] = useState({ full_name: "", email: "", phone: "", password: "", department: "L3" });
 
-  const { data: userData, isLoading: loading, error: queryError, refetch } = useQuery({
-    queryKey: ['users-list', activeTab, activeLevel, lastRefreshed],
+  const { data: userData, isLoading, error: queryError, refetch } = useQuery({
+    queryKey: ['users-list', activeTab, activeLevel],
     queryFn: async () => {
       const endpoint = activeTab === 'subjects' 
         ? `/api/admin/list-subjects?level=${activeLevel}`
@@ -223,8 +222,10 @@ const UserManagement = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-white/[0.03]">
-              {loading ? (
-                <tr><td colSpan={4} className="py-24 text-center"><Loader2 className="w-8 h-8 animate-spin text-primary mx-auto mb-4" /><p className="text-[10px] font-black uppercase tracking-[0.4em] opacity-40">Syncing Matrix...</p></td></tr>
+              {isLoading ? (
+                <tr><td colSpan={4} className="py-24 text-center">
+                  <CyberLoader label="Synchronizing Identity Matrix..." />
+                </td></tr>
               ) : items.filter(u => 
                   u.full_name?.toLowerCase().includes(searchTerm.toLowerCase()) || 
                   u.email?.toLowerCase().includes(searchTerm.toLowerCase()) ||

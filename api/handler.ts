@@ -146,7 +146,7 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
     let primaryFailed = false;
 
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 12000); // Reduce to 12s for faster failover
+    const timeout = setTimeout(() => controller.abort(), 30000); // 30s for complex queries
 
     try {
       const primaryRes = await fetch(primaryUrl, { 

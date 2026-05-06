@@ -8,11 +8,12 @@ import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { AnimatePresence, motion } from "framer-motion";
 import { ExternalLink, Loader2 } from "lucide-react";
+import { CyberLoader } from "@/components/ui/CyberLoader";
 
 // Page Loader Fallback
 const PageLoader = () => (
   <div className="flex h-[80vh] w-full items-center justify-center">
-    <Loader2 className="h-8 w-8 animate-spin text-primary/50" />
+    <CyberLoader label="Routing Through Node..." />
   </div>
 );
 
