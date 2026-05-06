@@ -337,49 +337,48 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     fetchPromiseRef.current = (async () => {
       try {
         console.log("[AUTH] Initializing Profile Handshake for node:", userId);
-      // Execute resilient simultaneous fetch for profile data and permissions
-      const [adminRes, profileRes, accessRes] = await Promise.all([
-        supabase.from("admins").select("*").eq("id", userId).maybeSingle(),
-        supabase.from("profiles").select("*").eq("id", userId).maybeSingle(),
-        supabase.from("access_control").select("*")
-      ]);
+        
+        const [adminRes, profileRes, accessRes] = await Promise.all([
+          supabase.from("admins").select("*").eq("id", userId).maybeSingle(),
+          supabase.from("profiles").select("*").eq("id", userId).maybeSingle(),
+          supabase.from("access_control").select("*")
+        ]);
 
-      const adminData = adminRes.data;
-      const profileData = profileRes.data;
-      const accessData = accessRes.data;
+        const adminData = adminRes.data;
+        const profileData = profileRes.data;
+        const accessData = accessRes.data;
 
-      let finalProfile: DatabaseProfile | null = null;
-      let finalPermissions: Record<string, boolean> = {};
+        let finalProfile: DatabaseProfile | null = null;
+        let finalPermissions: Record<string, boolean> = {};
 
-      if (adminData) {
-        finalProfile = {
-          id: adminData.id,
-          full_name: adminData.full_name || profileData?.full_name || "Master Admin",
-          phone: adminData.phone || profileData?.phone || "",
-          role: profileData?.role || "digital_forensic",
-          level: (profileData?.level || 3) as UserLevel,
-          status: (profileData?.status || "active") as UserStatus,
-          is_admin: true,
-          credits: profileData?.credits ?? 1000000,
-          hardware_uid: profileData?.hardware_uid || "",
-          created_at: adminData.created_at
-        };
-        const p = accessData?.find((r: any) => r.level === 'L3');
-        finalPermissions = p?.permissions || {};
-      } else if (profileData) {
-        const { data: { user } } = await supabase.auth.getUser();
-        finalProfile = { 
-          ...profileData, 
-          phone: profileData.phone || user?.phone || "",
-          is_admin: false
-        };
-        const p = accessData?.find((r: any) => r.level === ('L' + finalProfile!.level));
-        finalPermissions = p?.permissions || {};
-      }
+        if (adminData) {
+          finalProfile = {
+            id: adminData.id,
+            full_name: adminData.full_name || profileData?.full_name || "Master Admin",
+            phone: adminData.phone || profileData?.phone || "",
+            role: profileData?.role || "digital_forensic",
+            level: (profileData?.level || 3) as UserLevel,
+            status: (profileData?.status || "active") as UserStatus,
+            is_admin: true,
+            credits: profileData?.credits ?? 1000000,
+            hardware_uid: profileData?.hardware_uid || "",
+            created_at: adminData.created_at
+          };
+          const p = accessData?.find((r: any) => r.level === 'L3');
+          finalPermissions = p?.permissions || {};
+        } else if (profileData) {
+          const { data: { user: authUser } } = await supabase.auth.getUser();
+          finalProfile = { 
+            ...profileData, 
+            phone: profileData.phone || authUser?.phone || "",
+            is_admin: false
+          };
+          const p = accessData?.find((r: any) => r.level === ('L' + finalProfile!.level));
+          finalPermissions = p?.permissions || {};
+        }
 
-      if (!finalProfile) return null;
+        if (!finalProfile) return null;
 
-      if (finalProfile) {
         // ─── HARDWARE PROTOCOL: ADMIN BYPASS ───────────────────────────
         if (finalProfile.is_admin || finalProfile.email?.toLowerCase() === 'test@gmail.com') {
           setProfile(finalProfile);
@@ -395,13 +394,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           .eq('user_id', userId)
           .maybeSingle();
 
-        if (deviceError) {
-          console.error("[AUTH] Device Handshake Fault:", deviceError);
-        }
+        if (deviceError) console.error("[AUTH] Device Handshake Fault:", deviceError);
 
         if (!deviceRecord) {
-          // BIND ON FIRST LOGIN
-          console.log("[AUTH] New hardware node detected. Establishing binding...");
           const { error: insertErr } = await supabase.from('devices').insert({
             user_id: userId,
             mac_address: currentHardwareId, 
@@ -410,31 +405,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           });
           
           if (insertErr) {
-            console.error("[AUTH] Device Registration Failure:", insertErr.message);
             toast.error("Security Protocol Violation: Could not register hardware node.");
             throw new Error("DEVICE_REG_FAILED");
           }
         } else if (deviceRecord.status === 'blocked') {
           throw new Error("HARDWARE_BLOCKED: This node has been blacklisted by Central Command.");
         } else if (deviceRecord.mac_address !== currentHardwareId) {
-          // 🛡️ SOFT MISMATCH CHECK
           if (deviceRecord.mac_address === 'SERVER_NODE' || deviceRecord.mac_address === 'HW-SAFE-MODE-NODE') {
              const { error: upgradeErr } = await supabase.from('devices').update({ mac_address: currentHardwareId }).eq('id', deviceRecord.id);
+             if (upgradeErr) throw new Error("HW_UPGRADE_FAILED");
              
-             if (upgradeErr) {
-                console.error(`[AUTH] Hardware Identity Upgrade Failed [Device: ${deviceRecord.id}]:`, upgradeErr.message);
-                throw new Error("HW_UPGRADE_FAILED");
-             }
-             
-             console.log(`[AUTH] Hardware Identity Upgraded: Node ${deviceRecord.id} -> ${currentHardwareId}`);
-             // Audit log entry for tracking
              await supabase.from('audit_logs').insert({
                 user_id: userId,
                 action: 'HW_IDENTITY_UPGRADE',
                 details: { device_id: deviceRecord.id, old: deviceRecord.mac_address, new: currentHardwareId }
              }).catch(() => {});
           } else {
-             console.warn(`[AUTH] NODE_MISMATCH: Unauthorized access attempt from ${currentHardwareId}`);
              throw new Error(`NODE_MISMATCH: Hardware binding mismatch.`);
           }
         }
@@ -442,18 +428,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setProfile(finalProfile);
         setPermissions(finalPermissions);
         return finalProfile;
+      } catch (err: any) {
+        if (err.message && (err.message.includes('NODE_MISMATCH') || err.message.includes('HARDWARE_BLOCKED'))) {
+          throw err;
+        }
+        console.error("[AUTH] fetchProfile Error:", err);
+        return null;
+      } finally {
+        fetchPromiseRef.current = null;
       }
-      
-      return null;
-    } catch (err: any) {
-      if (err.message && (err.message.includes('NODE_MISMATCH') || err.message.includes('HARDWARE_BLOCKED'))) {
-        throw err;
-      }
-      console.error("[AUTH] fetchProfile Error:", err);
-      return null;
-    } finally {
-      fetchPromiseRef.current = null;
-    }
+    })();
+    return fetchPromiseRef.current;
   };
 
   const signInWithPassword = async (email: string, password: string) => {
