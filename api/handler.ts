@@ -32,14 +32,22 @@ const safeAuthParse = (str: string): any => {
 
 const isNoData = (data: any, keywords: string[]) => {
   if (!data) return true;
-  if (data?.error || data?.data?.error) return true;
-  if (data?.status === false) return true;
+  // Only treat error field as failure when it's a truthy non-false value (not error:false, error:null, error:0)
+  const errorVal = data?.error ?? data?.data?.error;
+  if (errorVal && errorVal !== false && errorVal !== null && errorVal !== 0) return true;
+  if (data?.status === false || data?.success === false) {
+    const msg = (data?.message || data?.error || '').toLowerCase();
+    // Only mark as no-data if the message explicitly says so
+    if (msg.includes('not found') || msg.includes('no data') || msg.includes('does not exist') || msg.includes('no result')) return true;
+  }
   const str = JSON.stringify(data).toLowerCase();
   if (Array.isArray(data) && data.length === 0) return true;
   if (data?.data && Array.isArray(data.data) && data.data.length === 0) return true;
   
   const safeKeywords = keywords.filter(k => 
-    k.toLowerCase() !== 'error' && k.toLowerCase() !== 'failed'
+    k.toLowerCase() !== 'error' && 
+    k.toLowerCase() !== 'failed' &&
+    k.toLowerCase() !== 'invalid'
   );
   const allKeywords = [...safeKeywords, 'not available', 'no information found'];
   return allKeywords.some(k => str.includes(k.toLowerCase()));
@@ -134,7 +142,7 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
       .single();
 
     if (error || !node) return res.status(404).json({ error: 'Node not found' });
-    const keywords = node.no_data_keywords || ['not found', 'no data', 'invalid', 'no result', '[]', '{}'];
+    const keywords = node.no_data_keywords || ['not found', 'no data', 'no result'];
     
     const primaryUrl = buildFinalUrl(node.url, node.key, node.base_url, node.node_type, node.key_param || 'key', node.input_param || 'term', input);
     const primaryHeaders = buildHeaders(node.headers, node.auth_type, node.key);
@@ -149,10 +157,16 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
     const timeout = setTimeout(() => controller.abort(), 30000); // 30s for complex queries
 
     try {
+      const method = node.method || 'GET';
+      const hasBody = ['POST', 'PUT', 'PATCH'].includes(method.toUpperCase());
       const primaryRes = await fetch(primaryUrl, { 
-        method: node.method || 'GET',
-        headers: { 'Content-Type': 'application/json', ...primaryHeaders },
-        body: primaryBody,
+        method,
+        headers: {
+          // Only send Content-Type when there's actually a body — Cloudflare WAF blocks GET+Content-Type
+          ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
+          ...primaryHeaders
+        },
+        body: hasBody ? primaryBody : undefined,
         signal: controller.signal
       });
       clearTimeout(timeout);
@@ -166,6 +180,7 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
           try { finalData = JSON.parse(textData); } catch { primaryFailed = true; }
         }
       } else {
+        console.error(`[HANDLER] Primary fetch failed: HTTP ${primaryRes.status} from ${primaryUrl.split('?')[0]}`);
         primaryFailed = true;
       }
       
@@ -180,10 +195,15 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
           const backupController = new AbortController();
           const backupTimeout = setTimeout(() => backupController.abort(), 12000); // Reduce to 12s
           
+          const backupMethod = node.method || 'GET';
+          const backupHasBody = ['POST', 'PUT', 'PATCH'].includes(backupMethod.toUpperCase());
           const backupRes = await fetch(backupUrl, { 
-            method: node.method || 'GET',
-            headers: { 'Content-Type': 'application/json', ...backupHeaders },
-            body: backupBody,
+            method: backupMethod,
+            headers: {
+              ...(backupHasBody ? { 'Content-Type': 'application/json' } : {}),
+              ...backupHeaders
+            },
+            body: backupHasBody ? backupBody : undefined,
             signal: backupController.signal
           });
           clearTimeout(backupTimeout);
@@ -207,7 +227,7 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
               user_id: userId, module: node.module, action: node.action, query: input,
               case_id: caseId || null, cost: 0, status: 'failed', node_id: nodeId,
               latency: latency, result_summary: { preview: 'No data (Primary & Backup)', fields: 0 },
-              mac_address: deviceId || 'UNKNOWN', ip_address: req.headers['x-forwarded-for'] || req.socket.remoteAddress
+              mac_address: deviceId || 'UNKNOWN', ip_address: req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '0.0.0.0'
             });
             return res.status(200).json({ noData: true, message: 'No intelligence found.', creditsCharged: 0 });
           }
@@ -218,7 +238,7 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
             user_id: userId, module: node.module, action: node.action, query: input,
             case_id: caseId || null, cost: 0, status: 'failed', node_id: nodeId,
             latency: latency, result_summary: { preview: 'No data found', fields: 0 },
-            mac_address: deviceId || 'UNKNOWN', ip_address: req.headers['x-forwarded-for'] || req.socket.remoteAddress
+            mac_address: deviceId || 'UNKNOWN', ip_address: req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '0.0.0.0'
           });
           return res.status(200).json({ noData: true, message: 'No intelligence found.', creditsCharged: 0 });
         }
@@ -237,7 +257,7 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
           preview: JSON.stringify(finalData).substring(0, 300),
           fields: Object.keys(finalData?.data?.[0] || finalData || {}).length
         },
-        mac_address: deviceId || 'UNKNOWN', ip_address: req.headers['x-forwarded-for'] || req.socket.remoteAddress
+        mac_address: deviceId || 'UNKNOWN', ip_address: req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '0.0.0.0'
       });
 
       return res.status(200).json({ data: finalData, latency, nodeName: node.name, creditsCharged: shouldChargeCredits ? node.credit_cost : 0 });
@@ -247,7 +267,7 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
         user_id: userId, module: node.module, action: node.action, query: input,
         case_id: caseId || null, cost: 0, status: 'failed', node_id: nodeId,
         latency: latency, result_summary: { preview: `Fetch Error: ${apiErr.message}`, fields: 0 },
-        mac_address: deviceId || 'UNKNOWN', ip_address: req.headers['x-forwarded-for'] || req.socket.remoteAddress
+        mac_address: deviceId || 'UNKNOWN', ip_address: req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '0.0.0.0'
       });
       return res.status(500).json({ error: 'Failed to contact intelligence node' });
     }
