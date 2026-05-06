@@ -15,6 +15,15 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { supabase } from "@/lib/supabase";
 import { DynamicIcon } from "@/components/ui/DynamicIcon";
 
+interface NavItem {
+  id?: string;
+  icon?: React.ComponentType<{ className?: string }>;
+  icon_name?: string;
+  label: string;
+  path: string;
+  minLevel?: number;
+}
+
 const userNav = [
   { id: "dashboard", icon: LayoutDashboard, label: "Dashboard", path: "/dashboard" },
   { id: "history", icon: History, label: "History", path: "/search-history" },
@@ -45,7 +54,7 @@ export function LeftPanel() {
   const { user, profile, logout, isLoading: authLoading } = useAuth();
   const { hasAccess } = useAccessControl();
   const isAdminRoute = location.pathname.startsWith("/admin");
-  const [dynamicUserNav, setDynamicUserNav] = useState<any[]>(userNav);
+  const [dynamicUserNav, setDynamicUserNav] = useState<NavItem[]>(userNav);
   const navItems = isAdminRoute ? adminNav : dynamicUserNav;
   const level = profile?.level ?? 1;
 
@@ -54,15 +63,19 @@ export function LeftPanel() {
   useEffect(() => {
     const fetchNav = async () => {
       try {
-        const { data } = await supabase.from('modules').select('*').order('sort_order');
-        const top = [{ id: "dashboard", icon: LayoutDashboard, label: "Dashboard", path: "/dashboard" }];
-        const bottom = [
+        const { data, error } = await supabase.from('modules').select('*').order('sort_order');
+        if (error) {
+          console.error('[LeftPanel] Failed to fetch nav modules:', error);
+          return;
+        }
+        const top: NavItem[] = [{ id: "dashboard", icon: LayoutDashboard, label: "Dashboard", path: "/dashboard" }];
+        const bottom: NavItem[] = [
           { id: "history", icon: History, label: "History", path: "/search-history" },
           { id: "profile", icon: User, label: "Profile", path: "/profile" },
           { id: "wallet", icon: Wallet, label: "Wallet", path: "/wallet" },
         ];
         
-        let dynamicModules: any[] = [];
+        let dynamicModules: NavItem[] = [];
         if (data && data.length > 0) {
            dynamicModules = data.map(m => ({
              id: m.id,
@@ -79,10 +92,11 @@ export function LeftPanel() {
       }
     };
     if (!isAdminRoute) fetchNav();
-  }, [isAdminRoute]);
+  }, [isAdminRoute, lastRefreshed]);
 
   useEffect(() => {
-    // Synchronize skeleton timing with dashboard
+    // Synchronize skeleton timing with dashboard; show skeleton on each refresh
+    setIsLoading(true);
     const timer = setTimeout(() => {
       setIsLoading(false);
     }, 100);

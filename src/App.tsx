@@ -94,9 +94,13 @@ const App = () => {
   const [isAppVisible, setIsAppVisible] = useState(false);
 
   useEffect(() => {
-    const handleVisChange = () => {
+    const handleVisChange = async () => {
       if (document.visibilityState === 'visible') {
-        supabase.auth.getSession();
+        try {
+          await supabase.auth.getSession();
+        } catch (err) {
+          console.error('[App] getSession failed on visibility change:', err);
+        }
         window.dispatchEvent(new Event('app-focus-refresh'));
       }
     };

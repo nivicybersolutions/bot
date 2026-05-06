@@ -182,7 +182,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     let isSubMounted = true;
     let lastUpdateTime = 0;
-    let channel: any = null;
+    let channel: ReturnType<typeof supabase.channel> | null = null;
 
     const setupSubscription = () => {
       if (channel) {
@@ -205,7 +205,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             const now = Date.now();
             if (now - lastUpdateTime > 300) {
               lastUpdateTime = now;
-              setProfile(prev => prev ? { ...prev, ...payload.new, is_admin: prev.is_admin } : (payload.new as DatabaseProfile));
+              setProfile(prev => {
+                if (prev) {
+                  return { ...prev, ...payload.new, is_admin: prev.is_admin };
+                }
+                // prev is null — build a safe profile with explicit defaults
+                return {
+                  ...payload.new,
+                  is_admin: payload.new?.is_admin ?? false,
+                } as DatabaseProfile;
+              });
             }
           }
         )
@@ -315,9 +324,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const handleVisibilityChange = async () => {
       if (!document.hidden) {
         handleActivity();
-        const { data: { session }, error } = await supabase.auth.getSession();
-        if (session?.user && !error) {
-           refreshProfile();
+        try {
+          const { data: { session }, error } = await supabase.auth.getSession();
+          if (session?.user && !error) {
+             refreshProfile();
+          }
+        } catch (err) {
+          console.error('[Auth] handleVisibilityChange failed:', err);
         }
       }
     };

@@ -1,5 +1,4 @@
 import { useAppRefresh } from '@/hooks/useAppRefresh';
-import { useAuth } from '@/contexts/AuthContext';
 import { useState, useEffect, useMemo } from "react";
 import { FileText, Search, User, LogIn, AlertTriangle, Key, Loader2, CheckCircle, XCircle, Database, Shield, Globe, Clock, ArrowUpRight, Activity, Zap } from "lucide-react";
 import { supabase } from "@/lib/supabase";

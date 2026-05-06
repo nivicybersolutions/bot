@@ -48,15 +48,27 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
   const [formData, setFormData] = useState<NodeConfig>(DEFAULT_NODE_FORM);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [dbModules, setDbModules] = useState<any[]>([]);
-  const [dbSubModules, setDbSubModules] = useState<any[]>([]);
+
+  interface DbModule { id: string | number; label: string; [key: string]: unknown; }
+  interface DbSubModule { id: string | number; label?: string; name?: string; module_id: string | number; [key: string]: unknown; }
+
+  const [dbModules, setDbModules] = useState<DbModule[]>([]);
+  const [dbSubModules, setDbSubModules] = useState<DbSubModule[]>([]);
 
   const fetchDatabaseData = async () => {
     try {
-      const { data: mData } = await supabase.from('modules').select('*');
-      if (mData) setDbModules(mData);
-      const { data: smData } = await supabase.from('sub_modules').select('*');
-      if (smData) setDbSubModules(smData);
+      const { data: mData, error: mError } = await supabase.from('modules').select('*');
+      if (mError) {
+        console.error('[NodeModal] Failed to fetch modules:', mError);
+      } else if (mData) {
+        setDbModules(mData);
+      }
+      const { data: smData, error: smError } = await supabase.from('sub_modules').select('*');
+      if (smError) {
+        console.error('[NodeModal] Failed to fetch sub_modules:', smError);
+      } else if (smData) {
+        setDbSubModules(smData);
+      }
     } catch (err) {
       console.error("Failed to fetch registry data", err);
     }
@@ -276,7 +288,8 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
                         .filter(sm => {
                            if (!formData.module) return true;
                            const parentMod = dbModules.find(m => m.label?.toUpperCase?.() === formData.module);
-                           return parentMod ? sm.module_id === parentMod.id : true;
+                           if (!parentMod) return false;
+                           return sm.module_id === parentMod.id;
                         })
                         .map(sm => (
                         <option key={sm.id} value={sm.name?.toUpperCase?.() || ''} className="bg-[#0d0d12]">{sm.name || 'Unnamed'}</option>

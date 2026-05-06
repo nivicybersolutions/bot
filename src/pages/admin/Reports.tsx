@@ -1,5 +1,4 @@
 import { useAppRefresh } from '@/hooks/useAppRefresh';
-import { useAuth } from '@/contexts/AuthContext';
 import { useState, useEffect, useMemo } from "react";
 import { 
   FileText, Download, TrendingUp, AlertCircle, ShieldCheck, 

@@ -1,5 +1,4 @@
 import { useAppRefresh } from '@/hooks/useAppRefresh';
-import { useAuth } from '@/contexts/AuthContext';
 import { useState, useEffect, useMemo } from "react";
 import { Plus, Trash2, Save, Cpu, Layers, Layout, ChevronRight, Search, Type, Palette, Globe, Shield, Box, Smartphone, Hash, Database, Zap, ArrowLeft, Loader2, Mail, Phone, Car, Building2, Wrench, Edit2, X } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";

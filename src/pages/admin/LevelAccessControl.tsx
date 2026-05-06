@@ -16,9 +16,6 @@ const PREDEFINED_ICONS: Record<string, any> = {
 };
 
 const DynamicIcon = ({ name, className }: { name: string; className?: string }) => {
-  const lastRefreshed = useAppRefresh();
-
-
   const IconComponent = PREDEFINED_ICONS[name] || Cpu;
   return <IconComponent className={className} />;
 };
@@ -79,7 +76,6 @@ const LevelAccessControl = () => {
         if (!isMounted) return;
 
         // 2. Merge with Static Baseline (Deduplicated)
-        const dbModIds = new Set((mData || []).map(m => m.id));
         const finalModules = [...(mData || [])];
 
         const combined = finalModules.map(m => {
@@ -89,7 +85,7 @@ const LevelAccessControl = () => {
           return {
             ...m,
             title: m.label || m.id,
-            desc: `Dynamic Architecture Vector: ${m.id}`,
+            desc: m.description || m.desc || `Dynamic Architecture Vector: ${m.id}`,
             subModules,
           };
         });
@@ -115,7 +111,7 @@ const LevelAccessControl = () => {
           });
         });
 
-        if (!resolvedRef.current) {
+        if (isMounted && !resolvedRef.current) {
           setAccessState(
             rightsData?.permissions
               ? { ...defaults, ...rightsData.permissions }

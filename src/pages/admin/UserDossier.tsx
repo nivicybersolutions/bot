@@ -1,5 +1,4 @@
 import { useAppRefresh } from '@/hooks/useAppRefresh';
-import { useAuth } from '@/contexts/AuthContext';
 import { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { 

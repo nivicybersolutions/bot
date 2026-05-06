@@ -1,6 +1,5 @@
 import { useAppRefresh } from '@/hooks/useAppRefresh';
-import { useAuth } from '@/contexts/AuthContext';
-import { ChevronRight, Phone, Mail, Car, Building2, Cpu, Wrench } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { useAccessControl } from "@/hooks/useAccessControl";
@@ -8,24 +7,39 @@ import { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
 import { DynamicIcon } from "../ui/DynamicIcon";
 
+interface Module {
+  id: string;
+  label: string;
+  path: string;
+  icon_name?: string;
+  bg_color?: string;
+  color?: string;
+  sort_order?: number;
+}
+
 export function ModuleCards() {
   const lastRefreshed = useAppRefresh();
 
-
   const navigate = useNavigate();
   const { hasAccess } = useAccessControl();
-  const [modules, setModules] = useState<any[]>([]);
+  const [modules, setModules] = useState<Module[]>([]);
   const [subCounts, setSubCounts] = useState<Record<string, number>>({});
 
   useEffect(() => {
     const fetchModules = async () => {
       try {
-        const { data: mData } = await supabase.from('modules').select('*').order('sort_order');
-        const { data: sData } = await supabase.from('sub_modules').select('module_id');
-        
-        setModules(mData || []);
+        const { data: mData, error: mError } = await supabase.from('modules').select('*').order('sort_order');
+        const { data: sData, error: sError } = await supabase.from('sub_modules').select('module_id');
 
-        if (sData) {
+        if (mError) {
+          console.error('[ModuleCards] Failed to fetch modules:', mError);
+        } else {
+          setModules(mData || []);
+        }
+
+        if (sError) {
+          console.error('[ModuleCards] Failed to fetch sub_modules:', sError);
+        } else if (sData) {
           const counts: Record<string, number> = {};
           sData.forEach(sub => {
             counts[sub.module_id] = (counts[sub.module_id] || 0) + 1;
@@ -76,4 +90,4 @@ export function ModuleCards() {
       </div>
     </div>
   );
-}
+}

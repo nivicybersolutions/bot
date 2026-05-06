@@ -37,9 +37,6 @@ const PolicyEditor = ({
   onTabChange,
   placeholder
 }: PolicyEditorProps) => {
-  const lastRefreshed = useAppRefresh();
-
-
   return (
     <div className="glass-panel-subtle p-6 bg-black/40 border border-white/5 rounded-[2rem] flex flex-col justify-between h-full">
       <div>
@@ -95,6 +92,7 @@ const PolicyEditor = ({
 };
 
 const AdminSettings = () => {
+  const lastRefreshed = useAppRefresh();
   const [terms, setTerms] = useState<string>("");
   const [refundPolicy, setRefundPolicy] = useState<string>("");
   const [originalTerms, setOriginalTerms] = useState<string>("");

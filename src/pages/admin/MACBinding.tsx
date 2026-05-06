@@ -1,6 +1,5 @@
 import { useAppRefresh } from '@/hooks/useAppRefresh';
-import { useAuth } from '@/contexts/AuthContext';
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { 
   MonitorSmartphone, CheckCircle, XCircle, AlertTriangle, 
   Link2Off, RefreshCw, Loader2, User, Cpu, ShieldAlert, 
@@ -82,7 +81,7 @@ const MACBinding = () => {
     }
   };
 
-  const refreshAll = async () => {
+  const refreshAll = useCallback(async () => {
     setLoading(true);
     try {
       await Promise.all([fetchRequests(), fetchBindings()]);
@@ -91,11 +90,11 @@ const MACBinding = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     refreshAll();
-  }, [lastRefreshed]);
+  }, [refreshAll, lastRefreshed]);
 
   const resolveRequest = async (requestId: string, userId: string, status: 'approved' | 'rejected') => {
     const toastId = toast.loading(`${status === 'approved' ? 'CLEARING' : 'REJECTING'} HARDWARE BINDING...`);

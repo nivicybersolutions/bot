@@ -1,5 +1,4 @@
 import { useAppRefresh } from '@/hooks/useAppRefresh';
-import { useAuth } from '@/contexts/AuthContext';
 import { useState, useEffect } from "react";
 import { Search, Wallet, Plus, Minus, History, Gift, CreditCard, Zap, Settings, Trash2, Edit3, Sparkles, Loader2, X, Database, RefreshCw } from "lucide-react";
 import { 

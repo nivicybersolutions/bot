@@ -1,5 +1,4 @@
 import { useAppRefresh } from '@/hooks/useAppRefresh';
-import { useAuth } from '@/contexts/AuthContext';
 import { useState, useEffect } from "react";
 import { Search, MoreVertical, Shield, ShieldAlert, Loader2, Plus, X, User, UserPlus, UserCheck, ShieldCheck, Trash2, Ban, Edit2, Key, Database, Eye, EyeOff, Phone, Mail, Building2, Zap, ChevronRight } from "lucide-react";
 import {
@@ -59,7 +58,7 @@ const UserManagement = () => {
     fetchData();
     const interval = setInterval(fetchData, 15000);
     return () => clearInterval(interval);
-  }, [activeTab, activeLevel]);
+  }, [activeTab, activeLevel, lastRefreshed]);
 
   const handleUpdateLevel = async (user: any, newLevel: number) => {
     try {

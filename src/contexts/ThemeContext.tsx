@@ -1,4 +1,3 @@
-import { useAuth } from '@/contexts/AuthContext';
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { hexToHsl } from '@/lib/utils';
 import { supabase } from '@/lib/supabase';
