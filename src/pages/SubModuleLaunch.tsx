@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { 
@@ -27,6 +27,36 @@ const SubModuleLaunch = () => {
   const [result, setResult] = useState<any>(null);
   const [errorDisplay, setErrorDisplay] = useState<{title: string, msg: string} | null>(null);
   const [base64Logo, setBase64Logo] = useState<string | null>(null);
+
+  // Safety ref: prevents infinite loading when Supabase hangs after tab inactivity
+  const loadingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Track loading state in a ref so the visibilitychange handler always sees the latest value
+  const isLoadingRef = useRef(false);
+
+  // ⚡ INSTANT FIX: When the tab becomes visible during an active request,
+  // immediately abort it and prompt a retry. Supabase queues requests during
+  // its token refresh cycle (SIGNED_OUT → SIGNED_IN), which causes infinite hangs.
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible' && isLoadingRef.current) {
+        // Clear the safety timeout
+        if (loadingTimeoutRef.current) {
+          clearTimeout(loadingTimeoutRef.current);
+          loadingTimeoutRef.current = null;
+        }
+        // Immediately reset loading and notify the user
+        isLoadingRef.current = false;
+        setLoading(false);
+        setErrorDisplay({
+          title: "🔄 CONNECTION RESET",
+          msg: "The request was interrupted when you switched tabs (Supabase reconnecting). Please try again — it will work immediately."
+        });
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, []);
 
   // Convert logo to base64 for PDF generation to avoid CORS/loading issues
   useMemo(() => {
@@ -132,7 +162,42 @@ const SubModuleLaunch = () => {
   const handleLaunch = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
-    const searchAction = String(resolvedAction).trim(); // Use EXACT case as in Supabase
+    isLoadingRef.current = true; // Keep ref in sync for visibilitychange handler
+    setErrorDisplay(null);
+
+    // 🛡️ SAFETY TIMEOUT: If Supabase queries hang after tab inactivity,
+    // this ensures loading never stays stuck forever.
+    if (loadingTimeoutRef.current) clearTimeout(loadingTimeoutRef.current);
+    loadingTimeoutRef.current = setTimeout(() => {
+      setLoading(false);
+      setErrorDisplay({
+        title: "⌛ SESSION INTERRUPTED",
+        msg: "The connection stalled — likely due to tab inactivity. Please try again."
+      });
+      loadingTimeoutRef.current = null;
+    }, 45000);
+
+    const searchAction = String(resolvedAction).trim();
+
+    // 🔒 SESSION GUARD: Verify the Supabase session is alive before querying.
+    // When a tab returns from background, Supabase fires SIGNED_OUT → SIGNED_IN.
+    // Queries made during this window get queued internally and may never resolve.
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      if (!sessionData?.session) {
+        // Session is gone (mid-refresh or expired). Abort and let user retry.
+        setLoading(false);
+        isLoadingRef.current = false;
+        if (loadingTimeoutRef.current) { clearTimeout(loadingTimeoutRef.current); loadingTimeoutRef.current = null; }
+        setErrorDisplay({
+          title: "🔒 SESSION REFRESHING",
+          msg: "Your session is reconnecting. Please wait 2 seconds and try again."
+        });
+        return;
+      }
+    } catch (_) {
+      // getSession failed — proceed anyway, the main try/catch will handle it
+    }
 
     // Balance Check logic
     if (userBalance < actionCost) {
@@ -213,7 +278,7 @@ const SubModuleLaunch = () => {
       while (handshakeAttempts < maxHandshakeAttempts) {
         try {
           const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), 60000); 
+          const timeoutId = setTimeout(() => controller.abort(), 20000); // 20s — fail fast, don't hang
 
           response = await fetch('/api/execute', {
             method: 'POST',
@@ -374,8 +439,21 @@ const SubModuleLaunch = () => {
       });
     } finally {
       setLoading(false);
+      isLoadingRef.current = false;
+      // Clear the safety timeout since the request completed (success or error)
+      if (loadingTimeoutRef.current) {
+        clearTimeout(loadingTimeoutRef.current);
+        loadingTimeoutRef.current = null;
+      }
     }
   };
+
+  // Cleanup safety timeout if component unmounts mid-request
+  useEffect(() => {
+    return () => {
+      if (loadingTimeoutRef.current) clearTimeout(loadingTimeoutRef.current);
+    };
+  }, []);
 
   const renderDossier = () => {
     if (!result?.data) return null;
