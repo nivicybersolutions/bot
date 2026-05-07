@@ -1018,12 +1018,19 @@ app.post('/api/execute', async (req, res) => {
       .eq('id', nodeId)
       .single();
 
-    if (nodeErr || !node) return res.status(404).json({ error: 'Intelligence Node not found' });
+    if (nodeErr || !node) {
+      console.error(`[EXECUTE_ERROR] Node ID ${nodeId} not found in database.`);
+      return res.status(404).json({ error: 'Intelligence Node not found' });
+    }
+
+    console.log(`[EXECUTE_HANDSHAKE] Node Name: ${node.name} | Module: ${node.module} | Action: ${node.action}`);
+    console.log(`[EXECUTE_DEBUG] Request Origin: ${req.ip || 'UNKNOWN'} | User: ${userId || 'GUEST'}`);
 
     // Execute
     const result = await executeNode(node, input);
     
     if (result.error) {
+      console.error(`[EXECUTE_FETCH_FAULT] Handshake failed for ${node.name}:`, result.error);
       return res.status(500).json({ error: `Node Handshake Failed: ${result.error}`, latency: result.latency });
     }
 

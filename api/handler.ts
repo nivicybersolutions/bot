@@ -173,6 +173,9 @@ const buildHeaders = (baseHeaders: any, authType: string | null, key: string | n
     'Origin': referer ? referer.replace(/\/$/, '') : undefined,
     'Connection': 'keep-alive',
     'Upgrade-Insecure-Requests': '1',
+    'sec-ch-ua': '"Not A(Brand";v="99", "Google Chrome";v="122", "Chromium";v="122"',
+    'sec-ch-ua-mobile': '?0',
+    'sec-ch-ua-platform': '"Windows"',
     'Sec-Fetch-Dest': 'document',
     'Sec-Fetch-Mode': 'navigate',
     'Sec-Fetch-Site': 'none',
@@ -193,11 +196,24 @@ const buildHeaders = (baseHeaders: any, authType: string | null, key: string | n
 
 async function handleProxy(req: VercelRequest, res: VercelResponse) {
   const startTime = Date.now();
-  const { nodeId, input, userId, caseId, deviceId } = req.body;
-  if (!nodeId || !input) return res.status(400).json({ error: 'Missing nodeId or input' });
+  const { nodeId, input: rawInput, userId, caseId, deviceId } = req.body;
+  if (!nodeId || !rawInput) return res.status(400).json({ error: 'Missing nodeId or input' });
+  const input = String(rawInput).trim();
 
   const supabase = getSupabaseAdmin();
-  if (!supabase) return res.status(500).json({ error: 'Supabase configuration error' });
+  if (!supabase) {
+    console.error("[PROXY_ERROR] Supabase client initialization failed. Check environment variables.");
+    return res.status(500).json({ error: 'Supabase configuration error' });
+  }
+
+  // Diagnostic: Check critical env vars
+  const envAudit = {
+    SUPABASE_URL: !!(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL),
+    SUPABASE_SERVICE_ROLE_KEY: !!process.env.SUPABASE_SERVICE_ROLE_KEY,
+    VERCEL: !!process.env.VERCEL,
+    NODE_ENV: process.env.NODE_ENV
+  };
+  console.log("[PROXY_AUDIT] Environment State:", envAudit);
 
   try {
     const { data: node, error } = await supabase
@@ -219,8 +235,10 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
     const primaryHeaders = buildHeaders(node.headers, node.auth_type, node.key, primaryUrl);
     const primaryBody = resolveBody(node.body_template, input, node.key);
     
-    console.log(`[PROXY] Handshake established with node: ${node.name}`);
-    console.log(`[PROXY] Target Vector: ${primaryUrl.split('?')[0]} (Params masked)`);
+    console.log(`[PROXY_DEBUG] Node ID: ${nodeId} | Input: ${input.substring(0, 4)}...`);
+    console.log(`[PROXY_HANDSHAKE] Node Name: ${node.name} | Module: ${node.module} | Method: ${method}`);
+    console.log(`[PROXY_TARGET] Vector: ${primaryUrl.split('?')[0]}`);
+    console.log(`[PROXY_HEADERS] Keys: ${Object.keys(primaryHeaders).join(', ')}`);
     
     let finalData: any = null;
     let shouldChargeCredits = true;
@@ -242,6 +260,9 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
         signal: controller.signal
       });
       clearTimeout(timeout);
+
+      console.log(`[PROXY_RESPONSE] ${node.name} -> HTTP ${primaryRes.status}`);
+      console.log(`[PROXY_HEADERS_IN] Content-Type: ${primaryRes.headers.get('content-type')} | Server: ${primaryRes.headers.get('server')}`);
 
       let text = "";
       try {
@@ -367,13 +388,20 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
       return res.status(200).json({ data: finalData, latency, nodeName: node.name, creditsCharged: shouldChargeCredits ? node.credit_cost : 0 });
     } catch (apiErr: any) {
       latency = Date.now() - startTime;
+      console.error(`[PROXY_FETCH_FAULT] Terminal error contacting ${node.name}:`, {
+        message: apiErr.message,
+        name: apiErr.name,
+        stack: apiErr.stack,
+        latency
+      });
+      
       await supabase.from('search_history').insert({
         user_id: userId, module: node.module, action: node.action, query: input,
         case_id: caseId || null, cost: 0, status: 'failed', node_id: nodeId,
         latency: latency, result_summary: { preview: `Fetch Error: ${apiErr.message}`, fields: 0 },
         mac_address: deviceId || 'UNKNOWN', ip_address: req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '0.0.0.0'
       });
-      return res.status(500).json({ error: 'Failed to contact intelligence node' });
+      return res.status(500).json({ error: `Failed to contact intelligence node: ${apiErr.message}` });
     }
   } catch (err: any) {
     return res.status(500).json({ error: 'Internal server error' });
