@@ -1,141 +1,264 @@
-\documentclass[portrait, a3paper, 10pt]{article}
+\documentclass[landscape, a3paper, 10pt]{article}
 \usepackage[utf8]{inputenc}
 \usepackage[T1]{fontenc}
 \usepackage{geometry}
-\geometry{margin=0.3in, top=0.4in, bottom=0.3in}
+\geometry{margin=0.05in, top=0.3in, bottom=0.05in}
 \usepackage{tikz}
 \usepackage{xcolor}
 \usepackage{pagecolor}
 \usepackage{amsmath}
 
 % TikZ Libraries
-\usetikzlibrary{shapes.geometric, arrows.meta, positioning, shadows, calc, fit, backgrounds}
+\usetikzlibrary{shapes.geometric, arrows.meta, positioning, shadows, calc, fit, backgrounds, patterns}
 
 % Cyberpunk Color System
-\definecolor{cyberbg}{HTML}{020202}
+\definecolor{cyberbg}{HTML}{010101}
 \definecolor{neon-cyan}{HTML}{00F3FF}
 \definecolor{neon-green}{HTML}{39FF14}
 \definecolor{neon-purple}{HTML}{BC13FE}
 \definecolor{neon-pink}{HTML}{FF007F}
 \definecolor{neon-yellow}{HTML}{FFFB00}
-\definecolor{grid-line}{HTML}{111111}
-\definecolor{callout-bg}{HTML}{151515}
+\definecolor{grid-line}{HTML}{0A0A0A}
+\definecolor{callout-bg}{HTML}{030303}
 
 \pagecolor{cyberbg}
 \color{white}
 
-% Custom TikZ Styles
+% TikZ Styles
 \tikzset{
     base_node/.style = {
-        rectangle, rounded corners=5pt, minimum width=3.8cm, minimum height=1cm, align=center,
-        draw=neon-cyan, fill=cyberbg, text=white, thick, font=\sffamily\scriptsize\bfseries,
-        drop shadow={shadow xshift=1.5pt, shadow yshift=-1.5pt, opacity=0.3, fill=neon-cyan}
+        rectangle, rounded corners=2pt, minimum width=2.8cm, minimum height=0.5cm, align=center,
+        draw=neon-cyan, fill=cyberbg, text=white, thick, font=\sffamily\fontsize{5}{6}\selectfont\bfseries,
+        drop shadow={shadow xshift=1pt, shadow yshift=-1pt, opacity=0.3, fill=neon-cyan}
+    },
+    admin_node/.style = {
+        rectangle, rounded corners=2pt, minimum width=2.8cm, minimum height=0.5cm, align=center,
+        draw=neon-purple, fill=cyberbg, text=white, thick, font=\sffamily\fontsize{5}{6}\selectfont\bfseries
+    },
+    security_node/.style = {
+        rectangle, rounded corners=2pt, minimum width=2.8cm, minimum height=0.5cm, align=center,
+        draw=neon-pink, fill=cyberbg, text=white, thick, font=\sffamily\fontsize{5}{6}\selectfont\bfseries
     },
     logic_node/.style = {
-        trapezium, trapezium left angle=110, trapezium right angle=70, minimum width=3.2cm, minimum height=0.8cm, 
-        align=center, draw=neon-yellow, fill=cyberbg, text=white, thick, font=\sffamily\tiny
+        trapezium, trapezium left angle=110, trapezium right angle=70, minimum width=2.2cm, minimum height=0.4cm, 
+        align=center, draw=neon-yellow, fill=cyberbg, text=white, thick, font=\sffamily\fontsize{4}{5}\selectfont
     },
-    db_node/.style = {
-        cylinder, draw=neon-purple, fill=cyberbg, text=white, thick, shape border rotate=90, 
-        minimum width=1.8cm, minimum height=2cm, align=center, font=\sffamily\tiny\bfseries,
-        drop shadow={shadow xshift=1.5pt, shadow yshift=-1.5pt, opacity=0.3, fill=neon-purple}
-    },
-    callout/.style = {
-        rectangle, rounded corners=2pt, draw=white!30, fill=callout-bg, text=white, font=\sffamily\fontsize{5}{6}\selectfont,
-        inner sep=4pt, text width=2.4cm, align=left
-    },
-    glow_arrow/.style = {
-        -{Stealth[scale=1.0]}, thick, draw=neon-green, line width=1.2pt
-    },
-    error_arrow/.style = {
-        -{Stealth[scale=1.0]}, thick, draw=neon-pink, line width=1.2pt, dashed
+    micro_node/.style = {
+        rectangle, rounded corners=1pt, minimum width=2.4cm, minimum height=0.3cm, align=center,
+        draw=white!30, fill=cyberbg, text=white, font=\sffamily\fontsize{4}{5}\selectfont, inner sep=1pt
     },
     infra_zone/.style = {
-        rectangle, draw=white, dashed, inner sep=10pt, rounded corners=10pt, opacity=0.15, line width=0.8pt
+        rectangle, draw=white!20, fill=none, dashed, inner sep=10pt, rounded corners=8pt, line width=0.6pt
     },
-    label_style/.style = {
-        text=neon-cyan, font=\sffamily\Large\bfseries
+    glow_arrow/.style = {
+        -{Stealth[scale=1.0]}, ultra thick, draw=neon-cyan, opacity=0.8
+    },
+    admin_arrow/.style = {
+        -{Stealth[scale=1.0]}, ultra thick, draw=neon-purple, opacity=0.8
+    },
+    security_arrow/.style = {
+        -{Stealth[scale=1.0]}, ultra thick, draw=neon-pink, opacity=0.8
+    },
+    inter_link/.style = {
+        -{Stealth[scale=1.0]}, ultra thick, draw=neon-yellow, dashed
+    },
+    link_label/.style = {
+        font=\sffamily\fontsize{3.5}{4.5}\selectfont\bfseries, text=neon-yellow, fill=cyberbg, inner sep=1pt, opacity=0.9
     }
 }
 
 \begin{document}
 \centering
 
-{\huge \textbf{\color{neon-cyan}CHITRAGUPTA: SYSTEM EXECUTION MAP}} \\
-\vspace{0.1cm}
-{\scriptsize \color{white!60} (Full End-to-End Workflow)} \\
+{\huge \textbf{\color{neon-cyan}CHITRAGUPTA: THE ABSOLUTE EXECUTION ARCHITECTURE}} \\
+\vspace{0.05cm}
+{\small \color{white!60} Comprehensive Technical Mapping of Identity, Security, Command, and Intelligence Ecosystems} \\
 \vspace{0.2cm}
 
-\begin{tikzpicture}[node distance=1.5cm, auto, transform shape, scale=0.95]
+\begin{tikzpicture}[x=10.5cm, y=-1.4cm, auto, transform shape]
 
-    % PHASE 1: LOGIN FLOW
-    \node (start) [base_node] {\textbf{USER INPUT} \\ (Credentials)};
-    \node (c1) [callout, right=0.6cm of start] {\textbf{Identity:} bcrypt hash \\ local verification.};
+    % --- COLUMN 1: IDENTITY \& COMMERCE (x=0) ---
+    \node at (0,-0.3) [font=\sffamily\tiny\bfseries\color{neon-cyan}] {IDENTITY \& COMMERCE WORKFLOW};
+    \node (r1) at (0,0) [micro_node] {Input Email / Phone / NCS ID};
+    \node (r2) at (0,0.4) [micro_node] {Upload ID Proof (Drive Sync)};
+    \node (r3) at (0,0.8) [micro_node, draw=neon-cyan] {Submit Registration Request};
+    \node (r4) at (0,1.3) [admin_node] {ADMIN PENDING QUEUE};
+    \node (r5) at (0,1.8) [micro_node] {Admin Reviews Documents};
+    \node (r6) at (0,2.2) [micro_node, draw=neon-purple] {Click APPROVE User};
+    \node (r7) at (0,2.6) [micro_node] {Supabase Auth Account Created};
+    \node (r8) at (0,3.1) [logic_node] {REFERRAL REWARD RPC};
 
-    \node (val) [logic_node, below=of start] {Sanitize \\ Input};
-    \node (auth_req) [base_node, draw=neon-green, below=of val] {\textbf{SUPABASE AUTH} \\ (JWT Gen)};
-    \node (c2) [callout, right=0.6cm of auth_req] {\textbf{Token:} RS256 \\ Session Minting.};
+    \node (w1) at (0,4.0) [base_node] {CREDIT RECHARGE FLOW};
+    \node (w2) at (0,4.5) [micro_node] {Select Recharge Amount};
+    \node (w3) at (0,4.9) [micro_node, draw=neon-yellow] {Razorpay Checkout Modal};
+    \node (w4) at (0,5.3) [micro_node] {Verify Webhook Signature};
+    \node (w5) at (0,5.7) [micro_node] {Update User Credits (+Amt)};
+    
+    \node (sm1) at (0,6.5) [font=\sffamily\tiny\color{neon-cyan}] {WORKSPACE MODULES};
+    \node (sm2) at (-0.08,6.9) [micro_node] {Phone}; 
+    \node (sm3) at (0.08,6.9) [micro_node] {Socials};
+    \node (sm4) at (-0.08,7.3) [micro_node] {Vehicle}; 
+    \node (sm5) at (0.08,7.3) [micro_node] {Corporate};
+    \node (sm6) at (-0.08,7.7) [micro_node] {Intel}; 
+    \node (sm7) at (0.08,7.7) [micro_node] {Standalone};
 
-    \node (hw_check) [logic_node, below=of auth_req] {Hardware Binding \\ (Fingerprint Check)};
-    \node (c3) [callout, left=0.6cm of hw_check] {\textbf{Device ID:} UID from \\ MAC/CPU/OS.};
+    % Internal Flows Column 1
+    \draw [glow_arrow] (r1) -- (r2);
+    \draw [glow_arrow] (r2) -- (r3);
+    \draw [glow_arrow] (r3) -- (r4);
+    \draw [admin_arrow] (r4) -- (r5);
+    \draw [admin_arrow] (r5) -- (r6);
+    \draw [admin_arrow] (r6) -- (r7);
+    \draw [glow_arrow] (r7) -- (r8);
+    \draw [glow_arrow] (w1) -- (w2);
+    \draw [glow_arrow] (w2) -- (w3);
+    \draw [glow_arrow] (w3) -- (w4);
+    \draw [glow_arrow] (w4) -- (w5);
 
-    \node (otp_fire) [base_node, draw=neon-pink, right=2.2cm of hw_check] {\textbf{OTP DISPATCH} \\ (Handshake)};
-    \node (otp_verify) [base_node, draw=neon-pink, below=of hw_check] {\textbf{OTP VERIFY} \\ (Session Lock)};
-    \node (c4) [callout, right=0.6cm of otp_verify] {\textbf{Failsafe:} 5-min \\ TTL expiration.};
+    % --- COLUMN 2: SECURITY \& ACCESS (x=1) ---
+    \node at (1,-0.3) [font=\sffamily\tiny\bfseries\color{neon-pink}] {SECURITY \& AUTHENTICATION PIPELINE};
+    \node (l1) at (1,0) [micro_node] {Enter Username/Pass};
+    \node (l2) at (1,0.4) [micro_node, draw=neon-cyan] {Trigger Login Button Click};
+    \node (l3) at (1,0.8) [micro_node] {Exact handleSubmit Invocation};
+    \node (l4) at (1,1.2) [micro_node] {Payload Encryption (bcrypt)};
+    \node (l5) at (1,1.6) [security_node] {IDENTITY CHALLENGE};
+    \node (l6) at (1,2.1) [security_node] {MAC / HW BINDING MATCH};
+    
+    \node (u1) at (0.65,2.1) [micro_node] {Submit Unbind Request};
+    \node (u2) at (0.65,1.6) [micro_node, draw=neon-purple] {Admin Approves Reset};
+    \node (u3) at (0.65,1.1) [micro_node] {Wipe Device Binding ID};
 
-    \draw [glow_arrow] (start) -- (val); \draw [glow_arrow] (val) -- (auth_req);
-    \draw [glow_arrow] (auth_req) -- (hw_check); \draw [glow_arrow] (hw_check) -- (otp_fire);
-    \draw [glow_arrow] (otp_fire) |- (otp_verify); \draw [glow_arrow] (hw_check) -- (otp_verify);
+    \node (o1) at (1,2.8) [micro_node] {Dispatch 6-digit OTP};
+    \node (o2) at (1,3.2) [micro_node] {User Input Verification Code};
+    \node (o3) at (1,3.6) [security_node] {SESSION JWT MINTED};
+    
+    \node (p1) at (1.35,2.8) [micro_node] {Request PW Reset Link};
+    \node (p2) at (1.35,3.2) [micro_node] {Verify Email Token};
+    \node (p3) at (1.35,3.6) [micro_node] {Set New Hash Password};
 
-    % PHASE 2: PERSISTENCE (F5/RELOAD)
-    \node (reload) [base_node, draw=neon-yellow, below=1cm of otp_verify] {\textbf{PAGE RELOAD} \\ (React Init)};
-    \node (c5) [callout, left=1cm of reload] {\textbf{Auto-Init:} State \\ recovery protocol.};
+    \node (h1) at (1,4.4) [base_node, draw=neon-yellow] {PAGE HYDRATION (Init)};
+    \node (h2) at (1,4.9) [micro_node] {AuthContext Profile Fetch};
+    \node (h3) at (1,5.3) [micro_node] {Verify Device Presence};
+    \node (h4) at (1,5.7) [logic_node] {ACCESS CONTROL MATRIX};
+    \node (h5) at (1,6.1) [micro_node] {Sync Clearance Levels};
 
-    \node (get_sess) [logic_node, below=of reload] {AuthContext \\ Handshake};
-    \node (fetch_prof) [base_node, draw=neon-purple, below=of get_sess] {\textbf{FETCH PROFILE} \\ (DB Sync)};
-    \node (perm_res) [logic_node, below=of fetch_prof] {Resolve RBAC \\ (Clearance)};
-    \node (c6) [callout, right=0.6cm of perm_res] {\textbf{L1-L3:} Access \\ Control Matrices.};
+    % Internal Flows Column 2
+    \draw [glow_arrow] (l1) -- (l2);
+    \draw [glow_arrow] (l2) -- (l3);
+    \draw [glow_arrow] (l3) -- (l4);
+    \draw [glow_arrow] (l4) -- (l5);
+    \draw [glow_arrow] (l5) -- (l6);
+    \draw [security_arrow] (l6) -- (u1);
+    \draw [admin_arrow] (u1) -- (u2);
+    \draw [admin_arrow] (u2) -- (u3);
+    \draw [security_arrow] (l6) -- (o1);
+    \draw [glow_arrow] (o1) -- (o2);
+    \draw [glow_arrow] (o2) -- (o3);
+    \draw [glow_arrow] (o3) -- (h1);
+    \draw [glow_arrow] (h1) -- (h2);
+    \draw [glow_arrow] (h2) -- (h3);
+    \draw [glow_arrow] (h3) -- (h4);
+    \draw [glow_arrow] (h4) -- (h5);
+    \draw [inter_link, bend left=15] (l5) to (p1);
+    \draw [security_arrow] (p1) -- (p2);
+    \draw [security_arrow] (p2) -- (p3);
 
-    \draw [glow_arrow] (otp_verify) -- (reload); \draw [glow_arrow] (reload) -- (get_sess);
-    \draw [glow_arrow] (get_sess) -- (fetch_prof); \draw [glow_arrow] (fetch_prof) -- (perm_res);
+    % --- COLUMN 3: ADMIN COMMAND (x=2) ---
+    \node at (2,-0.3) [font=\sffamily\tiny\bfseries\color{neon-purple}] {ADMINISTRATIVE COMMAND CENTER};
+    \node (a1) at (2,0) [admin_node] {GLOBAL OVERVIEW DASH};
+    \node (a2) at (2,0.5) [admin_node] {USER MANAGEMENT PORTAL};
+    \node (a3) at (1.65,0.5) [micro_node] {Filter Pending / Blocks};
+    \node (a4) at (2,1.0) [micro_node] {Execute Block / Delete};
+    \node (a5) at (2,1.4) [micro_node, draw=neon-yellow] {Manual Credit Overrides};
+    
+    \node (n1) at (2,2.2) [admin_node] {API NODE MANAGEMENT};
+    \node (n2) at (2,2.7) [micro_node] {Edit Endpoint Config};
+    \node (n3) at (2,3.1) [micro_node, draw=neon-cyan] {Toggle Primary / Backup};
+    \node (n4) at (2,3.5) [micro_node] {Save Global Proxy Rules};
+    
+    \node (re1) at (2,4.3) [admin_node] {REPORTS \& ANALYTICS};
+    \node (re2) at (2,4.8) [micro_node] {Aggregate Usage Data};
+    \node (re3) at (2,5.2) [micro_node] {Fetch System Telemetry};
+    \node (re4) at (2,5.6) [micro_node] {Audit Admin Activity};
+    
+    \node (c1) at (2,6.5) [font=\sffamily\tiny\color{neon-purple}] {PLATFORM SETTINGS};
+    \node (c2) at (2,6.9) [micro_node] {Access Control Settings};
+    \node (c3) at (2,7.3) [micro_node] {Referral Portal Config};
+    \node (c4) at (2,7.7) [micro_node] {Theme / CSS Management};
 
-    % PHASE 3: INTELLIGENCE ENGINE
-    \node (input) [base_node, below=1cm of perm_res] {\textbf{INPUT: \{term\}} \\ (Module Execution)};
-    \node (api_req) [base_node, draw=neon-green, below=of input] {\textbf{API HANDLER} \\ (Vercel Edge)};
-    \node (c7) [callout, left=0.6cm of api_req] {\textbf{Handshake:} 25s \\ timeout gate.};
+    % Internal Flows Column 3
+    \draw [admin_arrow] (a1) -- (a2);
+    \draw [admin_arrow] (a2) -- (a3);
+    \draw [admin_arrow] (a3) -- (a4);
+    \draw [admin_arrow] (a4) -- (a5);
+    \draw [admin_arrow] (a5) -- (n1);
+    \draw [admin_arrow] (n1) -- (n2);
+    \draw [admin_arrow] (n2) -- (n3);
+    \draw [admin_arrow] (n3) -- (n4);
+    \draw [admin_arrow] (n4) -- (re1);
+    \draw [admin_arrow] (re1) -- (re2);
+    \draw [admin_arrow] (re2) -- (re3);
+    \draw [admin_arrow] (re3) -- (re4);
 
-    \node (credit_chk) [logic_node, right=1.8cm of api_req] {Credit \\ Logic};
-    \node (proxy) [base_node, draw=neon-pink, below=of api_req] {\textbf{PROXY ENGINE} \\ (Node Failback)};
-    \node (c8) [callout, right=1cm of proxy] {\textbf{Nodes:} Engaging \\ Backup Vector.};
+    % --- COLUMN 4: INTEL PIPELINE (x=3) ---
+    \node at (3,-0.3) [font=\sffamily\tiny\bfseries\color{neon-green}] {INTELLIGENCE EXECUTION ENGINE};
+    \node (i1) at (3,0) [base_node] {SIDEBAR SELECTION};
+    \node (i2) at (3,0.5) [base_node] {MODULE LAUNCHER};
+    \node (i3) at (3,1.0) [micro_node] {Select Sub-Module Vector};
+    \node (i4) at (3,1.4) [micro_node, draw=neon-cyan] {Input Target Search Term};
+    \node (i5) at (3,1.8) [micro_node] {Select Preferred API Node};
+    
+    % FIXED COLOR HERE: Trigger action box visibility
+    \node (i6) at (3,2.2) [rectangle, rounded corners=1pt, minimum width=2.4cm, minimum height=0.3cm, align=center, draw=neon-green, fill=neon-green, text=black, font=\sffamily\fontsize{4}{5}\selectfont\bfseries, inner sep=1pt] {TRIGGER SEARCH ACTION};
+    
+    \node (px1) at (3,3.0) [base_node, draw=neon-green] {VERCEL PROXY HANDLER};
+    \node (px2) at (3,3.5) [micro_node] {Validate JWT Presence};
+    \node (px3) at (3.35,3.5) [logic_node] {CHECK CREDITS};
+    \node (px4) at (3,4.0) [micro_node] {Engage Node Vector};
+    \node (px5) at (3,4.4) [micro_node] {Execute External Fetch};
+    \node (px6) at (3.35,4.4) [logic_node] {DEDUCT CREDITS};
+    
+    \node (f1) at (3,5.2) [admin_node] {AUDIT LOGGING ENGINE};
+    \node (f2) at (3,5.7) [micro_node] {Write History Record};
+    \node (f3) at (3,6.2) [base_node, draw=neon-cyan] {MATRIX UI HYDRATION};
+    \node (f4) at (3,6.7) [logic_node] {INTEL CACHE SYNC};
+    \node (f5) at (3.35,0) [security_node] {SECURE LOGOUT};
 
-    \node (deduct) [logic_node, below=of proxy] {Atomic Deduct \\ (Supabase RPC)};
-    \node (result) [base_node, draw=neon-cyan, below=of deduct] {\textbf{HYDRATION} \\ (UI Matrix)};
+    % Internal Flows Column 4
+    \draw [glow_arrow] (i1) -- (i2);
+    \draw [glow_arrow] (i2) -- (i3);
+    \draw [glow_arrow] (i3) -- (i4);
+    \draw [glow_arrow] (i4) -- (i5);
+    \draw [glow_arrow] (i5) -- (i6);
+    \draw [glow_arrow] (i6) -- (px1);
+    \draw [glow_arrow] (px1) -- (px2);
+    \draw [glow_arrow] (px2) -- (px3);
+    \draw [glow_arrow] (px2) -- (px4);
+    \draw [glow_arrow] (px4) -- (px5);
+    \draw [glow_arrow] (px5) -- (px6);
+    \draw [glow_arrow] (px5) -- (f1);
+    \draw [glow_arrow] (f1) -- (f2);
+    \draw [glow_arrow] (f2) -- (f3);
+    \draw [glow_arrow] (f3) -- (f4);
+    \draw [inter_link] (i1) -- (f5);
 
-    \draw [glow_arrow] (perm_res) -- (input); \draw [glow_arrow] (input) -- (api_req);
-    \draw [glow_arrow] (api_req) -- (credit_chk); \draw [glow_arrow] (credit_chk) |- (proxy);
-    \draw [glow_arrow] (api_req) -- (proxy); \draw [glow_arrow] (proxy) -- (deduct);
-    \draw [glow_arrow] (deduct) -- (result);
-
-    % PHASE 4: TERMINATION
-    \node (logout) [base_node, draw=neon-pink, left=3.5cm of reload] {\textbf{LOGOUT} \\ (Secure Wipe)};
-    \node (wipe) [logic_node, below=of logout] {Wipe Cookies \\ \& LocalStorage};
-    \node (c9) [callout, left=0.6cm of wipe] {\textbf{Cold Wipe:} Cache \\ invalidation.};
-
-    \draw [error_arrow] (result) -| (logout); \draw [glow_arrow] (logout) -- (wipe);
-
-    % Background Zones
+    % --- INFRASTRUCTURE ZONES ---
     \begin{scope}[on background layer]
-        \node (client_zone) [infra_zone, fit=(start) (val) (reload) (input) (result) (logout) (wipe) (c1) (c3) (c5) (c9)] {};
-        \node at (client_zone.north west) [anchor=south west, font=\sffamily\tiny\bfseries, text=neon-cyan] {CLIENT TERMINAL};
-        
-        \node (network_zone) [infra_zone, fit=(auth_req) (api_req) (proxy) (otp_fire) (c2) (c7) (c8)] {};
-        \node at (network_zone.north east) [anchor=south east, font=\sffamily\tiny\bfseries, text=neon-green] {VERCEL EDGE};
-        
-        \node (db_zone) [infra_zone, fit=(fetch_prof) (perm_res) (credit_chk) (deduct) (otp_verify) (c4) (c6)] {};
-        \node at (db_zone.south east) [anchor=north east, font=\sffamily\tiny\bfseries, text=neon-purple] {SUPABASE};
+        \node (z1) [infra_zone, fit=(r1) (sm7)] {};
+        \node (z2) [infra_zone, fit=(l1) (h5) (p3) (u3)] {};
+        \node (z3) [infra_zone, fit=(a1) (c4)] {};
+        \node (z4) [infra_zone, fit=(i1) (f4) (f5)] {};
     \end{scope}
 
-    \draw [error_arrow, bend right=20] (reload.west) to node[left, text=neon-yellow, font=\fontsize{3}{4}\selectfont] {Recovered} (perm_res.west);
+    % --- INTER-PIPELINE ORCHESTRATION (THE INTER-LINKS) ---
+    \begin{scope}[on background layer]
+        \draw [inter_link, bend left=25] (r7) to node[link_label, midway, sloped] {PROVISION SESSION} (l1);
+        \draw [inter_link, bend right=25] (u3) to node[link_label, midway, sloped] {WIPE HARDWARE LOCK} (l6);
+        \draw [inter_link, dashed] (n4) to node[link_label, midway] {INJECT API CONFIG} (px1);
+        \draw [inter_link, bend left=20] (h5) to node[link_label, midway, sloped] {HYDRATE SIDEBAR} (i1);
+        \draw [inter_link, dashed] (f1) |- node[link_label, near end] {TELEMETRY FEED} (re3);
+        \draw [inter_link, bend right=20] (w5) to node[link_label, near end] {SYNC ANALYTICS} (re2);
+    \end{scope}
 
 \end{tikzpicture}
 
