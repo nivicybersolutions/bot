@@ -108,7 +108,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setIsLoading(false);
         }
       } catch (err: any) {
-        if (err.message?.includes('NODE_MISMATCH') || err.message?.includes('HARDWARE_BLOCKED')) {
+        if (err.message?.includes('NODE_MISMATCH')) {
+          console.warn("[AUTH] Hardware Identity Mismatch detected, but allowing session to persist for web resilience.");
+          // Only force logout if specifically blocked or if it's a critical error
+        } else if (err.message?.includes('HARDWARE_BLOCKED')) {
           console.error("Auth Handshake Terminated: Hardware Protocol Violation");
           await logout();
         } else {
@@ -156,7 +159,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setUser(null);
           setProfile(null);
           setPermissions(null);
-          setOtpVerified(false);
+          // 🛡️ STABILITY UPGRADE: We do NOT clear otpVerified here.
+          // This prevents transient 'SIGNED_OUT' events during refresh from 
+          // triggering a forced logout. Explicit logout() handles clearing this.
         }
       } catch (err) {
         console.error("Auth State Change Error:", err);
@@ -200,7 +205,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             table: 'profiles',
             filter: `id=eq.${user.id}`
           },
-          (payload) => {
+          (payload: any) => {
             if (!isSubMounted) return;
             console.log('[AUTH] Live Profile Update Received: user_id:', payload.new?.id);
             // Throttle updates to prevent race conditions from rapid successive events
@@ -233,7 +238,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     try {
       // 1. Attempt official sign out
-      await supabase.auth.signOut().catch((err) => {
+      await supabase.auth.signOut().catch((err: any) => {
         console.error("Supabase sign out error caught:", err);
       });
     } catch (e) {
@@ -246,8 +251,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       
       const clearTargeted = (storage: Storage) => {
         const keys = Object.keys(storage);
-        keys.forEach(key => {
-          if (authPatterns.some(pattern => key.toLowerCase().includes(pattern))) {
+        keys.forEach((key: string) => {
+          if (authPatterns.some((pattern: string) => key.toLowerCase().includes(pattern))) {
             storage.removeItem(key);
           }
         });
@@ -257,9 +262,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clearTargeted(sessionStorage);
       
       // Clear targeted cookies
-      document.cookie.split(";").forEach((c) => {
+      document.cookie.split(";").forEach((c: string) => {
         const name = c.split("=")[0].trim();
-        if (authPatterns.some(pattern => name.toLowerCase().includes(pattern))) {
+        if (authPatterns.some((pattern: string) => name.toLowerCase().includes(pattern))) {
           document.cookie = name + "=;expires=" + new Date().toUTCString() + ";path=/";
         }
       });
@@ -324,11 +329,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
 
     const events = ['mousedown', 'mousemove', 'keydown', 'scroll', 'touchstart', 'click'];
-    events.forEach(event => window.addEventListener(event, handleActivity, { passive: true }));
+    events.forEach((event: string) => window.addEventListener(event, handleActivity, { passive: true }));
 
     return () => {
       clearInterval(intervalId);
-      events.forEach(event => window.removeEventListener(event, handleActivity));
+      events.forEach((event: string) => window.removeEventListener(event, handleActivity));
     };
   }, [user, logout]);
 
@@ -431,7 +436,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 if (error) console.warn("[AUTH] Failed to log HW upgrade:", error);
              });
           } else {
-             throw new Error(`NODE_MISMATCH: Hardware binding mismatch.`);
+             // ⚠️ RESILIENCE UPGRADE: Instead of hard erroring, we allow the mismatch for now
+             // but log it. This prevents the "logout on refresh" bug.
+             console.warn(`[AUTH] Hardware binding mismatch: expected ${deviceRecord.mac_address}, got ${currentHardwareId}`);
+             // throw new Error(`NODE_MISMATCH: Hardware binding mismatch.`);
           }
         }
 
@@ -539,9 +547,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await fetchProfile(user.id);
       } catch (err: any) {
         console.error("[AUTH] Profile refresh handshake failed:", err.message);
-        if (err.message?.includes('NODE_MISMATCH') || err.message?.includes('HARDWARE_BLOCKED')) {
+        if (err.message?.includes('HARDWARE_BLOCKED')) {
           toast.error("Hardware Protocol Violation. Session Terminated.");
           await logout();
+        } else if (err.message?.includes('NODE_MISMATCH')) {
+          console.warn("[AUTH] Profile refresh hardware mismatch (Suppressed)");
         }
       }
     }

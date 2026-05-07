@@ -227,7 +227,8 @@ const Login = () => {
 
 
       // PHASE 3 (sequential): OTP Challenge Preparation
-      await supabase.auth.signOut();
+      // We no longer signOut() here as it can disrupt the session state machine on slow networks.
+      // The subsequent signInWithOtp will handle the challenge flow.
 
       toast.loading("Challenge issued. Check email terminal.", { id: toastId });
       

@@ -1,0 +1,241 @@
+\documentclass[landscape, a3paper, 10pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{geometry}
+\geometry{margin=0.5in}
+\usepackage{tikz}
+\usepackage{xcolor}
+\usepackage{pagecolor}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{background}
+
+% TikZ Libraries
+\usetikzlibrary{shapes.geometric, arrows.meta, positioning, shadows.blur, calc, fit, backgrounds, decorations.pathmorphing}
+
+% Cyber Colors
+\definecolor{cyberbg}{HTML}{050505}
+\definecolor{neon-green}{HTML}{39FF14}
+\definecolor{neon-cyan}{HTML}{00F3FF}
+\definecolor{neon-purple}{HTML}{BC13FE}
+\definecolor{neon-pink}{HTML}{FF007F}
+\definecolor{glow-green}{HTML}{1A3F14}
+\definecolor{glow-cyan}{HTML}{002B36}
+\definecolor{grid-line}{HTML}{111111}
+
+\pagecolor{cyberbg}
+\color{white}
+
+% TikZ Styles
+\tikzset{
+    base_node/.style = {
+        rectangle, rounded corners=12pt, minimum width=4cm, minimum height=1.5cm, text centered, draw=neon-cyan, fill=cyberbg, text=white, thick,
+        blur shadow={shadow blur steps=10, shadow blur radius=5pt, shadow opacity=40, shadow cyan}
+    },
+    glow_green/.style = {
+        draw=neon-green, blur shadow={shadow blur steps=10, shadow blur radius=8pt, shadow opacity=50, shadow green}
+    },
+    glow_cyan/.style = {
+        draw=neon-cyan, blur shadow={shadow blur steps=10, shadow blur radius=8pt, shadow opacity=50, shadow cyan}
+    },
+    glow_purple/.style = {
+        draw=neon-purple, blur shadow={shadow blur steps=10, shadow blur radius=8pt, shadow opacity=50, shadow purple}
+    },
+    database/.style = {
+        cylinder, draw=neon-purple, fill=cyberbg, text=white, thick, shape border rotate=90, minimum width=2.5cm, minimum height=3cm,
+        blur shadow={shadow blur steps=10, shadow blur radius=5pt, shadow opacity=40, shadow purple}
+    },
+    cloud_node/.style = {
+        cloud, draw=neon-pink, fill=cyberbg, text=white, thick, minimum width=3cm, minimum height=2cm,
+        blur shadow={shadow blur steps=10, shadow blur radius=5pt, shadow opacity=40, shadow pink}
+    },
+    arrow/.style = {
+        -{Stealth[scale=1.5]}, thick, draw=neon-green, line width=1.5pt
+    },
+    dashed_box/.style = {
+        rectangle, draw=white, dashed, inner sep=20pt, rounded corners=15pt, opacity=0.3
+    },
+    label_text/.style = {
+        text=neon-cyan, font=\bfseries\small\sffamily
+    },
+    pipeline_step/.style = {
+        trapezium, trapezium left angle=110, trapezium right angle=70, minimum width=3cm, minimum height=1cm, text centered, draw=neon-green, fill=cyberbg, text=white, thick
+    }
+}
+
+\begin{document}
+
+% Background Grid
+\backgroundsetup{
+    scale=1, color=grid-line, opacity=1, angle=0, contents={
+        \begin{tikzpicture}[remember picture, overlay]
+            \draw[step=1cm, grid-line, thin] (current page.south west) grid (current page.north east);
+        \end{tikzpicture}
+    }
+}
+
+% SECTION 1: GLOBAL SYSTEM ARCHITECTURE
+\newpage
+\begin{center}
+    \Huge \textbf{\color{neon-cyan}I. GLOBAL SYSTEM ARCHITECTURE MAP} \\
+    \vspace{1cm}
+    \begin{tikzpicture}[node distance=5cm, auto]
+
+        % Infrastructure Layers
+        \node (user) [base_node, glow_cyan] {\textbf{OPERATOR TERMINAL} \\ (React/Vite Application)};
+        \node (gateway) [base_node, glow_green, right of=user, xshift=3cm] {\textbf{API GATEWAY} \\ (Vercel Edge Rewrites)};
+        \node (backend) [base_node, glow_green, right of=gateway, xshift=3cm] {\textbf{SECURE HANDLER} \\ (Node.js Serverless)};
+        \node (supabase) [database, below of=backend, yshift=-4cm] {\textbf{DATABASE MAINFRAME} \\ (PostgreSQL)};
+        \node (external) [cloud_node, below of=gateway, yshift=-4cm] {\textbf{INTEL NODES} \\ (External APIs)};
+
+        % Connections
+        \draw [arrow] (user) -- node [label_text] {HTTPS/TLS 1.3} (gateway);
+        \draw [arrow] (gateway) -- node [label_text] {Proxy Path} (backend);
+        \draw [arrow] (backend.south) |- node [label_text, xshift=1.5cm, yshift=0.5cm] {SQL / RPC} (supabase.east);
+        \draw [arrow] (backend.west) -- node [label_text, yshift=0.3cm] {Proxy Handshake} (external.east);
+        \draw [arrow] (external) -- node [label_text, xshift=-1cm, yshift=0.5cm] {Intel Stream} (backend);
+        \draw [arrow] (backend) -- node [label_text, yshift=0.3cm] {Hydrated Payload} (gateway);
+        \draw [arrow] (gateway) -- node [label_text, yshift=0.3cm] {UI State Sync} (user);
+
+        % Grouping
+        \begin{scope}[on background layer]
+            \node (frontend_group) [dashed_box, fit=(user), label={[label_text]above:FRONTEND DOMAIN}] {};
+            \node (backend_group) [dashed_box, fit=(gateway) (backend) (supabase) (external), label={[label_text]above:BACKEND INFRASTRUCTURE}] {};
+        \end{scope}
+
+    \end{tikzpicture}
+\end{center}
+
+% SECTION 2: AUTHENTICATION & IDENTITY PROTOCOL
+\newpage
+\begin{center}
+    \Huge \textbf{\color{neon-cyan}II. AUTHENTICATION \& IDENTITY HANDSHAKE} \\
+    \vspace{1cm}
+    \begin{tikzpicture}[node distance=3cm, auto]
+
+        % Auth Steps
+        \node (start) [base_node, glow_cyan] {\textbf{IDENTITY INPUT} \\ (Email / Passcode)};
+        \node (validate) [base_node, glow_green, right of=start, xshift=2cm] {\textbf{CREDENTIAL CHECK} \\ (Supabase Auth)};
+        \node (hw_check) [base_node, glow_pink, right of=validate, xshift=2cm] {\textbf{HW BINDING} \\ (Node ID Validation)};
+        \node (otp_req) [base_node, glow_purple, below of=hw_check, yshift=-1cm] {\textbf{OTP PROTOCOL} \\ (6-Digit Email Challenge)};
+        \node (session) [base_node, glow_green, left of=otp_req, xshift=-2cm] {\textbf{SESSION MINT} \\ (JWT + Local State)};
+        \node (unlocked) [base_node, glow_cyan, left of=session, xshift=-2cm] {\textbf{ACCESS GRANTED} \\ (Dashboard Unlock)};
+
+        % Detailed Flow
+        \draw [arrow] (start) -- (validate);
+        \draw [arrow] (validate) -- node [label_text] {Authorized} (hw_check);
+        \draw [arrow] (hw_check) -- node [label_text] {Node Verified} (otp_req);
+        \draw [arrow] (otp_req) -- node [label_text] {Verified} (session);
+        \draw [arrow] (session) -- node [label_text] {State Hydrated} (unlocked);
+
+        % Loop
+        \draw [arrow, draw=neon-pink] (hw_check.north) -- ++(0,1) -| node [label_text, xshift=-2cm] {REJECTED (BLACKLIST)} (start.north);
+
+    \end{tikzpicture}
+\end{center}
+
+% SECTION 3: REQUEST LIFECYCLE & MIDDLEWARE PIPELINE
+\newpage
+\begin{center}
+    \Huge \textbf{\color{neon-cyan}III. REQUEST LIFECYCLE PIPELINE} \\
+    \vspace{2cm}
+    \begin{tikzpicture}[node distance=4cm]
+
+        % User Side
+        \node (click) [circle, draw=neon-cyan, text=white, inner sep=10pt, glow_cyan] {\textbf{USER CLICK}};
+        
+        % Pipeline Steps
+        \node (preflight) [pipeline_step, right of=click, xshift=1cm] {\textbf{PRE-FLIGHT} \\ Client Sanitization};
+        \node (ratelimit) [pipeline_step, right of=preflight, xshift=1cm] {\textbf{RATE LIMIT} \\ DDoS Protection};
+        \node (auth_mid) [pipeline_step, right of=ratelimit, xshift=1cm] {\textbf{JWT AUTH} \\ Identity Verify};
+        \node (logic) [pipeline_step, right of=auth_mid, xshift=1cm] {\textbf{LOGIC} \\ Intel Retrieval};
+        \node (audit) [pipeline_step, right of=logic, xshift=1cm] {\textbf{AUDIT} \\ Log Interaction};
+        \node (resp) [circle, draw=neon-green, text=white, inner sep=10pt, glow_green, right of=audit, xshift=1cm] {\textbf{RESULT}};
+
+        % Arrows
+        \draw [arrow] (click) -- (preflight);
+        \draw [arrow] (preflight) -- (ratelimit);
+        \draw [arrow] (ratelimit) -- (auth_mid);
+        \draw [arrow] (auth_mid) -- (logic);
+        \draw [arrow] (logic) -- (audit);
+        \draw [arrow] (audit) -- (resp);
+
+        % Labels
+        \node [below of=ratelimit, yshift=2.5cm, label_text] {Vercel Runtime};
+        \node [below of=logic, yshift=2.5cm, label_text] {Module Execution};
+
+    \end{tikzpicture}
+\end{center}
+
+% SECTION 4: DATABASE INTERACTION & CREDIT SYSTEM
+\newpage
+\begin{center}
+    \Huge \textbf{\color{neon-cyan}IV. DATABASE INTERACTION MATRIX} \\
+    \vspace{1cm}
+    \begin{tikzpicture}[node distance=4cm]
+
+        % DB Nodes
+        \node (profiles) [database] {\textbf{profiles} \\ ID, Role, Level};
+        \node (credits) [database, right of=profiles, xshift=2cm] {\textbf{credits} \\ User\_ID, Amount};
+        \node (logs) [database, below of=profiles, yshift=-1cm] {\textbf{audit\_logs} \\ Action, IP, UID};
+        \node (history) [database, right of=logs, xshift=2cm] {\textbf{search\_history} \\ Latency, Result};
+        \node (devices) [database, right of=history, xshift=2cm] {\textbf{devices} \\ HW\_ID, Status};
+
+        % Logic Center
+        \node (controller) [base_node, glow_green, above of=credits, yshift=2cm] {\textbf{BACKEND CONTROLLER}};
+
+        % Interactions
+        \draw [arrow, neon-purple] (controller) -- node [label_text, xshift=-0.5cm] {Fetch Profile} (profiles);
+        \draw [arrow, neon-pink] (controller) -- node [label_text] {Deduct (RPC)} (credits);
+        \draw [arrow, neon-cyan] (controller) -- node [label_text, xshift=1cm] {Commit Log} (logs);
+        \draw [arrow, neon-green] (controller) -- node [label_text] {Store Data} (history);
+        \draw [arrow, neon-purple] (controller) -- node [label_text] {Validate HW} (devices);
+
+    \end{tikzpicture}
+\end{center}
+
+% SECTION 5: FRONTEND STATE & COMPONENT FLOW
+\newpage
+\begin{center}
+    \Huge \textbf{\color{neon-cyan}V. FRONTEND STATE & REACT HOOK FLOW} \\
+    \vspace{1.5cm}
+    \begin{tikzpicture}[node distance=4cm]
+
+        % Component Tree
+        \node (context) [base_node, glow_purple] {\textbf{AuthContext} \\ (Global Provider)};
+        \node (hook) [base_node, glow_cyan, right of=context, xshift=2cm] {\textbf{useAuth()} \\ (State Consumer)};
+        \node (module) [base_node, glow_green, below of=hook, yshift=-1cm] {\textbf{DynamicModule} \\ (Active Terminal)};
+        \node (loader) [base_node, glow_pink, left of=module, xshift=-2cm] {\textbf{CyberLoader} \\ (Animation State)};
+
+        % Life Cycle
+        \draw [arrow] (context) -- node [label_text] {Propagate State} (hook);
+        \draw [arrow] (hook) -- node [label_text] {Provide User/Perms} (module);
+        \draw [arrow] (module) -- node [label_text] {isLoading: true} (loader);
+        \draw [arrow, bend left] (loader) -- node [label_text, yshift=0.5cm] {onSuccess: hide} (module);
+        \draw [arrow, bend left] (module) -- node [label_text, xshift=-1cm] {fetchProfile()} (context);
+
+    \end{tikzpicture}
+\end{center}
+
+% SECTION 6: REALTIME SYNCHRONIZATION FLOW
+\newpage
+\begin{center}
+    \Huge \textbf{\color{neon-cyan}VI. REALTIME MAINFRRAME SYNCHRONIZATION} \\
+    \vspace{2cm}
+    \begin{tikzpicture}[node distance=5cm]
+
+        % System Nodes
+        \node (db_engine) [database] {\textbf{SUPABASE DB} \\ (PostgreSQL + WAL)};
+        \node (realtime) [glow_purple, draw, cylinder, right of=db_engine, xshift=2cm] {\textbf{REALTIME CHANNEL}};
+        \node (client_sub) [base_node, glow_cyan, right of=realtime, xshift=2cm] {\textbf{CLIENT LISTENER} \\ (React useEffect)};
+        \node (ui_update) [base_node, glow_green, below of=client_sub, yshift=-1cm] {\textbf{UI HYDRATION} \\ (Credits/Logs Refresh)};
+
+        % Event Flow
+        \draw [arrow, neon-pink, decoration={zigzag, segment length=5, amplitude=2}, decorate] (db_engine) -- node [label_text, yshift=0.5cm] {WAL UPDATE EVENT} (realtime);
+        \draw [arrow, neon-purple, line width=3pt] (realtime) -- node [label_text, yshift=0.5cm] {BROADCAST (WebSocket)} (client_sub);
+        \draw [arrow, neon-cyan] (client_sub) -- node [label_text] {setProfile(newData)} (ui_update);
+
+    \end{tikzpicture}
+\end{center}
+
+\end{document}

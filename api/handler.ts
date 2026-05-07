@@ -7,16 +7,21 @@ import Razorpay from 'razorpay';
 
 // --- HELPERS ---
 
+let supabaseAdminInstance: any = null;
+
 const getSupabaseAdmin = () => {
+  if (supabaseAdminInstance) return supabaseAdminInstance;
+  
   const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) {
     console.error("[CRITICAL] Missing Supabase Environment Variables");
     return null;
   }
-  return createClient(url, key, {
+  supabaseAdminInstance = createClient(url, key, {
     auth: { autoRefreshToken: false, persistSession: false }
   });
+  return supabaseAdminInstance;
 };
 
 const safeAuthParse = (str: string): any => {
@@ -199,7 +204,7 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
     let primaryFailed = false;
 
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 30000); // 30s for complex queries
+    const timeout = setTimeout(() => controller.abort(), 25000); // 25s - stay under Vercel limit
 
     try {
       const method = node.method || 'GET';
@@ -265,7 +270,7 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
           const backupBody = resolveBody(node.body_template, input, node.backup_key || node.key);
 
           const backupController = new AbortController();
-          const backupTimeout = setTimeout(() => backupController.abort(), 15000); 
+          const backupTimeout = setTimeout(() => backupController.abort(), 10000); 
           
           const backupMethod = node.method || 'GET';
           const backupHasBody = ['POST', 'PUT', 'PATCH'].includes(backupMethod.toUpperCase());
@@ -381,7 +386,7 @@ async function handleApproveUser(req: VercelRequest, res: VercelResponse) {
       const { data: listData, error: listErr } = await supabaseAdmin.auth.admin.listUsers();
       if (listErr) throw listErr;
       
-      const existingUser = (listData?.users || []).find(u => u.email?.toLowerCase() === pData.email.toLowerCase());
+      const existingUser = (listData?.users || []).find((u: any) => u.email?.toLowerCase() === pData.email.toLowerCase());
       userId = existingUser?.id;
     } else if (authErr) {
       throw authErr;
@@ -452,7 +457,7 @@ async function handleApproveUser(req: VercelRequest, res: VercelResponse) {
               reason: `Referral reward: +50 credits awarded to referrer for inviting ${pData.full_name}`,
               message: `${pData.full_name} joined using referral code ${pData.referral_code_used}`,
               read: false
-            }).then(({ error }) => { if (error) console.warn('[APPROVE] Notification insert failed:', error); });
+            }).then(({ error }: { error: any }) => { if (error) console.warn('[APPROVE] Notification insert failed:', error); });
           } else {
             console.warn(`[APPROVE] Referral reward skipped:`, rewardResult?.error);
           }
@@ -518,7 +523,7 @@ async function handleCreateUser(req: VercelRequest, res: VercelResponse) {
         
         if (!userId && authErr?.message?.toLowerCase().includes('already')) {
           const { data: listData } = await supabase.auth.admin.listUsers();
-          userId = (listData?.users || []).find(u => u.email?.toLowerCase() === email.toLowerCase())?.id;
+          userId = (listData?.users || []).find((u: any) => u.email?.toLowerCase() === email.toLowerCase())?.id;
         } else if (authErr) {
           throw authErr;
         }
@@ -634,7 +639,7 @@ async function handleListSubjects(req: VercelRequest, res: VercelResponse) {
   try {
     // Get all admin IDs to exclude them from subjects
     const { data: admins } = await supabase.from('admins').select('id');
-    const adminIds = admins?.map(a => a.id) || [];
+    const adminIds = admins?.map((a: any) => a.id) || [];
 
     let query = supabase
       .from('profiles')
@@ -646,7 +651,7 @@ async function handleListSubjects(req: VercelRequest, res: VercelResponse) {
     const { data, error } = await query;
     if (error) throw error;
     
-    const subjects = adminIds.length > 0 ? data.filter(p => !adminIds.includes(p.id)) : data;
+    const subjects = adminIds.length > 0 ? data.filter((p: any) => !adminIds.includes(p.id)) : data;
     
     return res.status(200).json(subjects || []);
   } catch (err: any) {
@@ -1049,10 +1054,10 @@ async function handleReferralStats(req: VercelRequest, res: VercelResponse) {
     if (refErr) throw refErr;
 
     const totalReferrals = referrals?.length || 0;
-    const totalCreditsEarned = referrals?.reduce((acc, r) => acc + (r.reward_given_to_referrer || 0), 0) || 0;
+    const totalCreditsEarned = referrals?.reduce((acc: number, r: any) => acc + (r.reward_given_to_referrer || 0), 0) || 0;
 
     // Get referred users' names for display
-    const referredIds = referrals?.map(r => r.referred_user_id).filter(Boolean) || [];
+    const referredIds = referrals?.map((r: any) => r.referred_user_id).filter(Boolean) || [];
     let referredUsers: any[] = [];
     if (referredIds.length > 0) {
       const { data: users } = await supabase
@@ -1063,8 +1068,8 @@ async function handleReferralStats(req: VercelRequest, res: VercelResponse) {
     }
 
     // Build referral history with user names
-    const referralHistory = referrals?.map(r => {
-      const referredUser = referredUsers.find(u => u.id === r.referred_user_id);
+    const referralHistory = referrals?.map((r: any) => {
+      const referredUser = referredUsers.find((u: any) => u.id === r.referred_user_id);
       return {
         id: r.id,
         referred_name: referredUser?.full_name || 'Unknown Agent',
@@ -1100,8 +1105,8 @@ async function handleAdminReferrals(req: VercelRequest, res: VercelResponse) {
 
     // Collect all unique user IDs
     const userIds = [...new Set([
-      ...(referrals || []).map(r => r.referrer_user_id),
-      ...(referrals || []).map(r => r.referred_user_id)
+      ...(referrals || []).map((r: any) => r.referrer_user_id),
+      ...(referrals || []).map((r: any) => r.referred_user_id)
     ].filter(Boolean))];
 
     let profileMap: Record<string, any> = {};
@@ -1110,11 +1115,11 @@ async function handleAdminReferrals(req: VercelRequest, res: VercelResponse) {
         .from('profiles')
         .select('id, full_name, email')
         .in('id', userIds);
-      profiles?.forEach(p => { profileMap[p.id] = p; });
+      profiles?.forEach((p: any) => { profileMap[p.id] = p; });
     }
 
     // Enrich referrals with names
-    const enrichedReferrals = (referrals || []).map(r => ({
+    const enrichedReferrals = (referrals || []).map((r: any) => ({
       ...r,
       referrer_name: profileMap[r.referrer_user_id]?.full_name || 'Unknown',
       referrer_email: profileMap[r.referrer_user_id]?.email || '',
@@ -1125,12 +1130,12 @@ async function handleAdminReferrals(req: VercelRequest, res: VercelResponse) {
     // Summary stats
     const totalReferrals = enrichedReferrals.length;
     const totalRewardsDistributed = enrichedReferrals.reduce(
-      (acc, r) => acc + (r.reward_given_to_referrer || 0) + (r.reward_given_to_referred_user || 0), 0
+      (acc: number, r: any) => acc + (r.reward_given_to_referrer || 0) + (r.reward_given_to_referred_user || 0), 0
     );
 
     // Top referrers
     const referrerCounts: Record<string, { name: string; email: string; count: number; credits: number }> = {};
-    enrichedReferrals.forEach(r => {
+    enrichedReferrals.forEach((r: any) => {
       const rid = r.referrer_user_id;
       if (!referrerCounts[rid]) {
         referrerCounts[rid] = { name: r.referrer_name, email: r.referrer_email, count: 0, credits: 0 };
@@ -1147,7 +1152,7 @@ async function handleAdminReferrals(req: VercelRequest, res: VercelResponse) {
     const now = new Date();
     const oneDayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
     const recentByReferrer: Record<string, number> = {};
-    enrichedReferrals.forEach(r => {
+    enrichedReferrals.forEach((r: any) => {
       if (r.created_at >= oneDayAgo) {
         recentByReferrer[r.referrer_user_id] = (recentByReferrer[r.referrer_user_id] || 0) + 1;
       }

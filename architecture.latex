@@ -1,0 +1,142 @@
+\documentclass[portrait, a3paper, 10pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{geometry}
+\geometry{margin=0.3in, top=0.4in, bottom=0.3in}
+\usepackage{tikz}
+\usepackage{xcolor}
+\usepackage{pagecolor}
+\usepackage{amsmath}
+
+% TikZ Libraries
+\usetikzlibrary{shapes.geometric, arrows.meta, positioning, shadows, calc, fit, backgrounds}
+
+% Cyberpunk Color System
+\definecolor{cyberbg}{HTML}{020202}
+\definecolor{neon-cyan}{HTML}{00F3FF}
+\definecolor{neon-green}{HTML}{39FF14}
+\definecolor{neon-purple}{HTML}{BC13FE}
+\definecolor{neon-pink}{HTML}{FF007F}
+\definecolor{neon-yellow}{HTML}{FFFB00}
+\definecolor{grid-line}{HTML}{111111}
+\definecolor{callout-bg}{HTML}{151515}
+
+\pagecolor{cyberbg}
+\color{white}
+
+% Custom TikZ Styles
+\tikzset{
+    base_node/.style = {
+        rectangle, rounded corners=5pt, minimum width=3.8cm, minimum height=1cm, align=center,
+        draw=neon-cyan, fill=cyberbg, text=white, thick, font=\sffamily\scriptsize\bfseries,
+        drop shadow={shadow xshift=1.5pt, shadow yshift=-1.5pt, opacity=0.3, fill=neon-cyan}
+    },
+    logic_node/.style = {
+        trapezium, trapezium left angle=110, trapezium right angle=70, minimum width=3.2cm, minimum height=0.8cm, 
+        align=center, draw=neon-yellow, fill=cyberbg, text=white, thick, font=\sffamily\tiny
+    },
+    db_node/.style = {
+        cylinder, draw=neon-purple, fill=cyberbg, text=white, thick, shape border rotate=90, 
+        minimum width=1.8cm, minimum height=2cm, align=center, font=\sffamily\tiny\bfseries,
+        drop shadow={shadow xshift=1.5pt, shadow yshift=-1.5pt, opacity=0.3, fill=neon-purple}
+    },
+    callout/.style = {
+        rectangle, rounded corners=2pt, draw=white!30, fill=callout-bg, text=white, font=\sffamily\fontsize{5}{6}\selectfont,
+        inner sep=4pt, text width=2.4cm, align=left
+    },
+    glow_arrow/.style = {
+        -{Stealth[scale=1.0]}, thick, draw=neon-green, line width=1.2pt
+    },
+    error_arrow/.style = {
+        -{Stealth[scale=1.0]}, thick, draw=neon-pink, line width=1.2pt, dashed
+    },
+    infra_zone/.style = {
+        rectangle, draw=white, dashed, inner sep=10pt, rounded corners=10pt, opacity=0.15, line width=0.8pt
+    },
+    label_style/.style = {
+        text=neon-cyan, font=\sffamily\Large\bfseries
+    }
+}
+
+\begin{document}
+\centering
+
+{\huge \textbf{\color{neon-cyan}CHITRAGUPTA: SYSTEM EXECUTION MAP}} \\
+\vspace{0.1cm}
+{\scriptsize \color{white!60} (Full End-to-End Workflow)} \\
+\vspace{0.2cm}
+
+\begin{tikzpicture}[node distance=1.5cm, auto, transform shape, scale=0.95]
+
+    % PHASE 1: LOGIN FLOW
+    \node (start) [base_node] {\textbf{USER INPUT} \\ (Credentials)};
+    \node (c1) [callout, right=0.6cm of start] {\textbf{Identity:} bcrypt hash \\ local verification.};
+
+    \node (val) [logic_node, below=of start] {Sanitize \\ Input};
+    \node (auth_req) [base_node, draw=neon-green, below=of val] {\textbf{SUPABASE AUTH} \\ (JWT Gen)};
+    \node (c2) [callout, right=0.6cm of auth_req] {\textbf{Token:} RS256 \\ Session Minting.};
+
+    \node (hw_check) [logic_node, below=of auth_req] {Hardware Binding \\ (Fingerprint Check)};
+    \node (c3) [callout, left=0.6cm of hw_check] {\textbf{Device ID:} UID from \\ MAC/CPU/OS.};
+
+    \node (otp_fire) [base_node, draw=neon-pink, right=2.2cm of hw_check] {\textbf{OTP DISPATCH} \\ (Handshake)};
+    \node (otp_verify) [base_node, draw=neon-pink, below=of hw_check] {\textbf{OTP VERIFY} \\ (Session Lock)};
+    \node (c4) [callout, right=0.6cm of otp_verify] {\textbf{Failsafe:} 5-min \\ TTL expiration.};
+
+    \draw [glow_arrow] (start) -- (val); \draw [glow_arrow] (val) -- (auth_req);
+    \draw [glow_arrow] (auth_req) -- (hw_check); \draw [glow_arrow] (hw_check) -- (otp_fire);
+    \draw [glow_arrow] (otp_fire) |- (otp_verify); \draw [glow_arrow] (hw_check) -- (otp_verify);
+
+    % PHASE 2: PERSISTENCE (F5/RELOAD)
+    \node (reload) [base_node, draw=neon-yellow, below=1cm of otp_verify] {\textbf{PAGE RELOAD} \\ (React Init)};
+    \node (c5) [callout, left=1cm of reload] {\textbf{Auto-Init:} State \\ recovery protocol.};
+
+    \node (get_sess) [logic_node, below=of reload] {AuthContext \\ Handshake};
+    \node (fetch_prof) [base_node, draw=neon-purple, below=of get_sess] {\textbf{FETCH PROFILE} \\ (DB Sync)};
+    \node (perm_res) [logic_node, below=of fetch_prof] {Resolve RBAC \\ (Clearance)};
+    \node (c6) [callout, right=0.6cm of perm_res] {\textbf{L1-L3:} Access \\ Control Matrices.};
+
+    \draw [glow_arrow] (otp_verify) -- (reload); \draw [glow_arrow] (reload) -- (get_sess);
+    \draw [glow_arrow] (get_sess) -- (fetch_prof); \draw [glow_arrow] (fetch_prof) -- (perm_res);
+
+    % PHASE 3: INTELLIGENCE ENGINE
+    \node (input) [base_node, below=1cm of perm_res] {\textbf{INPUT: \{term\}} \\ (Module Execution)};
+    \node (api_req) [base_node, draw=neon-green, below=of input] {\textbf{API HANDLER} \\ (Vercel Edge)};
+    \node (c7) [callout, left=0.6cm of api_req] {\textbf{Handshake:} 25s \\ timeout gate.};
+
+    \node (credit_chk) [logic_node, right=1.8cm of api_req] {Credit \\ Logic};
+    \node (proxy) [base_node, draw=neon-pink, below=of api_req] {\textbf{PROXY ENGINE} \\ (Node Failback)};
+    \node (c8) [callout, right=1cm of proxy] {\textbf{Nodes:} Engaging \\ Backup Vector.};
+
+    \node (deduct) [logic_node, below=of proxy] {Atomic Deduct \\ (Supabase RPC)};
+    \node (result) [base_node, draw=neon-cyan, below=of deduct] {\textbf{HYDRATION} \\ (UI Matrix)};
+
+    \draw [glow_arrow] (perm_res) -- (input); \draw [glow_arrow] (input) -- (api_req);
+    \draw [glow_arrow] (api_req) -- (credit_chk); \draw [glow_arrow] (credit_chk) |- (proxy);
+    \draw [glow_arrow] (api_req) -- (proxy); \draw [glow_arrow] (proxy) -- (deduct);
+    \draw [glow_arrow] (deduct) -- (result);
+
+    % PHASE 4: TERMINATION
+    \node (logout) [base_node, draw=neon-pink, left=3.5cm of reload] {\textbf{LOGOUT} \\ (Secure Wipe)};
+    \node (wipe) [logic_node, below=of logout] {Wipe Cookies \\ \& LocalStorage};
+    \node (c9) [callout, left=0.6cm of wipe] {\textbf{Cold Wipe:} Cache \\ invalidation.};
+
+    \draw [error_arrow] (result) -| (logout); \draw [glow_arrow] (logout) -- (wipe);
+
+    % Background Zones
+    \begin{scope}[on background layer]
+        \node (client_zone) [infra_zone, fit=(start) (val) (reload) (input) (result) (logout) (wipe) (c1) (c3) (c5) (c9)] {};
+        \node at (client_zone.north west) [anchor=south west, font=\sffamily\tiny\bfseries, text=neon-cyan] {CLIENT TERMINAL};
+        
+        \node (network_zone) [infra_zone, fit=(auth_req) (api_req) (proxy) (otp_fire) (c2) (c7) (c8)] {};
+        \node at (network_zone.north east) [anchor=south east, font=\sffamily\tiny\bfseries, text=neon-green] {VERCEL EDGE};
+        
+        \node (db_zone) [infra_zone, fit=(fetch_prof) (perm_res) (credit_chk) (deduct) (otp_verify) (c4) (c6)] {};
+        \node at (db_zone.south east) [anchor=north east, font=\sffamily\tiny\bfseries, text=neon-purple] {SUPABASE};
+    \end{scope}
+
+    \draw [error_arrow, bend right=20] (reload.west) to node[left, text=neon-yellow, font=\fontsize{3}{4}\selectfont] {Recovered} (perm_res.west);
+
+\end{tikzpicture}
+
+\end{document}

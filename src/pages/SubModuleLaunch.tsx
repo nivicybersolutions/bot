@@ -34,28 +34,11 @@ const SubModuleLaunch = () => {
   // Track loading state in a ref so the visibilitychange handler always sees the latest value
   const isLoadingRef = useRef(false);
 
-  // ⚡ INSTANT FIX: When the tab becomes visible during an active request,
-  // immediately abort it and prompt a retry. Supabase queues requests during
-  // its token refresh cycle (SIGNED_OUT → SIGNED_IN), which causes infinite hangs.
+  // ⚡ TAB VISIBILITY OPTIMIZATION: Removed aggressive reset. 
+  // Instead of aborting the connection, we allow it to finish or timeout naturally.
+  // This prevents the "dynamic info stuck in loading" when switching tabs.
   useEffect(() => {
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible' && isLoadingRef.current) {
-        // Clear the safety timeout
-        if (loadingTimeoutRef.current) {
-          clearTimeout(loadingTimeoutRef.current);
-          loadingTimeoutRef.current = null;
-        }
-        // Immediately reset loading and notify the user
-        isLoadingRef.current = false;
-        setLoading(false);
-        setErrorDisplay({
-          title: "🔄 CONNECTION RESET",
-          msg: "The request was interrupted when you switched tabs (Supabase reconnecting). Please try again — it will work immediately."
-        });
-      }
-    };
-    document.addEventListener('visibilitychange', handleVisibility);
-    return () => document.removeEventListener('visibilitychange', handleVisibility);
+    // Tab visibility handling is now handled by standard fetch timeouts and retry logic.
   }, []);
 
   // Convert logo to base64 for PDF generation to avoid CORS/loading issues
