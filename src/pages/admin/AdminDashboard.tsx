@@ -721,8 +721,13 @@ const AdminDashboard = () => {
                                <div className="relative rounded-2xl overflow-hidden bg-secondary/20 transition-all">
                                   {(() => {
                                     const url = selectedUser.id_proof_url;
-                                    const isImage = /\.(jpg|jpeg|png|gif|webp|bmp|svg)($|\?)/i.test(url);
-                                    const viewerUrl = `https://docs.google.com/gview?url=${encodeURIComponent(url)}&embedded=true`;
+                                    const isGoogleDrive = url.includes('drive.google.com');
+                                    const isImage = !isGoogleDrive && /\.(jpg|jpeg|png|gif|webp|bmp|svg)($|\?)/i.test(url);
+                                    
+                                    // For Google Drive, we want the "preview" link format for the iframe
+                                    const previewUrl = isGoogleDrive 
+                                      ? url.replace('/view', '/preview').replace('?usp=drivesdk', '')
+                                      : `https://docs.google.com/gview?url=${encodeURIComponent(url)}&embedded=true`;
                                     
                                     return (
                                       <div className="flex flex-col">
@@ -744,9 +749,9 @@ const AdminDashboard = () => {
                                           ) : (
                                             <iframe 
                                               key={url}
-                                              src={viewerUrl}
+                                              src={previewUrl}
                                               title="Identity Proof Document" 
-                                              className="w-full h-[450px] border-0 bg-white/5 rounded-xl shadow-inner"
+                                              className="w-full h-[450px] border-0 bg-white rounded-xl shadow-inner shadow-black/50"
                                               onLoad={(e) => {
                                                 (e.target as HTMLIFrameElement).style.backgroundColor = 'white';
                                               }}

@@ -55,7 +55,10 @@ function detectInputType(input) {
 
 const app = express();
 app.use(cors());
-app.use(express.json());
+// ⚠️ Body limit set to 15MB to accommodate base64-encoded ID proof documents
+// (A 5MB file becomes ~7MB in base64; 15MB gives safe headroom for all allowed types)
+app.use(express.json({ limit: '15mb' }));
+app.use(express.urlencoded({ limit: '15mb', extended: true }));
 app.set('trust proxy', 1); // Resolve req.ip correctly when behind Vite proxy or nginx
 
 // 🔍 REQUEST LOGGER: Trace every handshake attempt
@@ -147,14 +150,42 @@ async function getOrCreateUser(email, password, full_name, role) {
 // Endpoint to create or REPAIR a user securely via admin API
 app.post('/api/admin/create-user', async (req, res) => {
   try {
-    const { email, password, full_name, phone, role, level, department } = req.body;
+    const { email, password, full_name, phone, role, level, department, id_proof_url, id_proof_drive_id, referral_code_used } = req.body;
 
     if (!email || !full_name) {
       return res.status(400).json({ error: 'Missing required credentials' });
     }
 
-    console.log(`[SERVER] Handshake: ${email} | Tier: ${department || 'L1'}`);
+    console.log(`[SERVER] Handshake: ${email} | Role: ${role || 'student'}`);
 
+    // 🛡️ QUEUE LOGIC: All public registrations MUST go to the pending queue.
+    // Only internal Master Admin actions (not public registration) should bypass this.
+    const isInternalAdminAction = req.body.isAdminAction === true;
+    
+    if (!isInternalAdminAction) {
+      console.log(`[SERVER] Routing to Approval Queue: ${email}`);
+      // Use upsert to handle retries gracefully
+      const { error: pendingError } = await supabaseAdmin.from('pending_registrations').upsert({
+        full_name,
+        email,
+        phone: phone || '',
+        password,
+        role: role || 'student',
+        department: department || 'L1',
+        id_proof_url,
+        id_proof_drive_id,
+        referral_code_used
+      }, { onConflict: 'email' });
+
+      if (pendingError) {
+        console.error('[SERVER] Pending Upsert Fault:', pendingError.message);
+        return res.status(500).json({ error: `Queue Update Failed: ${pendingError.message}` });
+      }
+
+      return res.status(200).json({ success: true, message: 'Identity queued for approval' });
+    }
+
+    // 🚀 MASTER ADMIN PATH: Direct Creation (Only for internal dashboard actions)
     // 1. Get User ID (Create or Retrieve Existing)
     let userId;
     try {
@@ -164,25 +195,11 @@ app.post('/api/admin/create-user', async (req, res) => {
       return res.status(500).json({ error: `Auth Failure: ${err.message}` });
     }
 
-    // 🛡️ TIER & STATUS SYNC: Partitioning Subject vs. Master Admin logic
     const levelMap = { 'L1': 1, 'L2': 2, 'L3': 3 };
     let enforcedLevel = level || 1;
-    let initialStatus = 'active'; // Admin creation bypasses pending approval
+    if (department && levelMap[department]) enforcedLevel = levelMap[department];
 
-
-    // If it's a System Admin (via Role or L-Dept)
-    if (role === 'digital_forensic' || (department && department.match(/^L[1-3]$/))) {
-       initialStatus = 'active'; // 🚀 NO APPROVAL REQUIRED FOR ADMINS
-       if (department && levelMap[department]) {
-          enforcedLevel = levelMap[department];
-          console.log(`[SERVER] Admin Promotion Detected: Level ${enforcedLevel} (Tier ${department})`);
-       }
-    } else if (level && level > 1) {
-       // Regular subjects with high levels still start as pending
-       enforcedLevel = level;
-    }
-
-    // 2. Sync Profiles Table (Strict)
+    // 2. Sync Profiles Table
     const { error: profileError } = await supabaseAdmin.from('profiles').upsert({
       id: userId,
       full_name,
@@ -190,30 +207,27 @@ app.post('/api/admin/create-user', async (req, res) => {
       phone,
       role: role || 'student',
       level: enforcedLevel,
-      status: initialStatus,
-      credits: (role === 'digital_forensic' || (department && department.match(/^L[1-3]$/))) ? 1000000 : 0
+      status: 'active',
+      credits: 1000000
     }, { onConflict: 'id' });
-
 
     if (profileError) {
       console.error('[SERVER] Profile Sync Fault:', profileError.message);
       return res.status(500).json({ error: `Profile Propagation Failed: ${profileError.message}` });
     }
 
-    // 3. Sync Admins Table (Strict for L-Tiers / Digital Forensic)
-    if (role === 'digital_forensic' || (department && department.match(/^L[1-3]$/))) {
-       const { error: adminError } = await supabaseAdmin.from('admins').upsert({
-         id: userId,
-         full_name,
-         email,
-         phone,
-         department: department || 'ADMIN'
-       }, { onConflict: 'id' });
+    // 3. Sync Admins Table
+    const { error: adminError } = await supabaseAdmin.from('admins').upsert({
+      id: userId,
+      full_name,
+      email,
+      phone,
+      department: department || 'ADMIN'
+    }, { onConflict: 'id' });
 
-       if (adminError) {
-         console.warn('[SERVER] Admins Table Sync Fault:', adminError.message);
-         return res.status(500).json({ error: `Admin Authority Sync Failed: ${adminError.message}` });
-       }
+    if (adminError) {
+      console.warn('[SERVER] Admins Table Sync Fault:', adminError.message);
+      return res.status(500).json({ error: `Admin Authority Sync Failed: ${adminError.message}` });
     }
 
     console.log(`[SERVER] Protocol Synchronized: ${email}`);
@@ -225,6 +239,34 @@ app.post('/api/admin/create-user', async (req, res) => {
   } catch (err) {
     console.error('[SERVER] Global Fault:', err.message);
     return res.status(500).json({ error: 'Internal Matrix Error' });
+  }
+});
+
+// Endpoint to validate a referral code
+app.post('/api/referral/validate', async (req, res) => {
+  try {
+    const { code } = req.body;
+    if (!code) return res.status(400).json({ error: 'Code required' });
+
+    console.log(`[REFERRAL] Validating: ${code}`);
+
+    const { data, error } = await supabaseAdmin
+      .from('profiles')
+      .select('full_name')
+      .eq('referral_code', code.toUpperCase())
+      .eq('status', 'active')
+      .maybeSingle();
+
+    if (error) throw error;
+    
+    if (data) {
+      return res.status(200).json({ valid: true, referrer_name: data.full_name });
+    } else {
+      return res.status(200).json({ valid: false, error: 'Code not found' });
+    }
+  } catch (err) {
+    console.error('[REFERRAL] Validation Fault:', err.message);
+    return res.status(500).json({ error: err.message });
   }
 });
 
@@ -811,9 +853,14 @@ app.post('/api/admin/upload-verification', async (req, res) => {
     const { file, fileName, email, docType } = req.body;
     if (!file || !email) return res.status(400).json({ error: 'Missing file or email' });
 
-    const match = file.match(/^data:(image\/jpeg|image\/png|application\/pdf);base64,(.+)$/);
-    if (!match) return res.status(400).json({ error: 'Invalid file format or missing data URL header' });
-    const contentType = match[1];
+    // Accept common image/document MIME types (browsers may report image/jpg or image/jpeg)
+    const match = file.match(/^data:(image\/(?:jpeg|jpg|png|gif|webp|bmp)|application\/(?:pdf|octet-stream));base64,(.+)$/i);
+    if (!match) {
+      console.error('[UPLOAD] Rejected MIME prefix:', file.substring(0, 60));
+      return res.status(400).json({ error: 'Unsupported file format. Please upload JPG, PNG, or PDF only.' });
+    }
+    // Normalize: always use image/jpeg for jpg variants
+    const contentType = match[1].toLowerCase().replace('image/jpg', 'image/jpeg');
     const payload = match[2];
 
     const fileBuffer = Buffer.from(payload, 'base64');
@@ -826,8 +873,18 @@ app.post('/api/admin/upload-verification', async (req, res) => {
     const refreshToken = process.env.GOOGLE_REFRESH_TOKEN;
 
     if (clientId && clientSecret && refreshToken) {
+       // Server-side OAuth2: no redirect URI needed (refresh token flow)
        const oauth2Client = new google.auth.OAuth2(clientId, clientSecret);
        oauth2Client.setCredentials({ refresh_token: refreshToken });
+       // Explicitly exchange refresh token for access token before Drive call
+       try {
+         const tokenResponse = await oauth2Client.getAccessToken();
+         if (!tokenResponse.token) throw new Error('Empty access token returned from Google OAuth2.');
+         console.log('[UPLOAD] OAuth2 token acquired successfully.');
+       } catch (tokenErr) {
+         console.error('[UPLOAD] OAuth2 token exchange failed:', tokenErr.message);
+         return res.status(500).json({ error: `Google Auth Failed: ${tokenErr.message}` });
+       }
        auth = oauth2Client;
     } else if (process.env.GOOGLE_SERVICE_ACCOUNT_KEY) {
        try {
@@ -839,11 +896,11 @@ app.post('/api/admin/upload-verification', async (req, res) => {
          });
          await auth.authorize();
        } catch (authParseError) {
-         console.error('[SERVER] Service account parsing/auth failed:', authParseError);
-         return res.status(500).json({ error: 'Service account authorization failed' });
+         console.error('[SERVER] Service account parsing/auth failed:', authParseError.message);
+         return res.status(500).json({ error: `Service account authorization failed: ${authParseError.message}` });
        }
     } else {
-       throw new Error("CRITICAL DRIVE AUTH FAULT: No credentials found.");
+       return res.status(500).json({ error: 'DRIVE_AUTH_FAULT: No Google credentials configured.' });
     }
     
     const drive = google.drive({ version: 'v3', auth });
@@ -851,23 +908,44 @@ app.post('/api/admin/upload-verification', async (req, res) => {
     bufferStream.push(fileBuffer);
     bufferStream.push(null);
 
-    const driveRes = await drive.files.create({
-      requestBody: {
-        name: `${email.split('@')[0]}-${docType || 'ID'}-${Date.now()}`,
-        parents: [process.env.GOOGLE_DRIVE_FOLDER_ID || ''],
-      },
-      media: { mimeType: contentType || 'application/octet-stream', body: bufferStream },
-      fields: 'id, webViewLink',
-      supportsAllDrives: true,
-    });
+    let driveRes;
+    try {
+      driveRes = await drive.files.create({
+        requestBody: {
+          name: `${email.split('@')[0]}-${docType || 'ID'}-${Date.now()}`,
+          parents: [process.env.GOOGLE_DRIVE_FOLDER_ID || ''],
+        },
+        media: { mimeType: contentType || 'application/octet-stream', body: bufferStream },
+        fields: 'id, webViewLink',
+        supportsAllDrives: true,
+      });
+    } catch (driveErr) {
+      console.error('[UPLOAD] Drive files.create failed:', driveErr.message);
+      return res.status(500).json({ error: `Drive upload failed: ${driveErr.message}` });
+    }
 
     const allowedEmail = process.env.GOOGLE_ADMIN_EMAIL;
     if (allowedEmail) {
+      try {
+        await drive.permissions.create({
+          fileId: driveRes.data.id,
+          requestBody: { role: 'reader', type: 'user', emailAddress: allowedEmail },
+          supportsAllDrives: true,
+        });
+      } catch (permErr) {
+        console.warn('[UPLOAD] Permission grant failed (non-fatal):', permErr.message);
+      }
+    }
+
+    // Make file readable by anyone with the link (simpler than per-user permissions)
+    try {
       await drive.permissions.create({
         fileId: driveRes.data.id,
-        requestBody: { role: 'reader', type: 'user', emailAddress: allowedEmail },
+        requestBody: { role: 'reader', type: 'anyone' },
         supportsAllDrives: true,
       });
+    } catch (permErr) {
+      console.warn('[UPLOAD] Public read permission failed (non-fatal):', permErr.message);
     }
 
     await supabaseAdmin.from('pending_registrations').update({ 

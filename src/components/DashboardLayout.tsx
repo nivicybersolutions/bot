@@ -35,6 +35,7 @@ const UTILITY_SEARCH = [
   { keywords: ["vehicle", "car", "bike", "rc", "plate"], name: "Vehicle Intelligence", path: "/vehicle-intel", icon: Hash },
   { keywords: ["phone", "mobile", "call", "sim"], name: "Phone Intelligence", path: "/phone-intel", icon: Phone },
   { keywords: ["email", "mail", "gmail", "outlook"], name: "Email Intelligence", path: "/email-intel", icon: Mail },
+  { keywords: ["referral", "refer", "invite", "reward", "bonus", "share"], name: "Referral Program", path: "/profile", icon: User },
 ];
 
 // Search State

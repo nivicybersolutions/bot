@@ -47,6 +47,7 @@ const Themes = lazy(() => import("./pages/admin/Themes"));
 const AddModules = lazy(() => import("./pages/admin/AddModules"));
 const UserDossier = lazy(() => import("./pages/admin/UserDossier"));
 const AdminSettings = lazy(() => import("./pages/admin/AdminSettings"));
+const ReferralManagement = lazy(() => import("./pages/admin/ReferralManagement"));
 const DynamicModule = lazy(() => import("./pages/DynamicModule"));
 
 import { AdminGuard } from "./components/AdminGuard";
@@ -222,6 +223,7 @@ const App = () => {
                       <Route path="/admin/themes" element={<AdminGuard><Themes /></AdminGuard>} />
                       <Route path="/admin/add-modules" element={<AdminGuard><AddModules /></AdminGuard>} />
                       <Route path="/admin/settings" element={<AdminGuard><AdminSettings /></AdminGuard>} />
+                      <Route path="/admin/referrals" element={<AdminGuard><ReferralManagement /></AdminGuard>} />
                     </Route>
                     
                     <Route path="*" element={<Navigate to="/dashboard" replace />} />

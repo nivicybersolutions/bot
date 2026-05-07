@@ -1,7 +1,7 @@
 import { useAppRefresh } from '@/hooks/useAppRefresh';
 import { useState, useEffect, useRef } from "react";
 import { useNavigate, Link } from "react-router-dom";
-import { Mail, Lock, Eye, EyeOff, RefreshCcw, User, Phone, Briefcase, GraduationCap, Shield, Upload, CheckCircle2, ArrowRight, ArrowLeft } from "lucide-react";
+import { Mail, Lock, Eye, EyeOff, RefreshCcw, User, Phone, Briefcase, GraduationCap, Shield, Upload, CheckCircle2, ArrowRight, ArrowLeft, Gift } from "lucide-react";
 import { motion, AnimatePresence, useMotionValue, useTransform, useSpring } from "framer-motion";
 import { useAuth, UserRole } from "@/contexts/AuthContext";
 import { toast } from "sonner";
@@ -47,6 +47,9 @@ const Login = () => {
   const [nodeId, setNodeId] = useState<string>("");
   const [loginError, setLoginError] = useState<{ title: string; message: string } | null>(null);
   const [hasAcceptedTerms, setHasAcceptedTerms] = useState(false);
+  const [referralCode, setReferralCode] = useState("");
+  const [referralValidation, setReferralValidation] = useState<{ valid: boolean; referrer_name?: string; checked: boolean } | null>(null);
+  const [isValidatingReferral, setIsValidatingReferral] = useState(false);
 
   useEffect(() => {
     getHardwareId().then(setNodeId);
@@ -55,6 +58,21 @@ const Login = () => {
     const searchParams = new URLSearchParams(window.location.search);
     if (searchParams.get("mode") === "reset" || window.location.hash.includes("type=recovery")) {
       setMode("reset");
+    }
+
+    // Auto-fill referral code from ?ref= URL parameter
+    const refParam = searchParams.get("ref");
+    if (refParam) {
+      const cleanRef = refParam.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
+      if (cleanRef) {
+        setReferralCode(cleanRef);
+        sessionStorage.setItem('pendingReferralCode', cleanRef);
+        setMode("register"); // Auto-switch to register tab
+      }
+    } else {
+      // Restore from sessionStorage (survives refresh during form fill)
+      const stored = sessionStorage.getItem('pendingReferralCode');
+      if (stored) setReferralCode(stored);
     }
   }, [lastRefreshed]);
 
@@ -316,12 +334,51 @@ const Login = () => {
     }
   };
 
+  const validateReferralCode = async (code: string) => {
+    if (!code.trim()) {
+      setReferralValidation(null);
+      return;
+    }
+    setIsValidatingReferral(true);
+    try {
+      const res = await fetch('/api/referral/validate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: code.trim().toUpperCase() })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setReferralValidation({ valid: data.valid, referrer_name: data.referrer_name, checked: true });
+      } else {
+        setReferralValidation({ valid: false, checked: true });
+      }
+    } catch {
+      setReferralValidation({ valid: false, checked: true });
+    } finally {
+      setIsValidatingReferral(false);
+    }
+  };
+
   const handleRegisterSubmit = async () => {
     setIsProcessing(true);
     const toastId = toast.loading("Transmitting registration...");
     try {
       if (role === 'student' && !ncsId) throw new Error("NCS ID Required");
       if (!idProof) throw new Error("ID Proof Required");
+
+      // Validate referral code server-side if provided
+      const finalReferralCode = referralCode.trim().toUpperCase() || null;
+      if (finalReferralCode) {
+        const vRes = await fetch('/api/referral/validate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: finalReferralCode })
+        });
+        const vData = await vRes.json();
+        if (!vData.valid) {
+          throw new Error(`Invalid referral code "${finalReferralCode}". Please check and try again.`);
+        }
+      }
 
       // 1. Read file as Base64 for Google Drive Handshake
       const reader = new FileReader();
@@ -344,7 +401,18 @@ const Login = () => {
         })
       });
 
-      const uploadData = await uploadRes.json();
+      // Safe parse: server might return HTML on 413 (Payload Too Large) or other infra errors
+      const uploadText = await uploadRes.text();
+      let uploadData: any = {};
+      try {
+        uploadData = JSON.parse(uploadText);
+      } catch {
+        // Server returned non-JSON (e.g. HTML 413 page from proxy/infra)
+        if (uploadRes.status === 413) {
+          throw new Error("File too large. Please compress your ID document to under 5MB and try again.");
+        }
+        throw new Error(`Upload failed (HTTP ${uploadRes.status}). Please try again or use a smaller file.`);
+      }
       if (!uploadRes.ok) throw new Error(uploadData.error || "Drive Authentication Failure");
 
       // 3. Finalize Registration Record
@@ -366,12 +434,16 @@ const Login = () => {
           level: levelMap[role] || 1,
           ncs_id: ncsId,
           id_proof_url: uploadData.link,
-          id_proof_drive_id: uploadData.fileId
+          id_proof_drive_id: uploadData.fileId,
+          referral_code_used: finalReferralCode || null
         })
       });
 
       const data = await res.json();
       if (!res.ok || data.error) throw new Error(data.error || "Mainframe Registration Failed");
+
+      // Clear stored referral code on successful submission
+      sessionStorage.removeItem('pendingReferralCode');
 
       toast.success("Identity Logged. Awaiting clearance.", { id: toastId });
       setStep(5);
@@ -624,6 +696,47 @@ const Login = () => {
                          <Phone className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
                          <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+91 XXXXX XXXXX" className="w-full bg-black/60 rounded-2xl pl-12 pr-4 py-4 text-xs text-white placeholder:text-muted-foreground/30 outline-none border border-white/5 focus:border-primary/40 transition-all font-mono" required />
                        </div>
+                    </div>
+                    {/* Referral Code Field — Optional */}
+                    <div className="space-y-2">
+                      <label className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1 flex items-center gap-2">
+                        <Gift className="w-3 h-3" /> Referral Code <span className="text-white/20 font-normal normal-case tracking-normal">(Optional)</span>
+                      </label>
+                      <div className="relative group">
+                        <Gift className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
+                        <input
+                          type="text"
+                          value={referralCode}
+                          onChange={(e) => {
+                            const v = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
+                            setReferralCode(v);
+                            sessionStorage.setItem('pendingReferralCode', v);
+                            setReferralValidation(null);
+                          }}
+                          onBlur={() => validateReferralCode(referralCode)}
+                          placeholder="e.g. CCG3F8A2"
+                          maxLength={10}
+                          className={`w-full bg-black/60 rounded-2xl pl-12 pr-4 py-4 text-xs text-white placeholder:text-muted-foreground/30 outline-none border transition-all font-mono uppercase ${
+                            referralValidation?.checked
+                              ? referralValidation.valid
+                                ? 'border-primary/50 shadow-[0_0_10px_rgba(182,230,206,0.1)]'
+                                : 'border-red-500/40'
+                              : 'border-white/5 focus:border-primary/40'
+                          }`}
+                        />
+                        {isValidatingReferral && (
+                          <RefreshCcw className="absolute right-4 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-primary animate-spin" />
+                        )}
+                      </div>
+                      {referralValidation?.checked && (
+                        <p className={`text-[9px] ml-1 font-bold uppercase tracking-widest ${
+                          referralValidation.valid ? 'text-primary' : 'text-red-400'
+                        }`}>
+                          {referralValidation.valid
+                            ? `✓ Valid — Referred by ${referralValidation.referrer_name || 'a member'}`
+                            : '✗ Code not found. Check spelling or leave blank.'}
+                        </p>
+                      )}
                     </div>
                   </motion.div>
                 )}

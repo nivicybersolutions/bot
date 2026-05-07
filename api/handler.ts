@@ -413,7 +413,58 @@ async function handleApproveUser(req: VercelRequest, res: VercelResponse) {
       throw profErr;
     }
 
-    // 4. Cleanup
+    // 4. REFERRAL SYSTEM: Generate referral code for new user
+    try {
+      const { data: refCode, error: refCodeErr } = await supabaseAdmin.rpc('generate_referral_code', { p_user_id: userId });
+      if (refCodeErr) console.error(`[APPROVE] Referral code generation failed:`, refCodeErr);
+      else console.log(`[APPROVE] Referral code generated: ${refCode}`);
+    } catch (rcErr: any) {
+      console.warn(`[APPROVE] Non-critical: Referral code gen skipped:`, rcErr.message);
+    }
+
+    // 5. REFERRAL SYSTEM: Process referral reward if user was referred
+    if (pData.referral_code_used) {
+      try {
+        // Find the referrer by their referral code
+        const { data: referrer } = await supabaseAdmin
+          .from('profiles')
+          .select('id')
+          .eq('referral_code', pData.referral_code_used.toUpperCase())
+          .maybeSingle();
+
+        if (referrer && referrer.id !== userId) {
+          const { data: rewardResult, error: rewardErr } = await supabaseAdmin.rpc('process_referral_reward', {
+            p_referrer_id: referrer.id,
+            p_referred_id: userId,
+            p_referral_code: pData.referral_code_used.toUpperCase(),
+            p_referrer_reward: 50,
+            p_referred_reward: 25
+          });
+
+          if (rewardErr) {
+            console.error(`[APPROVE] Referral reward processing failed:`, rewardErr);
+          } else if (rewardResult?.success) {
+            console.log(`[APPROVE] Referral rewards distributed: Referrer +50, Referred +25`);
+            // Notify referrer
+            await supabaseAdmin.from('admin_notifications').insert({
+              type: 'referral_reward',
+              node_name: 'Referral System',
+              reason: `Referral reward: +50 credits awarded to referrer for inviting ${pData.full_name}`,
+              message: `${pData.full_name} joined using referral code ${pData.referral_code_used}`,
+              read: false
+            }).then(({ error }) => { if (error) console.warn('[APPROVE] Notification insert failed:', error); });
+          } else {
+            console.warn(`[APPROVE] Referral reward skipped:`, rewardResult?.error);
+          }
+        } else {
+          console.warn(`[APPROVE] Referral code invalid or self-referral: ${pData.referral_code_used}`);
+        }
+      } catch (refErr: any) {
+        console.error(`[APPROVE] Non-critical referral processing error:`, refErr.message);
+      }
+    }
+
+    // 6. Cleanup
     await supabaseAdmin.from('pending_registrations').delete().eq('id', pendingId);
     
     console.log(`[APPROVE] Successfully established identity for ${pData.email}`);
@@ -427,7 +478,7 @@ async function handleApproveUser(req: VercelRequest, res: VercelResponse) {
 async function handleCreateUser(req: VercelRequest, res: VercelResponse) {
   const supabase = getSupabaseAdmin();
   if (!supabase) return res.status(500).json({ error: 'Missing environment variables.' });
-  const { email, password, full_name, phone, role, ncs_id, id_proof_url, id_proof_drive_id, level, department } = req.body;
+  const { email, password, full_name, phone, role, ncs_id, id_proof_url, id_proof_drive_id, level, department, referral_code_used } = req.body;
   if (!email || !password) return res.status(400).json({ error: 'Missing email or password' });
 
   try {
@@ -516,7 +567,8 @@ async function handleCreateUser(req: VercelRequest, res: VercelResponse) {
     const { data: pData, error: pError } = await supabase.from('pending_registrations').insert({
       email, password, full_name, phone, role: role || 'student', level: level || 1,
       ncs_id: ncs_id || null, id_proof_url: id_proof_url || null, id_proof_drive_id: id_proof_drive_id || null,
-      department: department || 'GLOBAL HUB'
+      department: department || 'GLOBAL HUB',
+      referral_code_used: referral_code_used || null
     }).select().single();
 
     if (pError) {
@@ -549,6 +601,8 @@ async function handleDeleteUser(req: VercelRequest, res: VercelResponse) {
       { name: 'audit_logs', col: 'user_id' },
       { name: 'search_logs', col: 'user_id' },
       { name: 'admin_notifications', col: 'user_id' },
+      { name: 'referrals', col: 'referrer_user_id' },
+      { name: 'referrals', col: 'referred_user_id' },
       { name: 'admins', col: 'id' }
     ];
     for (const table of potentialTables) {
@@ -958,6 +1012,191 @@ async function handlePaymentFailure(req: VercelRequest, res: VercelResponse) {
   } catch (error: any) { return res.status(500).json({ error: error.message }); }
 }
 
+// --- REFERRAL SYSTEM HANDLERS ---
+
+async function handleReferralStats(req: VercelRequest, res: VercelResponse) {
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return res.status(500).json({ error: 'Supabase configuration error' });
+
+  const token = req.headers.authorization?.split(' ')[1];
+  if (!token) return res.status(401).json({ error: 'Unauthorized' });
+
+  try {
+    const { data: { user } } = await supabase.auth.getUser(token);
+    if (!user) return res.status(401).json({ error: 'Unauthorized' });
+
+    // Get user's referral code
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('referral_code, credits')
+      .eq('id', user.id)
+      .single();
+
+    // Generate code if not present
+    let referralCode = profile?.referral_code;
+    if (!referralCode) {
+      const { data: newCode } = await supabase.rpc('generate_referral_code', { p_user_id: user.id });
+      referralCode = newCode;
+    }
+
+    // Get referral stats
+    const { data: referrals, error: refErr } = await supabase
+      .from('referrals')
+      .select('id, referred_user_id, reward_given_to_referrer, created_at')
+      .eq('referrer_user_id', user.id)
+      .order('created_at', { ascending: false });
+
+    if (refErr) throw refErr;
+
+    const totalReferrals = referrals?.length || 0;
+    const totalCreditsEarned = referrals?.reduce((acc, r) => acc + (r.reward_given_to_referrer || 0), 0) || 0;
+
+    // Get referred users' names for display
+    const referredIds = referrals?.map(r => r.referred_user_id).filter(Boolean) || [];
+    let referredUsers: any[] = [];
+    if (referredIds.length > 0) {
+      const { data: users } = await supabase
+        .from('profiles')
+        .select('id, full_name, created_at')
+        .in('id', referredIds);
+      referredUsers = users || [];
+    }
+
+    // Build referral history with user names
+    const referralHistory = referrals?.map(r => {
+      const referredUser = referredUsers.find(u => u.id === r.referred_user_id);
+      return {
+        id: r.id,
+        referred_name: referredUser?.full_name || 'Unknown Agent',
+        reward: r.reward_given_to_referrer,
+        date: r.created_at
+      };
+    }) || [];
+
+    return res.status(200).json({
+      referral_code: referralCode,
+      total_referrals: totalReferrals,
+      total_credits_earned: totalCreditsEarned,
+      referral_history: referralHistory
+    });
+  } catch (err: any) {
+    console.error('[REFERRAL] Stats fetch error:', err.message);
+    return res.status(500).json({ error: err.message });
+  }
+}
+
+async function handleAdminReferrals(req: VercelRequest, res: VercelResponse) {
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return res.status(500).json({ error: 'Supabase configuration error' });
+
+  try {
+    // Get all referrals with user names
+    const { data: referrals, error } = await supabase
+      .from('referrals')
+      .select('*')
+      .order('created_at', { ascending: false });
+
+    if (error) throw error;
+
+    // Collect all unique user IDs
+    const userIds = [...new Set([
+      ...(referrals || []).map(r => r.referrer_user_id),
+      ...(referrals || []).map(r => r.referred_user_id)
+    ].filter(Boolean))];
+
+    let profileMap: Record<string, any> = {};
+    if (userIds.length > 0) {
+      const { data: profiles } = await supabase
+        .from('profiles')
+        .select('id, full_name, email')
+        .in('id', userIds);
+      profiles?.forEach(p => { profileMap[p.id] = p; });
+    }
+
+    // Enrich referrals with names
+    const enrichedReferrals = (referrals || []).map(r => ({
+      ...r,
+      referrer_name: profileMap[r.referrer_user_id]?.full_name || 'Unknown',
+      referrer_email: profileMap[r.referrer_user_id]?.email || '',
+      referred_name: profileMap[r.referred_user_id]?.full_name || 'Unknown',
+      referred_email: profileMap[r.referred_user_id]?.email || ''
+    }));
+
+    // Summary stats
+    const totalReferrals = enrichedReferrals.length;
+    const totalRewardsDistributed = enrichedReferrals.reduce(
+      (acc, r) => acc + (r.reward_given_to_referrer || 0) + (r.reward_given_to_referred_user || 0), 0
+    );
+
+    // Top referrers
+    const referrerCounts: Record<string, { name: string; email: string; count: number; credits: number }> = {};
+    enrichedReferrals.forEach(r => {
+      const rid = r.referrer_user_id;
+      if (!referrerCounts[rid]) {
+        referrerCounts[rid] = { name: r.referrer_name, email: r.referrer_email, count: 0, credits: 0 };
+      }
+      referrerCounts[rid].count++;
+      referrerCounts[rid].credits += r.reward_given_to_referrer || 0;
+    });
+    const topReferrers = Object.entries(referrerCounts)
+      .map(([id, data]) => ({ id, ...data }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 10);
+
+    // Suspicious activity: users with >5 referrals in 24h
+    const now = new Date();
+    const oneDayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
+    const recentByReferrer: Record<string, number> = {};
+    enrichedReferrals.forEach(r => {
+      if (r.created_at >= oneDayAgo) {
+        recentByReferrer[r.referrer_user_id] = (recentByReferrer[r.referrer_user_id] || 0) + 1;
+      }
+    });
+    const suspicious = Object.entries(recentByReferrer)
+      .filter(([_, count]) => count > 5)
+      .map(([id, count]) => ({
+        user_id: id,
+        name: profileMap[id]?.full_name || 'Unknown',
+        email: profileMap[id]?.email || '',
+        referrals_in_24h: count
+      }));
+
+    return res.status(200).json({
+      total_referrals: totalReferrals,
+      total_rewards_distributed: totalRewardsDistributed,
+      top_referrers: topReferrers,
+      suspicious_activity: suspicious,
+      referral_logs: enrichedReferrals
+    });
+  } catch (err: any) {
+    console.error('[REFERRAL] Admin stats error:', err.message);
+    return res.status(500).json({ error: err.message });
+  }
+}
+
+async function handleValidateReferralCode(req: VercelRequest, res: VercelResponse) {
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return res.status(500).json({ error: 'Supabase configuration error' });
+  const { code } = req.body;
+  if (!code) return res.status(400).json({ error: 'Missing referral code' });
+
+  try {
+    const { data: referrer } = await supabase
+      .from('profiles')
+      .select('id, full_name')
+      .eq('referral_code', code.toUpperCase().trim())
+      .maybeSingle();
+
+    if (!referrer) {
+      return res.status(200).json({ valid: false, message: 'Referral code not found.' });
+    }
+
+    return res.status(200).json({ valid: true, referrer_name: referrer.full_name });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+}
+
 // --- MAIN HANDLER ---
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -999,6 +1238,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (isPath('/api/payments/create-order')) return handleCreateOrder(req, res);
   if (isPath('/api/payments/verify-payment')) return handleVerifyPayment(req, res);
   if (isPath('/api/payments/record-failure')) return handlePaymentFailure(req, res);
+  if (isPath('/api/referral/stats')) return handleReferralStats(req, res);
+  if (isPath('/api/referral/validate')) return handleValidateReferralCode(req, res);
+  if (isPath('/api/admin/referrals')) return handleAdminReferrals(req, res);
 
   // Fallback to Express app (if configured in vercel.json, but here as a code fallback)
   // Note: Since this is a serverless function, we can't easily "fall back" to another file 

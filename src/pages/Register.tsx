@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
-import { User, Mail, Phone, Lock, Shield, Upload, CheckCircle, Loader2 } from "lucide-react";
+import { User, Mail, Phone, Lock, Shield, Upload, CheckCircle, Loader2, Gift } from "lucide-react";
 import logo from "@/assets/logo.png";
 import { useAuth, UserRole } from "@/contexts/AuthContext";
 import { toast } from "sonner";
@@ -15,7 +15,8 @@ const Register = () => {
     email: "",
     phone: "",
     role: "student" as UserRole,
-    password: ""
+    password: "",
+    referralCode: ""
   });
   
   const [otp, setOtp] = useState("");
@@ -50,7 +51,10 @@ const Register = () => {
         formData.password,
         formData.fullName,
         formData.phone,
-        formData.role
+        formData.role,
+        undefined,
+        undefined,
+        formData.referralCode.trim() || undefined
       );
       
       if (error) throw error;
@@ -177,6 +181,13 @@ const Register = () => {
                 <div className="relative">
                   <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                   <input id="password" name="password" value={formData.password} onChange={handleInputChange} type="password" placeholder="••••••••" className="w-full bg-black/40 rounded-2xl pl-10 pr-4 py-3 text-xs text-foreground placeholder:text-muted-foreground/50 outline-none border border-white/5 focus:border-primary transition-all font-mono" required />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="referralCode" className="text-[11px] font-medium text-foreground mb-1 block ml-1">Referral Code <span className="text-muted-foreground/50">(Optional)</span></label>
+                <div className="relative">
+                  <Gift className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                  <input id="referralCode" name="referralCode" value={formData.referralCode} onChange={handleInputChange} type="text" placeholder="e.g. CCG4A821" className="w-full bg-black/40 rounded-2xl pl-10 pr-4 py-3 text-xs text-foreground placeholder:text-muted-foreground/50 outline-none border border-white/5 focus:border-primary transition-all font-mono uppercase tracking-widest" maxLength={8} />
                 </div>
               </div>
 

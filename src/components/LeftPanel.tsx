@@ -42,6 +42,7 @@ const adminNav: NavItem[] = [
   { icon: BarChart3, label: "Reports", path: "/admin/reports" },
   { icon: Palette, label: "Themes", path: "/admin/themes" },
   { icon: Layers, label: "Add Modules", path: "/admin/add-modules" },
+  { icon: Zap, label: "Referrals", path: "/admin/referrals" },
   { icon: Settings, label: "Settings", path: "/admin/settings" },
 ];
 

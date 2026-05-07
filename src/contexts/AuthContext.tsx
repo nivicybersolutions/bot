@@ -22,6 +22,7 @@ export interface DatabaseProfile {
   ncs_id?: string;
   id_proof_url?: string;
   hardware_uid?: string;
+  referral_code?: string;
 }
 
 interface AuthContextType {
@@ -31,7 +32,7 @@ interface AuthContextType {
   isLoading: boolean;
   isFetchingProfile: boolean;
   signInWithPassword: (email: string, password: string) => Promise<{ error: Error | null; user: User | null }>;
-  signUp: (email: string, password: string, fullName: string, phone: string, role: UserRole, ncsId?: string, idProofUrl?: string) => Promise<{ error: Error | null; user: User | null }>;
+  signUp: (email: string, password: string, fullName: string, phone: string, role: UserRole, ncsId?: string, idProofUrl?: string, referralCode?: string) => Promise<{ error: Error | null; user: User | null }>;
   sendOtp: (phone: string) => Promise<{ error: Error | null }>;
   verifyOtp: (phone: string, token: string) => Promise<{ error: Error | null }>;
   logout: () => Promise<void>;
@@ -459,7 +460,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const signUp = async (email: string, password: string, fullName: string, phone: string, role: UserRole, ncsId?: string, idProofUrl?: string) => {
+  const signUp = async (email: string, password: string, fullName: string, phone: string, role: UserRole, ncsId?: string, idProofUrl?: string, referralCode?: string) => {
     try {
       // PROXY HANDSHAKE:
       // We completely bypass the unstable Postgres 'on_auth_user_created' trigger
@@ -476,7 +477,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           role,
           level: 1,
           ncs_id: ncsId,
-          id_proof_url: idProofUrl
+          id_proof_url: idProofUrl,
+          referral_code_used: referralCode || undefined
         })
       });
 
