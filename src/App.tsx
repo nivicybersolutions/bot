@@ -54,15 +54,7 @@ import { AdminGuard } from "./components/AdminGuard";
 import GlobalBackground from "@/components/GlobalBackground";
 import GlobalLoader from "@/components/GlobalLoader";
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      refetchOnWindowFocus: false, // Disable aggressive re-fetching on tab focus
-      retry: 1,
-      staleTime: 5000,
-    }
-  }
-});
+import { queryClient } from "@/lib/queryClient";
 
 import { isSupabaseConnected, supabase } from "./lib/supabase";
 import { AlertCircle, Terminal, HelpCircle } from "lucide-react";
@@ -79,22 +71,35 @@ import { ThemeProvider } from "@/contexts/ThemeContext";
 const ProtectedGuard = ({ children }: { children: React.ReactNode }) => {
   const { user, profile, isLoading, otpVerified, isFetchingProfile } = useAuth();
   
-  // If the root App loader is still active, we don't need to show anything here
+  // 🛡️ CRITICAL: Wait for Supabase to restore the session from localStorage
+  // before making ANY routing decisions. This prevents the "logout on refresh" loop.
   if (isLoading) {
-    return null;
+    return (
+      <div className="min-h-screen bg-[#050505] flex items-center justify-center font-sans">
+        <GlobalBackground />
+        <div className="flex flex-col items-center gap-6 relative z-10">
+          <CyberLoader label="Initializing Secure Handshake..." />
+          <span className="text-[10px] uppercase font-black tracking-[0.4em] text-white/20 animate-pulse">
+            Establishing Encrypted Session Node
+          </span>
+        </div>
+      </div>
+    );
   }
 
-  // Handle case where user is authenticated but profile is still being fetched (resilience)
+  // Handle case where user is authenticated but profile is still being fetched
   if (user && !profile) {
     if (!isFetchingProfile) {
-      // If we are no longer loading/fetching and still don't have a profile,
-      // the profile fetch failed (e.g. node mismatch or network error).
-      // Redirect to login instead of hanging on the loading screen forever.
+      // Profile fetch definitively failed
       return <Navigate to="/login" replace />;
     }
-    // Still fetching profile - the root App loader should still be visible,
-    // but as a fallback we return null to let the parent handle visibility.
-    return null;
+    // Profile still loading, show a focused loader
+    return (
+      <div className="min-h-screen bg-[#050505] flex items-center justify-center">
+        <GlobalBackground />
+        <CyberLoader label="Syncing Intelligence Profile..." />
+      </div>
+    );
   }
   
   if (!user || !profile || !otpVerified) {

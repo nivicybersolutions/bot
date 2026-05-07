@@ -21,6 +21,7 @@ export const supabase = createClient(
       persistSession: true,
       autoRefreshToken: true,
       detectSessionInUrl: true,
+      storageKey: 'cc-auth', // Single known key to prevent session ghosting
       storage: typeof window !== 'undefined' ? window.localStorage : undefined
     },
     global: {
@@ -36,7 +37,35 @@ export const supabase = createClient(
   }
 );
 
+/** Call this on logout to nuke all Supabase remnants from localStorage */
+export function purgeAuthStorage() {
+  if (typeof window === 'undefined') return;
+  const keys = Object.keys(localStorage).filter(
+    k => k.startsWith('sb-') || k.startsWith('cc-auth') || k.startsWith('supabase')
+  );
+  keys.forEach(k => localStorage.removeItem(k));
+}
 
+/** 
+ * Ensures a fresh session before every critical fetch.
+ * Prevents 401/403 loops on window focus refetch.
+ */
+export async function ensureFreshSession() {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) return null;
+
+  // If token expires in < 120s, force refresh now
+  const expiresAt = session.expires_at ?? 0;
+  const nowSecs   = Math.floor(Date.now() / 1000);
+  if (expiresAt - nowSecs < 120) {
+    const { data: refreshData, error } = await supabase.auth.refreshSession();
+    if (error) return null;
+    return refreshData.session;
+  }
+
+  return session;
+}
 
 // High-clearance check for environment integrity
 export const isSupabaseConnected = !!supabaseUrl && !!supabaseAnonKey;
+

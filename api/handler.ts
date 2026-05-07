@@ -38,14 +38,23 @@ const safeAuthParse = (str: string): any => {
 const isNoData = (data: any, keywords: string[]) => {
   if (!data) return true;
   
-  // 🛡️ ENHANCED ERROR DETECTION: Only treat as error if it's a clear failure marker
+  // 🛡️ ENHANCED ERROR DETECTION
+  // Check for status-based errors (common in many intel APIs)
+  if (data?.status === false || data?.success === false) {
+    // If there's an error message, it's not "no data", it's a fault
+    const msg = data?.message || data?.error || data?.data;
+    if (typeof msg === 'string') {
+       const lowMsg = msg.toLowerCase();
+       if (lowMsg.includes('not found') || lowMsg.includes('no result') || lowMsg.includes('no record')) return true;
+    }
+    return false; // It's an error, let handleProxy report it
+  }
+
   const errorVal = data?.error ?? data?.data?.error ?? data?.err;
   if (errorVal !== undefined && errorVal !== null && errorVal !== false && errorVal !== 0 && errorVal !== '0' && errorVal !== 'null' && errorVal !== 'none' && errorVal !== '') {
     if (typeof errorVal === 'string') {
       const lowErr = errorVal.toLowerCase();
-      // If the error message is just "not found", it's "no data", not a system fault
       if (lowErr.includes('not found') || lowErr.includes('no result')) return true;
-      // Otherwise, it might be a real error (API key expired, etc.), which handleProxy should report
     }
   }
 
@@ -55,7 +64,6 @@ const isNoData = (data: any, keywords: string[]) => {
     const keys = Object.keys(data);
     if (keys.length === 0) return true;
     
-    // If it's a wrapper object like { data: [] } or { results: [] }
     if (keys.length === 1 && (keys[0] === 'data' || keys[0] === 'results' || keys[0] === 'records')) {
       const inner = data[keys[0]];
       if (Array.isArray(inner) && inner.length === 0) return true;
@@ -63,14 +71,12 @@ const isNoData = (data: any, keywords: string[]) => {
     }
   }
 
-  // String markers: Only check if the total JSON length is small. 
-  // Large JSON objects likely have real data even if a keyword like "failed" appears somewhere in a field.
   const str = JSON.stringify(data).toLowerCase();
   if (str.length < 500) {
     const safeKeywords = keywords.filter(k => 
       !['error', 'failed', 'invalid', 'false', '0'].includes(k.toLowerCase())
     );
-    const markers = [...safeKeywords, 'no information found', 'record not found'];
+    const markers = [...safeKeywords, 'no information found', 'record not found', 'no data found'];
     return markers.some(k => str === k.toLowerCase() || str.includes(`"${k.toLowerCase()}"`));
   }
 
@@ -84,8 +90,10 @@ const buildFinalUrl = (
   nodeType: string,
   keyParam: string,
   inputParam: string,
-  input: string
+  input: string,
+  method: string = 'GET'
 ) => {
+  const hasBody = ['POST', 'PUT', 'PATCH'].includes(method.toUpperCase());
   const safeInput = encodeURIComponent(input);
   const safeKey = apiKey ? encodeURIComponent(apiKey) : '';
 
@@ -117,6 +125,12 @@ const buildFinalUrl = (
     return `${resultUrl}${separator}${keyParam}=${safeKey}`;
   }
 
+  // Final Failsafe: Ensure term is ALWAYS present in the URL if it's a GET request
+  if (!resultUrl.includes(safeInput) && !hasBody) {
+     const separator = resultUrl.includes('?') ? '&' : '?';
+     return `${resultUrl}${separator}${inputParam}=${safeInput}`;
+  }
+
   return resultUrl;
 };
 
@@ -135,10 +149,14 @@ const resolveBody = (template: string | null, input: string, apiKey: string | nu
 const DEFAULT_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36';
 
 const buildHeaders = (baseHeaders: any, authType: string | null, key: string | null, url: string = '') => {
-  const randomIp = `1.1.${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}`;
-  const userAgent = process.env.PROXY_USER_AGENT || DEFAULT_USER_AGENT;
+  const randomIp = `${Math.floor(Math.random() * 200) + 20}.${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}`;
+  const userAgents = [
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36',
+    'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36'
+  ];
+  const userAgent = userAgents[Math.floor(Math.random() * userAgents.length)];
   
-  // Extract domain for Referer
   let referer = '';
   try {
     if (url) {
@@ -153,12 +171,17 @@ const buildHeaders = (baseHeaders: any, authType: string | null, key: string | n
     'Accept-Language': 'en-US,en;q=0.9',
     'Referer': referer || 'https://www.google.com/',
     'Origin': referer ? referer.replace(/\/$/, '') : undefined,
-    'sec-ch-ua': '"Chromium";v="122", "Not(A:Brand";v="24", "Google Chrome";v="122"',
-    'sec-ch-ua-mobile': '?0',
-    'sec-ch-ua-platform': '"Windows"',
+    'Connection': 'keep-alive',
+    'Upgrade-Insecure-Requests': '1',
+    'Sec-Fetch-Dest': 'document',
+    'Sec-Fetch-Mode': 'navigate',
+    'Sec-Fetch-Site': 'none',
+    'Sec-Fetch-User': '?1',
     'X-Forwarded-For': randomIp,
     'X-Real-IP': randomIp,
-    'Client-IP': randomIp,
+    'X-Client-IP': randomIp,
+    'True-Client-IP': randomIp,
+    'CF-Connecting-IP': randomIp,
     ...(authType === 'bearer' && key ? { 'Authorization': `Bearer ${key}` } : {}),
     ...(authType === 'apikey' && key ? { 'apikey': key } : {}),
     ...(authType === 'x-api-key' && key ? { 'X-API-Key': key } : {}),
@@ -191,7 +214,8 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
     if (error || !node) return res.status(404).json({ error: 'Node not found' });
     const keywords = node.no_data_keywords || ['not found', 'no data', 'no result'];
     
-    const primaryUrl = buildFinalUrl(node.url, node.key, node.base_url, node.node_type, node.key_param || 'key', node.input_param || 'term', input);
+    const method = node.method || 'GET';
+    const primaryUrl = buildFinalUrl(node.url, node.key, node.base_url, node.node_type, node.key_param || 'key', node.input_param || 'term', input, method);
     const primaryHeaders = buildHeaders(node.headers, node.auth_type, node.key, primaryUrl);
     const primaryBody = resolveBody(node.body_template, input, node.key);
     
@@ -207,7 +231,6 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
     const timeout = setTimeout(() => controller.abort(), 25000); // 25s - stay under Vercel limit
 
     try {
-      const method = node.method || 'GET';
       const hasBody = ['POST', 'PUT', 'PATCH'].includes(method.toUpperCase());
       const primaryRes = await fetch(primaryUrl, { 
         method,

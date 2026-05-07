@@ -13,6 +13,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
+import { withFreshSession } from "@/lib/queryClient";
 
 const UserManagement = () => {
   const lastRefreshed = useAppRefresh();
@@ -33,15 +34,15 @@ const UserManagement = () => {
 
   const { data: userData, isLoading, error: queryError, refetch } = useQuery({
     queryKey: ['users-list', activeTab, activeLevel],
-    queryFn: async () => {
+    queryFn: () => withFreshSession(async () => {
       const endpoint = activeTab === 'subjects' 
         ? `/api/admin/list-subjects?level=${activeLevel}`
         : `/api/admin/list-admins`;
 
       const response = await fetch(endpoint);
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      if (!response.ok) throw Object.assign(new Error(`HTTP ${response.status}`), { status: response.status });
       return await response.json();
-    },
+    }),
     refetchInterval: 30000,
     staleTime: 15000,
   });

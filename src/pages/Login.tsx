@@ -22,7 +22,23 @@ const Login = () => {
   const [isHandshaking, setIsHandshaking] = useState(false); // New state to prevent flicker
   const [isAborting, setIsAborting] = useState(false); // Lock for abort flow
   const navigate = useNavigate();
-  const { signInWithPassword, signUp, fetchProfile, user, profile, logout, otpVerified, setOtpVerified, isFetchingProfile } = useAuth();
+  const { 
+    signInWithPassword, 
+    signUp, 
+    fetchProfile, 
+    user, 
+    profile, 
+    logout, 
+    otpVerified, 
+    setOtpVerified, 
+    isFetchingProfile,
+    authStep,
+    stepLoading,
+    error: authError,
+    abortHandshake,
+    sendOtp,
+    verifyOtp
+  } = useAuth();
   const loginFormRef = useRef<HTMLFormElement>(null);
 
   // Shared States
@@ -180,79 +196,42 @@ const Login = () => {
     
     // VERCEL CONNECTION DIAGNOSTIC
     if (!import.meta.env.VITE_SUPABASE_URL || !import.meta.env.VITE_SUPABASE_ANON_KEY) {
-      toast.error("DEPLOYMENT ERROR: Missing VITE_ environment variables. Check Vercel settings.");
+      toast.error("DEPLOYMENT ERROR: Missing VITE_ environment variables.");
       return;
     }
 
     setIsProcessing(true);
-    setIsHandshaking(true); 
-    setOtpVerified(false); // EXPLICITLY CLEAR OTP STATUS ON NEW HANDSHAKE
-    setIsAborting(false); // Clear any previous abort lock
-    const toastId = toast.loading("Initiating identity handshake...", { duration: 60000 });
+    const toastId = toast.loading("Initiating identity handshake...");
 
     try {
-      const macAddress = nodeId || await getHardwareId();
-      console.log(`[AUTH] Target Node: ${macAddress}`);
+      // Phase 1 & 2: Identity Lookup & Credentials (handled by AuthContext)
+      const { error, user: authenticatedUser } = await signInWithPassword(email, password);
+      if (error) throw error;
+      if (!authenticatedUser) return;
 
-      // TIMEOUT PROTECTION: Prevent infinite hang if backend/supabase is down
-      const handshakeTimeout = new Promise((_, reject) => 
-        setTimeout(() => reject(new Error("Connection timeout. Please try again.")), 30000)
-      );
+      // Phase 3: Profile & Identity Logic
+      const activeProfile = await fetchProfile(authenticatedUser.id);
+      if (!activeProfile) throw new Error("IDENTITY_UNVERIFIED");
 
-      // PHASE 1: Authenticate
-      toast.loading("Validating credentials...", { id: toastId });
-      
-      const authPromise = supabase.auth.signInWithPassword({ email, password });
-      const authRes = await Promise.race([authPromise, handshakeTimeout as Promise<any>]);
-
-      if (authRes.error) throw authRes.error;
-      if (!authRes.data?.user) throw new Error("Authentication failed.");
-
-      // PHASE 2: Hardware & Profile Validation
-      const activeProfile = await fetchProfile(authRes.data.user.id);
-      if (!activeProfile) throw new Error("IDENTITY_UNVERIFIED: Profile resolution failed.");
-
-      // ─── SECURITY PROTOCOL BYPASS FOR TEST PROFILES ────────────────
+      // Bypass check
       const isBypassUser = email.toLowerCase() === 'test@gmail.com' || activeProfile.email?.toLowerCase() === 'test@gmail.com';
       if (isBypassUser) {
-        toast.success("Security bypass verified for this profile.", { id: toastId });
         setOtpVerified(true);
-        setIsOtpMode(false);
-        setIsHandshaking(false);
-        setIsProcessing(false);
-        const targetRoute = activeProfile.is_admin ? "/admin" : "/dashboard";
-        navigate(targetRoute, { replace: true });
+        toast.success("Security bypass verified.", { id: toastId });
         return;
       }
 
-
-      // PHASE 3 (sequential): OTP Challenge Preparation
-      // We no longer signOut() here as it can disrupt the session state machine on slow networks.
-      // The subsequent signInWithOtp will handle the challenge flow.
-
-      toast.loading("Challenge issued. Check email terminal.", { id: toastId });
-      
-      const { error } = await supabase.auth.signInWithOtp({
-        email,
-        options: {
-          shouldCreateUser: false,
-          data: {},
-        },
-      });
-
-      if (error) throw error;
+      // Phase 4: Issue Challenge
+      toast.loading("Issuing challenge...", { id: toastId });
+      const { error: otpErr } = await sendOtp(email);
+      if (otpErr) throw otpErr;
 
       setIsOtpMode(true);
-      setStep(2); // Local step state to 'otp' logical equivalent
       setResendTimer(10);
-      toast.success("Identity Challenged. Awaiting 6-digit code.", { id: toastId });
+      toast.success("Identity Challenged.", { id: toastId });
     } catch (error: any) {
-      setIsHandshaking(false);
-      await supabase.auth.signOut();
-
-      const errorMsg = error?.message || "Protocol Error";
-      console.error("[LOGIN_ERROR]", errorMsg);
-      setCredentialError(errorMsg);
+      console.error("[LOGIN_ERROR]", error.message);
+      setCredentialError(error.message);
       toast.dismiss(toastId);
     } finally {
       setIsProcessing(false);
@@ -269,69 +248,32 @@ const Login = () => {
     const toastId = toast.loading("Finalizing handshake...");
 
     try {
-      const verifyPromise = supabase.auth.verifyOtp({
-        email,
-        token: otp,
-        type: 'email',
-      });
-      
-      const timeoutPromise = new Promise<{data: any, error: any}>((_, reject) => 
-        setTimeout(() => reject(new Error("OTP verification timeout. Please try again.")), 15000)
-      );
-
-      const { data, error } = await Promise.race([verifyPromise, timeoutPromise]);
-
+      const { error } = await verifyOtp(email, otp);
       if (error) throw error;
-      if (!data?.user) throw new Error("Verification failed: Identity mismatch.");
 
       toast.success("Mainframe Connected.", { id: toastId });
-      
-      // MARK HANDSHAKE COMPLETE
       setOtpVerified(true);
-      console.log('[AUTH] OTP verified, waiting for session...');
-      
-      // Rapid session check
-      await new Promise(resolve => setTimeout(resolve, 500));
-      
-      try {
-        const { data: { session } } = await supabase.auth.getSession();
-        console.log('[AUTH] Session loaded, ready for redirect');
-        setIsOtpMode(false);
-        setIsHandshaking(false);
-        setIsProcessing(false);
-        
-        // Re-fetch profile to ensure we route correctly
-        const { data: latestProfile } = await supabase.from('profiles').select('is_admin').eq('id', session?.user?.id).single();
-        const targetRoute = latestProfile?.is_admin ? "/admin" : "/dashboard";
-        navigate(targetRoute, { replace: true });
-      } catch (err) {
-        toast.error("Session failed to load. Please refresh the page.");
-        setIsProcessing(false);
-        setIsHandshaking(false);
-      }
-
+      setIsOtpMode(false);
+      setIsProcessing(false);
+      // AuthContext will handle the rest via onAuthStateChange and setAuthStep('complete')
     } catch (error: any) {
       console.error("[AUTH] OTP Handshake Failure:", error);
-      
       const isRateLimited = error?.message?.toLowerCase().includes('too many') || error?.status === 429;
       
       setWrongAttempts(prev => {
         const newAttempts = prev + 1;
-        if (isRateLimited) {
+        if (isRateLimited || newAttempts >= 3) {
           setLockoutTime(Date.now() + 5 * 60 * 1000);
-          setOtpError("Account temporarily locked due to too many failed attempts. Try again in 5 minutes.");
-        } else if (newAttempts >= 3) {
-          setLockoutTime(Date.now() + 5 * 60 * 1000);
-          setOtpError("Account temporarily locked due to too many failed attempts. Try again in 5 minutes.");
+          setOtpError("Account locked. Try again in 5 minutes.");
         } else {
-          setOtpError("Invalid OTP code. Please check and try again.");
+          setOtpError("Invalid code. Please retry.");
         }
         return newAttempts;
       });
       
       toast.error(error?.message || "Invalid Security Code", { id: toastId });
+    } finally {
       setIsProcessing(false);
-      setIsHandshaking(false);
     }
   };
 
@@ -604,17 +546,14 @@ const Login = () => {
                       
                       <button 
                         type="button" 
-                        onClick={() => { 
-                          // Instant UI reset - do not await network to prevent hanging
-                          setIsAborting(true);
+                        onClick={async () => { 
+                          setIsProcessing(true);
+                          await abortHandshake();
                           setIsOtpMode(false); 
-                          setIsHandshaking(false); 
-                          setOtpVerified(false); 
-                          setIsProcessing(false);
                           setEmail("");
                           setPassword("");
-                          // Fire and forget logout to clear session in background
-                          supabase.auth.signOut().catch(() => {});
+                          setIsProcessing(false);
+                          toast.info("Handshake Aborted.");
                         }} 
                         className="w-full text-[9px] font-black text-white/40 hover:text-white transition-colors uppercase tracking-[0.2em]" 
                       >

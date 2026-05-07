@@ -1,5 +1,5 @@
 ================================================================================
-CYBER CHITRAGUPTA: ARCHITECTURAL BLUEPRINT & OPERATIONAL MANUAL (v7.0)
+CYBER CHITRAGUPTA: ARCHITECTURAL BLUEPRINT & OPERATIONAL MANUAL (v8.0)
 ================================================================================
 
 SECTION 1: PROJECT MISSION & CORE IDENTITY
@@ -14,7 +14,7 @@ CORE STACK:
 - Proxy Layer: Centralized Vercel Handler (`api/handler.ts`) for consolidated routing
 - Sync Engine: Supabase Realtime + TanStack Query (Server-state caching)
 
-SECTION 2: AUTHENTICATION PROTOCOL (HARDENED HANDSHAKE V7)
+SECTION 2: AUTHENTICATION PROTOCOL (HARDENED HANDSHAKE V8)
 --------------------------------------------------------
 The system enforces a multi-phase identity validation sequence with hardware binding, administrative bypass capabilities, and failsafe mechanisms:
 
@@ -23,113 +23,123 @@ The system enforces a multi-phase identity validation sequence with hardware bin
    - Hardware Binding: Automatically registers new hardware on first login (`devices` table). 
    - Legacy Migration: Supports seamless upgrade from `SERVER_NODE` to `WEB_NODE_*` identifiers.
    - Admin Bypass: Global Admins and `is_admin` profiles bypass hardware attestation for cross-device emergency response.
-   - Status Gating: Blocks access for `pending` (Registration Required) or `inactive` accounts.
-2. PHASE 2 (CREDENTIALS): Identity validation via `supabase.auth.signInWithPassword`. Wrapped in a strict 15-second timeout to prevent 30s+ silent hang states. Includes inline credential error reporting with manual retry capabilities.
+2. PHASE 2 (CREDENTIALS): Identity validation via `supabase.auth.signInWithPassword`. Wrapped in a strict 15-second timeout to prevent 30s+ silent hang states.
 3. PHASE 3 (CHALLENGE): Frontend-dispatched OTP challenge via `supabase.auth.signInWithOtp`. Handled by explicit local state constraints (`step = 'otp'`).
 4. PHASE 4 (VERIFICATION): OTP code verification via `supabase.auth.verifyOtp` wrapped in a 15-second Promise.race timeout. 
-   - Lockout Protocol: OTP input disabled for 5 minutes after 3 consecutive wrong attempts, featuring real-time countdown display.
+   - Lockout Protocol: OTP input disabled after 3 consecutive wrong attempts.
 5. SESSION STABILIZATION & REDIRECT:
    - Centralized Identity: Eliminates fragile backend proxy dependencies by centralizing identity validation within the Supabase client.
-   - Handshake Abortion: "Abort Handshake" mechanism safely destroys partial sessions to prevent auto-recovery infinite loops and stuck UI loading states.
-   - Redirect Safety: Strict 2-second timeout delay post-OTP verification while aggressively polling `supabase.auth.getSession()` to ensure complete state synchronization before routing to dashboard.
+   - Handshake Abortion: "Abort Handshake" mechanism safely destroys partial sessions to prevent auto-recovery infinite loops.
 
 SECTION 3: INTELLIGENCE PROXY & CREDIT ECONOMY
 ----------------------------------------------
 Intelligence retrieval is managed via a central "Proxy Vector" to protect upstream API keys, enforce credit integrity, and ensure data reliability.
 
 OPERATIONAL FLOW (SubModule Execution):
-1. INITIALIZATION: Handshake gates state initialization behind authenticated user profiles to resolve data-loading stalls in admin pipelines.
-2. PROXY VECTOR (`/api/execute`): Routed to central `handler.ts`.
-   - Failover Logic: Multi-layered handshake (Primary Node -> Backup Node) with reduced 12s timeouts for rapid failover.
-   - Case-Insensitive Discovery: Normalized API vector discovery using case-insensitive matching for reliable data retrieval across all modules.
-   - No-Data Detection: Intelligent `isNoData` checking with node-specific keyword whitelists.
-3. ATOMIC DEDUCTION: Proxy executes Supabase RPC `deduct_credits` on the server *before* calling the upstream node. DB transactional guarantees + idempotency key prevent double-deductions.
-4. NODE HANDSHAKE: Proxy executes the intelligence query with the provider node.
-5. PAYLOAD SANITIZATION: Upstream results are scrubbed of provider branding/metadata and console-sanitized (sanitizer allowlist: `user_id`, `role`).
-6. AUDIT PROTOCOL: Search queries are logged in `search_history` with latency, cost, and PII-masked result summaries.
-7. LIVE SYNC: UI reconciles balance via Supabase Realtime DB sync, ensuring immediate frontend credit UI refresh post-transaction.
+1. PROXY VECTOR (`/api/execute`): Routed to central `handler.ts`.
+   - Failover Logic: Multi-layered handshake (Primary Node -> Backup Node) with reduced 12s timeouts.
+   - Node Discovery: Normalized API vector discovery using case-insensitive `ilike` matching.
+2. ATOMIC DEDUCTION: Proxy executes Supabase RPC `deduct_credits` on the server *before* calling the upstream node.
+3. PAYLOAD SANITIZATION: Upstream results are scrubbed of provider branding and console-sanitized.
+4. AUDIT PROTOCOL: Search queries are logged in `search_history` with latency, cost, and PII-masked result summaries.
+5. LIVE SYNC: UI reconciles balance via Supabase Realtime DB sync.
 
 SECTION 4: PAYMENT INFRASTRUCTURE & ADMINISTRATION
 --------------------------------------------------
 A production-ready, secure payment gateway implementation guarantees transaction consistency and prevents fraud.
 
-1. TRANSACTION STATE MANAGEMENT: Atomic transaction states (Pending -> Completed/Failed) for Razorpay payments, ensuring accurate financial audit trails.
-2. REAL-TIME LOGGING: Payment cancellation logging in the Wallet module captures agent exits and transactional failures. Provides actionable failure diagnostics.
-3. SERVER-SIDE AUTHENTICATION: Payment routes authenticate server-side via Express backend, deriving identity purely from JWTs rather than trusting client-side context.
-4. FRAUD PREVENTION: Architecture hardened against fraud and duplication via signature validation (HMAC-SHA256), idempotency checks, and rigorous input sanitization.
-5. COMPENSATING TRANSACTIONS: Robust credit calculation logic featuring error handling and rollback (compensation) patterns for all credit-related database events.
-6. SECURE UI: Refactored frontend UI for secure quick-add functionality and optimized payment history rendering.
+1. TRANSACTION STATE: Atomic transaction states (Pending -> Completed/Failed) for Razorpay payments.
+2. SIGNATURE VALIDATION: HMAC-SHA256 checksum verification on all webhook callbacks.
+3. SERVER-SIDE AUTH: Payment routes authenticate via Express backend using pure JWT contexts.
+4. FRAUD PREVENTION: Idempotency keys prevent double-credit allocation on duplicate callbacks.
 
 SECTION 5: FUNCTIONAL REGISTRY (A TO Z)
 ---------------------------------------
-
---- AUTH & IDENTITY ---
 - preLoginCheck: Validates identity status and hardware binding.
 - unbinding-request: Administrative unbinding pipeline for hardware revocation.
-- manualUnbind: Atomic deletion of `devices` and `profiles` hardware mappings with security flag reset. Synchronized local backend with production logic.
-- Neural Confirmation Matrix: Secure HUD for hardware revocation and device management.
-
---- PROFILE & REALTIME ---
-- fetchProfile: Syncs identity, hardware binding, and credit balance.
-- Admin Caching: 5-minute `localStorage` persistence with TTL for administrative data streams.
-
---- INTELLIGENCE OPERATIONS ---
-- SubModuleLaunch: Modernized tactical interface featuring premium minimalist loading animations and scaling typography for better fieldwork readability.
-- generatePDF: High-fidelity "Classic Supreme" dossier generator with double-gold page borders and Navy Blue structural elements.
-- Omni-Search Engine (v5.0): Fuzzy similarity matching (`isFuzzyMatch`) across modules and history. Admins bypass RLS for global searches with mandatory atomic auditing.
-
---- USER & CONTENT ADMINISTRATION ---
-- User Registration: Standardized intake form ensuring consistent data capture. Digital Forensic/Admin-created users bypass the pending queue with automatic 1M credit allocation.
-- Content Management: Administrative control panel validates and properly manages members, certificates, and media assets using the Supabase backend.
-- Admin Analytics: Multi-dimensional tactical overview (Recharts) with real-time delta tracking (+/- % change) and resolved telemetry synchronization errors.
+- SubModuleLaunch: Tactical interface with premium minimalist loading and scaling typography.
+- generatePDF: High-fidelity dossier generator with double-gold page borders.
+- Admin Analytics: Multi-dimensional tactical overview (Recharts) with real-time delta tracking.
 
 SECTION 6: DATABASE RELATIONSHIPS & MODULE ARCHITECTURE
 -------------------------------------------------------
-The system utilizes a fully dynamic, database-driven module architecture to manage categories, tools, and API executions.
+1. MODULES: Parent categories (e.g., PHONE, VEHICLE).
+2. SUB-MODULES: Specific actions (e.g., CDR, Truecaller). Parent-child relationship enforced via FK.
+3. API NODES: Linkage via `action` column matching `sub_modules.name`.
 
-1. MODULES (`modules` table):
-   - Represents parent categories (e.g., PHONE INTELLIGENCE, CORPORATE).
-   - Fields: `id` (Primary Key), `label` (Display name), `icon_name`, `min_level`, `sort_order`.
+SECTION 7: SYSTEM EXECUTION MAP (MASTER BLUEPRINT)
+--------------------------------------------------
+The system architecture is visualized as a 4-Pipeline Command Matrix (A3 Landscape) designed with zero-overlap logic.
 
-2. SUB-MODULES (`sub_modules` table):
-   - Represents the specific intelligence actions within a module (e.g., CDR Lookup, GST Lookup).
-   - Fields: `id` (Primary Key), `module_id` (Foreign Key -> `modules.id`), `name` (Display name & exact match key), `cost`, `access_key`.
-   - Structural Integrity: Parent-child relationship enforced via `module_id` foreign key. Deleting a parent module cascades or requires purging all related sub-modules.
+PIPELINE 1: IDENTITY & COMMERCE (x=0)
+- Detailed Onboarding: Registration -> Doc Upload -> Admin Review -> Approval.
+- Wallet Lifecycle: Amount Select -> Razorpay Checkout -> Balance Update.
+- Workspace Modules: Fast-link access to Phone, Socials, Vehicle, and Intel tools.
 
-3. API NODES (`api_nodes` table):
-   - The backend execution layer mapping actions to physical API endpoints.
-   - Linkage (Soft Foreign Keys): 
-     - `api_nodes.module` loosely maps to `modules.label` (Uppercase).
-     - `api_nodes.action` MUST exactly match `sub_modules.name` (Case-insensitive logic handles runtime resolutions).
-   - When the user selects a Sub-Module on the frontend, the backend proxy (`server/index.js`) searches `api_nodes` using `ilike` matching on the `action` column to find the correct API configuration.
+PIPELINE 2: SECURITY & AUTHENTICATION (x=1)
+- The Handshake: Input -> Click -> Handler -> State Update -> bcrypt Hashing -> OTP.
+- HW Binding: Automatic Node ID fingerprinting and the Unbinding Approval cycle.
+- Recovery: Email-based and Profile-based Password Reset paths.
 
-SECTION 7: DATA ARCHITECTURE & PERMISSIONS (RECURSION-FREE RLS)
----------------------------------------------------------------
-All database tables are hardened with a Recursion-Free RLS Architecture using a `SECURITY DEFINER` helper (`is_admin()`).
+PIPELINE 3: ADMINISTRATIVE COMMAND (x=2)
+- Sovereignty: User Management, Access Control Matrix, and Manual Overrides.
+- Infrastructure: API Node Management (CRUD) with Primary/Backup toggling.
+- Telemetry: Real-time system health and Audit Activity monitoring.
 
-1. THE IS_ADMIN() PROTOCOL:
-- Bypasses recursive RLS checks on the `admins` table to ensure sub-10ms query latency.
-- Authoritative Enforcement: RLS is the single source of truth. Frontend filters are for UX only. Server-side logic explicitly relies on JWT authorization contexts.
+PIPELINE 4: INTELLIGENCE ENGINE (x=3)
+- Execution: Sub-module selection -> Target {term} input -> Vector choice -> Proxy Trigger.
+- Logic: JWT Validation -> Credit RPC -> External Fetch -> Atomic Deduction -> Matrix Hydration.
 
-2. PROTECTED TABLES:
-- `profiles`, `admins`, `devices`, `search_history`, `audit_logs`, `payments`, `credit_transactions`, `unbinding_requests`, `modules`, `sub_modules`, `api_nodes`.
-- Strict `auth.uid() = user_id` scoping for standard users; Admin escalation via `is_admin()`.
+ORCHESTRATION (INTER-LINKS):
+- PROVISION SESSION: Approval (Col 1) triggers Auth Account Creation (Col 2).
+- WIPE HARDWARE LOCK: Admin Approval (Col 2) executes Device Table Purge (Col 2).
+- INJECT API CONFIG: Node Settings (Col 3) configures Vercel Proxy (Col 4).
+- HYDRATE SIDEBAR: Successful Handshake (Col 2) populates Sidebar Navigation (Col 4).
 
-SECTION 8: DESIGN SYSTEM & TACTICAL AESTHETICS
+SECTION 8: TECHNICAL SAMPLE CODE (TikZ IMPLEMENTATION)
+------------------------------------------------------
+The master architecture (architecture.latex) utilizes the following core styles for high-fidelity rendering:
+
+```latex
+\tikzset{
+    base_node/.style = {
+        rectangle, rounded corners=2pt, minimum width=2.8cm, minimum height=0.5cm, align=center,
+        draw=neon-cyan, fill=cyberbg, text=white, thick, font=\sffamily\fontsize{5}{6}\selectfont\bfseries,
+        drop shadow={shadow xshift=1pt, shadow yshift=-1pt, opacity=0.3, fill=neon-cyan}
+    },
+    glow_arrow/.style = {
+        -{Stealth[scale=1.0]}, ultra thick, draw=neon-cyan, opacity=0.8
+    },
+    inter_link/.style = {
+        -{Stealth[scale=1.0]}, ultra thick, draw=neon-yellow, dashed
+    },
+    link_label/.style = {
+        font=\sffamily\fontsize{3.5}{4.5}\selectfont\bfseries, text=neon-yellow, fill=cyberbg, inner sep=1pt
+    }
+}
+```
+
+SECTION 9: DESIGN SYSTEM & TACTICAL AESTHETICS
 ----------------------------------------------
 - THEME: "Midnight Matrix" (#000000 to #0A0A0A).
 - ACCENT: "Moonlight Mint" (#B0E4CC).
-- VISUALS: CSS-driven `dossier-scan`, `perspective-1000` parallax, and `tech-border` geometry. Responsive layouts with clean component registration and hoisting (e.g. NHRC UI structure).
+- VISUALS: CSS-driven `dossier-scan`, `perspective-1000` parallax, and `tech-border` geometry.
 - TYPOGRAPHY: Outfit (Display), Inter (Interface), JetBrains Mono (Terminal).
 
-SECTION 9: OPERATIONAL HARDENING & SECURITY
--------------------------------------------
-- VERCEL CONSOLIDATION: Merged 18+ API standalone files into `api/handler.ts` to bypass serverless limits.
-- SERVER-SIDE RELIABILITY: Auto-reloading processes stabilize architecture, preventing identity-not-found diagnostics and resolving scope-based variable issues.
-- BUNDLE OPTIMIZATION: `manualChunks` optimization for major libraries; 1000KB warning limit. Resolved invalid JSX nesting structural errors in root entry points.
-- PII SANITIZATION: CI/CD lock on `no-console-profile`. Sanitizer schema strips PII like email/phone in PROD.
-- ERROR HANDLING: Descriptive diagnostic codes (e.g., `IDENT_AUTH_FAULT`, `CRITICAL_MAPPING_FAILURE`, robust fallback warnings for failed database syncs).
+SECTION 10: OPERATIONAL HARDENING & SECURITY
+--------------------------------------------
+- VERCEL CONSOLIDATION: Consolidated handler (`api/handler.ts`) for high availability.
+- PII SANITIZATION: CI/CD lock on `no-console-profile`.
+- ERROR HANDLING: Descriptive diagnostic codes (e.g., `IDENT_AUTH_FAULT`).
+
+SECTION 11: PHASE 8 PERSISTENCE & STABILITY ARCHITECTURE (v8.2)
+---------------------------------------------------------------
+1. STORAGE ISOLATION: Standardized to `storageKey: 'cc-auth'` to prevent session collisions.
+2. ENSURE FRESH SESSION: All data-fetching hooks utilize the `withFreshSession` wrapper.
+3. LOADING GATE PROTOCOL: The `AuthProvider` implements a hard gate (`isLoading`) until resolution.
+4. PROTOCOL TIMEOUTS: Every Supabase handshake is wrapped in a strict 10s withTimeout failsafe.
+5. ATOMIC PURGE: `purgeAuthStorage()` is executed on every logout or handshake abort.
 
 ================================================================================
-REPORT ENDS (v7.1)
+REPORT ENDS (v8.2)
 ================================================================================
