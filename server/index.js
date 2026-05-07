@@ -1035,9 +1035,14 @@ app.post('/api/execute', async (req, res) => {
     }
 
     const keywords = node.no_data_keywords || [];
-    if (isNoData(result.data, keywords)) {
+    const noData = isNoData(result.data, keywords);
+    
+    if (noData) {
+      console.log(`[EXECUTE_NO_DATA] Node: ${node.name} | Query: ${input}`);
       return res.status(404).json({ noData: true, message: 'No intelligence found for this target.', latency: result.latency });
     }
+
+    console.log(`[EXECUTE_SUCCESS] Node: ${node.name} | Data Fields: ${Object.keys(result.data || {}).length}`);
 
     // Charge credits if successful
     let creditsCharged = 0;

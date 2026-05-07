@@ -50,6 +50,10 @@ const isNoData = (data: any, keywords: string[]) => {
     return false; // It's an error, let handleProxy report it
   }
 
+  // 🛡️ PLACEHOLDER DETECTION: If the response contains raw templates, it's a "no data" or "handshake failure"
+  const rawStr = JSON.stringify(data);
+  if (rawStr.includes('{term}') || rawStr.includes('{input}') || rawStr.includes('{{input}}')) return true;
+
   const errorVal = data?.error ?? data?.data?.error ?? data?.err;
   if (errorVal !== undefined && errorVal !== null && errorVal !== false && errorVal !== 0 && errorVal !== '0' && errorVal !== 'null' && errorVal !== 'none' && errorVal !== '') {
     if (typeof errorVal === 'string') {
@@ -97,8 +101,12 @@ const buildFinalUrl = (
   const safeInput = encodeURIComponent(input);
   const safeKey = apiKey ? encodeURIComponent(apiKey) : '';
 
-  if (nodeType === 'key' || (!nodeUrl && apiKey && baseUrl)) {
-    if (!baseUrl) return nodeUrl || '';
+  if (nodeType === 'key' && baseUrl) {
+    const sep = baseUrl.includes('?') ? '&' : '?';
+    return `${baseUrl}${sep}${keyParam}=${safeKey}&${inputParam}=${safeInput}`;
+  }
+  
+  if (!nodeUrl && apiKey && baseUrl) {
     const sep = baseUrl.includes('?') ? '&' : '?';
     return `${baseUrl}${sep}${keyParam}=${safeKey}&${inputParam}=${safeInput}`;
   }
@@ -246,7 +254,9 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
     let primaryFailed = false;
 
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 25000); // 25s - stay under Vercel limit
+    const isVercel = !!process.env.VERCEL;
+    const timeoutDuration = isVercel ? 8000 : 25000; // 8s on Vercel, 25s locally
+    const timeout = setTimeout(() => controller.abort(), timeoutDuration);
 
     try {
       const hasBody = ['POST', 'PUT', 'PATCH'].includes(method.toUpperCase());
