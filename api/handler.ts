@@ -35,56 +35,29 @@ const safeAuthParse = (str: string): any => {
   }
 };
 
-const isNoData = (data: any, keywords: string[]) => {
+const isNoData = (data: any, keywords: string[] = []) => {
   if (!data) return true;
   
-  // 🛡️ ENHANCED ERROR DETECTION
-  // Check for status-based errors (common in many intel APIs)
+  // 🛡️ STATUS-BASED ERROR DETECTION
   if (data?.status === false || data?.success === false) {
-    // If there's an error message, it's not "no data", it's a fault
-    const msg = data?.message || data?.error || data?.data;
-    if (typeof msg === 'string') {
-       const lowMsg = msg.toLowerCase();
-       if (lowMsg.includes('not found') || lowMsg.includes('no result') || lowMsg.includes('no record')) return true;
-    }
-    return false; // It's an error, let handleProxy report it
-  }
-
-  // 🛡️ PLACEHOLDER DETECTION: If the response contains raw templates, it's a "no data" or "handshake failure"
-  const rawStr = JSON.stringify(data);
-  if (rawStr.includes('{term}') || rawStr.includes('{input}') || rawStr.includes('{{input}}')) return true;
-
-  const errorVal = data?.error ?? data?.data?.error ?? data?.err;
-  if (errorVal !== undefined && errorVal !== null && errorVal !== false && errorVal !== 0 && errorVal !== '0' && errorVal !== 'null' && errorVal !== 'none' && errorVal !== '') {
-    if (typeof errorVal === 'string') {
-      const lowErr = errorVal.toLowerCase();
-      if (lowErr.includes('not found') || lowErr.includes('no result')) return true;
-    }
-  }
-
-  // Structural checks for empty payloads
-  if (Array.isArray(data) && data.length === 0) return true;
-  if (typeof data === 'object' && data !== null) {
-    const keys = Object.keys(data);
-    if (keys.length === 0) return true;
-    
-    if (keys.length === 1 && (keys[0] === 'data' || keys[0] === 'results' || keys[0] === 'records')) {
-      const inner = data[keys[0]];
-      if (Array.isArray(inner) && inner.length === 0) return true;
-      if (inner === null || inner === undefined) return true;
-    }
+    const msg = String(data?.message || data?.error || data?.data || "").toLowerCase();
+    if (msg.includes('not found') || msg.includes('no data') || msg.includes('does not exist') || msg.includes('no result') || msg.includes('no record')) return true;
+    return false; // It's a real error, let the proxy report it
   }
 
   const str = JSON.stringify(data).toLowerCase();
-  if (str.length < 500) {
-    const safeKeywords = keywords.filter(k => 
-      !['error', 'failed', 'invalid', 'false', '0'].includes(k.toLowerCase())
-    );
-    const markers = [...safeKeywords, 'no information found', 'record not found', 'no data found'];
-    return markers.some(k => str === k.toLowerCase() || str.includes(`"${k.toLowerCase()}"`));
-  }
+  
+  // Empty array/object checks
+  if (Array.isArray(data) && data.length === 0) return true;
+  if (data?.data && Array.isArray(data.data) && data.data.length === 0) return true;
+  if (typeof data === 'object' && data !== null && Object.keys(data).length === 0) return true;
+  
+  // 🛡️ PLACEHOLDER DETECTION: If the response contains raw templates, it's a "no data" or "handshake failure"
+  if (str.includes('{term}') || str.includes('{input}') || str.includes('{{input}}')) return true;
 
-  return false;
+  // Keyword matching (Synchronized with local server)
+  const markers = [...keywords, 'not available', 'no information found', '[]', '{}', 'record not found', 'no data found'];
+  return markers.some(k => str.includes(k.toLowerCase()));
 };
 
 const buildFinalUrl = (
@@ -117,6 +90,7 @@ const buildFinalUrl = (
     .replace('{input}', safeInput)
     .replace('{mobile}', safeInput)
     .replace('{query}', safeInput)
+    .replace('{phone}', safeInput)
     .replace('{key}', safeKey)
     .replace('{api_key}', safeKey)
     .replace('{token}', safeKey);
@@ -149,6 +123,9 @@ const resolveBody = (template: string | null, input: string, apiKey: string | nu
     .replace('{term}', input)
     .replace('{{input}}', input)
     .replace('{input}', input)
+    .replace('{mobile}', input)
+    .replace('{query}', input)
+    .replace('{phone}', input)
     .replace('{key}', safeKey)
     .replace('{api_key}', safeKey)
     .replace('{token}', safeKey);
@@ -174,13 +151,10 @@ const buildHeaders = (baseHeaders: any, authType: string | null, key: string | n
   } catch (e) {}
 
   return {
-    'User-Agent': userAgent,
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
     'Accept': 'application/json, text/plain, */*',
     'Accept-Language': 'en-US,en;q=0.9',
-    'Referer': referer || 'https://www.google.com/',
-    'Origin': referer ? referer.replace(/\/$/, '') : undefined,
-    'Connection': 'keep-alive',
-    'Upgrade-Insecure-Requests': '1',
+    'Referer': referer || undefined,
     'sec-ch-ua': '"Not A(Brand";v="99", "Google Chrome";v="122", "Chromium";v="122"',
     'sec-ch-ua-mobile': '?0',
     'sec-ch-ua-platform': '"Windows"',
@@ -188,11 +162,6 @@ const buildHeaders = (baseHeaders: any, authType: string | null, key: string | n
     'Sec-Fetch-Mode': 'navigate',
     'Sec-Fetch-Site': 'none',
     'Sec-Fetch-User': '?1',
-    'X-Forwarded-For': randomIp,
-    'X-Real-IP': randomIp,
-    'X-Client-IP': randomIp,
-    'True-Client-IP': randomIp,
-    'CF-Connecting-IP': randomIp,
     ...(authType === 'bearer' && key ? { 'Authorization': `Bearer ${key}` } : {}),
     ...(authType === 'apikey' && key ? { 'apikey': key } : {}),
     ...(authType === 'x-api-key' && key ? { 'X-API-Key': key } : {}),
@@ -226,12 +195,7 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
   try {
     const { data: node, error } = await supabase
       .from('api_nodes')
-      .select(`
-        id, name, url, key, method, module, action,
-        node_type, base_url, key_param, input_param,
-        headers, body_template, auth_type,
-        backup_key, backup_url, backup_base_url, credit_cost, no_data_keywords
-      `)
+      .select('*')
       .eq('id', nodeId)
       .single();
 
@@ -275,22 +239,13 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
       console.log(`[PROXY_HEADERS_IN] Content-Type: ${primaryRes.headers.get('content-type')} | Server: ${primaryRes.headers.get('server')}`);
 
       let text = "";
-      try {
-        text = await primaryRes.text();
-      } catch (readErr: any) {
-        console.error(`[HANDLER] Failed to read response body: ${readErr.message}`);
-      }
-
-      // Redact sensitive data from logs
-      const logPreview = text.length > 0 ? `Length: ${text.length}b, Type: ${primaryRes.headers.get('content-type')}` : "Empty body";
-      console.log(`[PROXY] Response from ${node.name}: HTTP ${primaryRes.status} (${logPreview})`);
-
       if (primaryRes.ok) {
-        try { 
-          finalData = JSON.parse(text); 
-        } catch { 
-          // Resilient Extraction: Check for both {} and []
+        try {
+          text = await primaryRes.text();
           try {
+            finalData = JSON.parse(text);
+          } catch (jsonErr) {
+            // ROBUST LOOSE JSON PARSING (Handles APIs returning extra text or BOM)
             const startObj = text.indexOf('{'), endObj = text.lastIndexOf('}');
             const startArr = text.indexOf('['), endArr = text.lastIndexOf(']');
             
@@ -302,10 +257,10 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
             } else {
               primaryFailed = true;
             }
-          } catch (extractErr) {
-            console.error("[HANDLER] Extraction failed:", extractErr);
-            primaryFailed = true;
           }
+        } catch (readErr) {
+          console.error("[HANDLER] Extraction failed:", readErr);
+          primaryFailed = true;
         }
       } else {
         console.error(`[HANDLER] Fetch failed: HTTP ${primaryRes.status} for ${primaryUrl.split('?')[0]}`);

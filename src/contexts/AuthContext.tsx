@@ -200,7 +200,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             supabase.from("profiles").select("*").eq("id", userId).maybeSingle(),
             supabase.from("access_control").select("*")
           ]),
-          10000
+          15000
         );
 
         const adminData = adminRes.data;

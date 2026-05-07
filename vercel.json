@@ -25,5 +25,10 @@
         }
       ]
     }
-  ]
+  ],
+  "functions": {
+    "api/handler.ts": {
+      "maxDuration": 10
+    }
+  }
 }
