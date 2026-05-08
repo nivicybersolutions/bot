@@ -83,17 +83,28 @@ const ProtectedGuard = ({ children }: { children: React.ReactNode }) => {
       isStuckCondition: (user && !handshakeComplete && authStep !== 'complete')
     });
     return (
-      <div className="min-h-screen bg-[#050505] flex items-center justify-center font-sans overflow-hidden">
-        <GlobalBackground />
-        <div className="flex flex-col items-center gap-6 relative z-10">
-          <CyberLoader label={(stepLoading || (user && !handshakeComplete)) ? "Finalizing Handshake..." : "Initializing Secure Handshake..."} />
-          <span className="text-[10px] uppercase font-black tracking-[0.4em] text-white/20 animate-pulse">
-            Establishing Encrypted Session Node
-          </span>
-          <div className="text-[8px] text-white/10 uppercase tracking-widest mt-4">
-            Step: {authStep} | M: {pendingMfa ? 'Y' : 'N'} | H: {handshakeComplete ? 'Y' : 'N'}
+      <div className="min-h-screen bg-black flex flex-col items-center justify-center font-sans p-4 text-center">
+        <div className="flex flex-col items-center gap-8 relative z-50">
+          <CyberLoader label={(stepLoading || (user && !handshakeComplete)) ? "Finalizing Security Handshake..." : "Initializing Session Link..."} />
+          
+          <div className="space-y-2">
+            <span className="text-[10px] uppercase font-black tracking-[0.4em] text-primary animate-pulse block">
+              Establishing Secure Node Connection
+            </span>
+            <div className="text-[9px] text-white/30 uppercase tracking-[0.2em] font-mono">
+              Trace: {authStep} // M:{pendingMfa?'Y':'N'} // H:{handshakeComplete?'Y':'N'}
+            </div>
           </div>
+
+          {authLoading && !user && (
+            <div className="text-[8px] text-white/10 uppercase tracking-widest mt-10 max-w-xs leading-relaxed">
+              Verifying credentials against central intelligence gateway...
+            </div>
+          )}
         </div>
+        
+        {/* Simplified Background for Loader to ensure visibility */}
+        <div className="fixed inset-0 bg-gradient-to-b from-black via-[#050505] to-black z-0 pointer-events-none" />
       </div>
     );
   }

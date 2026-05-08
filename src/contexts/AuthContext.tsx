@@ -148,6 +148,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               setError('Your verification session expired. Please log in again.');
               setAuthLoading(false);
               return;
+            } else if (profileCheck && profileCheck.pending_mfa === false) {
+              // Optimization: Known valid session, skip full re-fetch wait
+              console.log("[AUTH_TRACE] Known valid session detected on load.");
+              setSession(session);
+              setUser(session.user);
+              setAuthStep('complete');
+              setHandshakeComplete(true);
+              setAuthLoading(false);
             }
           }
 
@@ -166,16 +174,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           }
 
           // PHASE 3: Standard Profile Sync
-          const { data: profileData, error: profileErr } = await supabase
-            .from('profiles')
-            .select('*')
-            .eq('id', session.user.id)
-            .maybeSingle();
-
-          if (profileErr) console.error("[AUTH_TRACE] Listener Profile Sync Error:", profileErr);
-
+          // Set session/user immediately so guards can see them while profile is fetching
           setSession(session);
           setUser(session.user);
+
+          const profileStartTime = performance.now();
+          const { data: profileData, error: profileErr } = await Promise.race([
+            supabase
+              .from('profiles')
+              .select('*')
+              .eq('id', session.user.id)
+              .maybeSingle(),
+            new Promise((_, reject) => setTimeout(() => reject(new Error('Profile fetch timeout')), 5000))
+          ]) as any;
+
+          console.log(`[AUTH_TRACE] Listener Profile Sync finished in ${Math.round(performance.now() - profileStartTime)}ms`);
+          
+          if (profileErr) console.error("[AUTH_TRACE] Listener Profile Sync Error:", profileErr);
           
           if (profileData) {
             setProfile(profileData as DatabaseProfile);
@@ -208,22 +223,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         console.log("[AUTH_TRACE] Listener sequence terminating.", { 
           event,
           isHandshakeInProgress,
-          targetStep 
+          targetStep,
+          handshakeActive: handshakeActive.current
         });
 
-        // CRITICAL FIX: Do NOT set authLoading to false if a manual handshake is in progress.
-        // This prevents the ProtectedGuard from rendering prematurely and potentially 
-        // triggering a race condition/redirect loop before verifyOtp finishes.
+        // CRITICAL: Always ensure authLoading is cleared if we are not in a manual handshake
         if (!isHandshakeInProgress) {
-          console.log("[AUTH_TRACE] Finalizing authLoading state.");
+          console.log("[AUTH_TRACE] Finalizing authLoading state (Release).");
           setAuthLoading(false);
         } else {
-          console.log("[AUTH_TRACE] Premature finalization suppressed. Handshake in progress.");
+          console.log("[AUTH_TRACE] Premature finalization suppressed. Handshake lock held.");
         }
 
         // Safety: If authStep is complete or about to be, ensure loading is resolved
         if (targetStep === 'complete' || authStepRef.current === 'complete') {
           setStepLoading(false);
+          setAuthLoading(false); // Double tap
         }
       }
     });
