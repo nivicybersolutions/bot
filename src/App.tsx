@@ -69,16 +69,14 @@ const ThemeInitializer = () => {
 import { ThemeProvider } from "@/contexts/ThemeContext";
 
 const ProtectedGuard = ({ children }: { children: React.ReactNode }) => {
-  const { user, profile, isLoading, otpVerified, isFetchingProfile } = useAuth();
+  const { user, profile, authLoading, stepLoading, authStep, pendingMfa } = useAuth();
   
-  // 🛡️ CRITICAL: Wait for Supabase to restore the session from localStorage
-  // before making ANY routing decisions. This prevents the "logout on refresh" loop.
-  if (isLoading) {
+  if (authLoading || stepLoading) {
     return (
-      <div className="min-h-screen bg-[#050505] flex items-center justify-center font-sans">
+      <div className="min-h-screen bg-[#050505] flex items-center justify-center font-sans overflow-hidden">
         <GlobalBackground />
         <div className="flex flex-col items-center gap-6 relative z-10">
-          <CyberLoader label="Initializing Secure Handshake..." />
+          <CyberLoader label={stepLoading ? "Finalizing Handshake..." : "Initializing Secure Handshake..."} />
           <span className="text-[10px] uppercase font-black tracking-[0.4em] text-white/20 animate-pulse">
             Establishing Encrypted Session Node
           </span>
@@ -89,11 +87,6 @@ const ProtectedGuard = ({ children }: { children: React.ReactNode }) => {
 
   // Handle case where user is authenticated but profile is still being fetched
   if (user && !profile) {
-    if (!isFetchingProfile) {
-      // Profile fetch definitively failed
-      return <Navigate to="/login" replace />;
-    }
-    // Profile still loading, show a focused loader
     return (
       <div className="min-h-screen bg-[#050505] flex items-center justify-center">
         <GlobalBackground />
@@ -102,7 +95,7 @@ const ProtectedGuard = ({ children }: { children: React.ReactNode }) => {
     );
   }
   
-  if (!user || !profile || !otpVerified) {
+  if (!user || !profile || pendingMfa || authStep !== 'complete') {
     return <Navigate to="/login" replace />;
   }
   
@@ -110,18 +103,18 @@ const ProtectedGuard = ({ children }: { children: React.ReactNode }) => {
 };
 
 const App = () => {
-  const { isLoading } = useAuth();
+  const { authLoading, stepLoading } = useAuth();
   const [introFinished, setIntroFinished] = useState(false);
   const [isAppVisible, setIsAppVisible] = useState(false);
 
   // Synchronize Intro Animation with Auth Handshake
   useEffect(() => {
-    if (introFinished && !isLoading) {
+    if (introFinished && !authLoading && !stepLoading) {
       // Small delay to allow the 100% progress to be seen before fading
       const timer = setTimeout(() => setIsAppVisible(true), 300);
       return () => clearTimeout(timer);
     }
-  }, [introFinished, isLoading]);
+  }, [introFinished, authLoading, stepLoading]);
 
   // 🛡️ REMOVED REDUNDANT VISIBILITY LISTENER
   // Persistent sessions are now handled via supabase.ts auto-refresh
@@ -177,8 +170,9 @@ const App = () => {
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
-        <AuthProvider>
-          <ThemeProvider>
+        <BrowserRouter>
+          <AuthProvider>
+            <ThemeProvider>
             <ThemeInitializer />
             <AnimatePresence>
               {!isAppVisible && (
@@ -190,8 +184,7 @@ const App = () => {
               <GlobalBackground />
               <Toaster />
               <Sonner />
-              <BrowserRouter>
-                <Suspense fallback={<PageLoader />}>
+              <Suspense fallback={<PageLoader />}>
                   <Routes>
                     <Route path="/" element={<Navigate to="/login" replace />} />
                     <Route path="/login" element={<Login />} />
@@ -234,11 +227,11 @@ const App = () => {
                     <Route path="*" element={<Navigate to="/dashboard" replace />} />
                   </Routes>
                 </Suspense>
-              </BrowserRouter>
             </div>
           </ThemeProvider>
         </AuthProvider>
-      </TooltipProvider>
+      </BrowserRouter>
+    </TooltipProvider>
     </QueryClientProvider>
   );
 };

@@ -1,6 +1,4 @@
-================================================================================
-CYBER CHITRAGUPTA: ARCHITECTURAL BLUEPRINT & OPERATIONAL MANUAL (v8.0)
-================================================================================
+CYBER CHITRAGUPTA: ARCHITECTURAL BLUEPRINT & OPERATIONAL MANUAL (v9.0)
 
 SECTION 1: PROJECT MISSION & CORE IDENTITY
 ------------------------------------------
@@ -18,31 +16,29 @@ SECTION 2: AUTHENTICATION PROTOCOL (HARDENED HANDSHAKE V8)
 --------------------------------------------------------
 The system enforces a multi-phase identity validation sequence with hardware binding, administrative bypass capabilities, and failsafe mechanisms:
 
-1. PHASE 1 (PRE-LOGIN CHECK): Case-insensitive identity validation via `/api/auth/pre-login-check`.
-   - Identity Resilience: Uses `ilike` queries to prevent case-mismatch failures.
-   - Hardware Binding: Automatically registers new hardware on first login (`devices` table). 
-   - Legacy Migration: Supports seamless upgrade from `SERVER_NODE` to `WEB_NODE_*` identifiers.
-   - Admin Bypass: Global Admins and `is_admin` profiles bypass hardware attestation for cross-device emergency response.
-2. PHASE 2 (CREDENTIALS): Identity validation via `supabase.auth.signInWithPassword`. Wrapped in a strict 15-second timeout to prevent 30s+ silent hang states.
-3. PHASE 3 (CHALLENGE): Frontend-dispatched OTP challenge via `supabase.auth.signInWithOtp`. Handled by explicit local state constraints (`step = 'otp'`).
-4. PHASE 4 (VERIFICATION): OTP code verification via `supabase.auth.verifyOtp` wrapped in a 15-second Promise.race timeout. 
-   - Lockout Protocol: OTP input disabled after 3 consecutive wrong attempts.
-5. SESSION STABILIZATION & REDIRECT:
-   - Centralized Identity: Eliminates fragile backend proxy dependencies by centralizing identity validation within the Supabase client.
-   - Handshake Abortion: "Abort Handshake" mechanism safely destroys partial sessions to prevent auto-recovery infinite loops.
+1. PHASE 1 (PRE-LOGIN CHECK): Case-insensitive identity validation via AuthContext.
+2. PHASE 2 (CREDENTIALS): bcrypt-hashed validation via signInWithPassword.
+   - PENDING MFA GATE: User is marked `pending_mfa = true` in DB immediately upon credential success.
+3. PHASE 3 (CHALLENGE): Frontend-dispatched OTP challenge (Email/SMS) via signInWithOtp.
+4. PHASE 4 (VERIFICATION): OTP code verification clears `pending_mfa = false`.
+5. SESSION STABILIZATION:
+   - Inactivity Protocol: Hard session termination after 10 minutes of idle state.
+   - Session Isolation: Shift to `sessionStorage` ensures no persistence after tab/browser close.
+   - Handshake Abortion: Safely destroys partial sessions and nukes all local/session storage keys.
 
 SECTION 3: INTELLIGENCE PROXY & CREDIT ECONOMY
 ----------------------------------------------
 Intelligence retrieval is managed via a central "Proxy Vector" to protect upstream API keys, enforce credit integrity, and ensure data reliability.
 
 OPERATIONAL FLOW (SubModule Execution):
-1. PROXY VECTOR (`/api/execute`): Routed to central `handler.ts`.
-   - Failover Logic: Multi-layered handshake (Primary Node -> Backup Node) with reduced 12s timeouts.
-   - Node Discovery: Normalized API vector discovery using case-insensitive `ilike` matching.
-2. ATOMIC DEDUCTION: Proxy executes Supabase RPC `deduct_credits` on the server *before* calling the upstream node.
-3. PAYLOAD SANITIZATION: Upstream results are scrubbed of provider branding and console-sanitized.
-4. AUDIT PROTOCOL: Search queries are logged in `search_history` with latency, cost, and PII-masked result summaries.
-5. LIVE SYNC: UI reconciles balance via Supabase Realtime DB sync.
+1. PROXY VECTOR (`/api/handler.ts`): Centralized Vercel handler for all module requests.
+   - Runtime ENV Validation: Mandatory environment check at request execution time to prevent Vercel cold-start 500s.
+   - Header Emulation: Dynamic User-Agent and Sec-CH headers to bypass bot detection.
+   - Loose JSON Parsing: Robust extraction logic to handle APIs returning non-standard JSON.
+2. ATOMIC DEDUCTION: RPC `deduct_credits` executed server-side *before* upstream fetch.
+3. REFERRAL SYSTEM: Automated +50/+25 credit distribution on approved referred registrations.
+4. AUDIT PROTOCOL: Logs include latency, IP address, MAC signature, and PII-masked summaries.
+5. LIVE SYNC: Realtime subscription for instant balance and profile hydration.
 
 SECTION 4: PAYMENT INFRASTRUCTURE & ADMINISTRATION
 --------------------------------------------------
@@ -55,8 +51,10 @@ A production-ready, secure payment gateway implementation guarantees transaction
 
 SECTION 5: FUNCTIONAL REGISTRY (A TO Z)
 ---------------------------------------
-- preLoginCheck: Validates identity status and hardware binding.
-- unbinding-request: Administrative unbinding pipeline for hardware revocation.
+- preCheck: Validates identity status and hardware binding.
+- handleApproveUser: Identity synchronization + Referral reward distribution.
+- handleProxy: Hardened REST engine with backup failover and header spoofing.
+- unbinding-request: Administrative pipeline for hardware signature revocation.
 - SubModuleLaunch: Tactical interface with premium minimalist loading and scaling typography.
 - generatePDF: High-fidelity dossier generator with double-gold page borders.
 - Admin Analytics: Multi-dimensional tactical overview (Recharts) with real-time delta tracking.
@@ -132,14 +130,24 @@ SECTION 10: OPERATIONAL HARDENING & SECURITY
 - PII SANITIZATION: CI/CD lock on `no-console-profile`.
 - ERROR HANDLING: Descriptive diagnostic codes (e.g., `IDENT_AUTH_FAULT`).
 
-SECTION 11: PHASE 8 PERSISTENCE & STABILITY ARCHITECTURE (v8.2)
+SECTION 11: PHASE 9 PERSISTENCE & STABILITY ARCHITECTURE (v9.0)
 ---------------------------------------------------------------
-1. STORAGE ISOLATION: Standardized to `storageKey: 'cc-auth'` to prevent session collisions.
-2. ENSURE FRESH SESSION: All data-fetching hooks utilize the `withFreshSession` wrapper.
-3. LOADING GATE PROTOCOL: The `AuthProvider` implements a hard gate (`isLoading`) until resolution.
-4. PROTOCOL TIMEOUTS: Every Supabase handshake is wrapped in a strict 10s withTimeout failsafe.
-5. ATOMIC PURGE: `purgeAuthStorage()` is executed on every logout or handshake abort.
+1. VERCEL CONSOLIDATION: All API routes unified under `api/handler.ts` via `vercel.json`.
+2. BROWSER EMULATION: Proxy handler emulates legitimate browser traffic to prevent anti-bot triggers.
+3. MFA BYPASS PROTECTION: Enforced `pending_mfa` state machine for all unverified sessions.
+4. SESSION ISOLATION: Shift to `sessionStorage` for zero-persistence after browser close.
+5. RUNTIME ENV VALIDATION: Mandatory environment check at request-time in serverless functions.
+
+SECTION 12: ADMINISTRATIVE SOVEREIGNTY & MODULE GOVERNANCE
+-------------------------------------------------------
+The platform provides a granular control matrix for administrators to manage intelligence assets in real-time without redeployment:
+
+1. MODULE GOVERNANCE: Admins can toggle the visibility and functional state of any module or sub-module.
+   - Kill Switch: Instantly disables compromised or unstable API nodes via the Admin Dashboard.
+2. ACCESS CONTROL (L1-L3): A tiered clearance model ensures that sensitive intelligence vectors (e.g., L3 Deep Web / Financial) are only accessible to verified high-level agents.
+3. NODE DYNAMICS: Configure and rotate API keys, backup endpoints, and proxy routing rules on-the-fly.
+4. REFRESH SYNC: The "Page Hydration" flow ensures that administrative changes are propagated to active agent sessions upon the next heartbeat or page reload.
 
 ================================================================================
-REPORT ENDS (v8.2)
+REPORT ENDS (v9.0)
 ================================================================================

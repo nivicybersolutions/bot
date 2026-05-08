@@ -7,21 +7,38 @@ import Razorpay from 'razorpay';
 
 // --- HELPERS ---
 
-let supabaseAdminInstance: any = null;
+// --- HELPERS ---
+
+const validateEnv = (res: VercelResponse) => {
+  const required = [
+    'SUPABASE_URL',
+    'SUPABASE_SERVICE_ROLE_KEY',
+    'GOOGLE_SERVICE_ACCOUNT_KEY',
+    'GOOGLE_DRIVE_FOLDER_ID',
+    'RAZORPAY_KEY_ID',
+    'RAZORPAY_KEY_SECRET'
+  ];
+  
+  const missing = required.filter(key => !process.env[key]);
+  if (missing.length > 0) {
+    console.error(`[REGISTER_FAULT] Missing env vars: ${missing.join(', ')}`);
+    res.status(500).json({ 
+      error: 'Missing env vars', 
+      details: `The following required environment variables are missing: ${missing.join(', ')}` 
+    });
+    return false;
+  }
+  return true;
+};
 
 const getSupabaseAdmin = () => {
-  if (supabaseAdminInstance) return supabaseAdminInstance;
-  
-  const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+  const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) {
-    console.error("[CRITICAL] Missing Supabase Environment Variables");
-    return null;
-  }
-  supabaseAdminInstance = createClient(url, key, {
+  if (!url || !key) return null;
+  
+  return createClient(url, key, {
     auth: { autoRefreshToken: false, persistSession: false }
   });
-  return supabaseAdminInstance;
 };
 
 const safeAuthParse = (str: string): any => {
@@ -1221,9 +1238,9 @@ async function handleValidateReferralCode(req: VercelRequest, res: VercelRespons
 // --- MAIN HANDLER ---
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  if (!validateEnv(res)) return;
+
   console.log(`[HANDLER] Incoming ${req.method} request to: ${req.url}`);
-  console.log(`[HANDLER] SUPABASE_URL: ${!!process.env.SUPABASE_URL || !!process.env.VITE_SUPABASE_URL}`);
-  console.log(`[HANDLER] SERVICE_KEY: ${!!process.env.SUPABASE_SERVICE_ROLE_KEY}`);
 
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');

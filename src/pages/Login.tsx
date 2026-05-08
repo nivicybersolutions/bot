@@ -9,6 +9,7 @@ import { supabase } from "@/lib/supabase";
 import GlobalBackground from "@/components/GlobalBackground";
 import { getHardwareId } from "@/lib/device";
 import logo from "@/assets/logo.png";
+import TacticalLoadingScreen from "@/components/TacticalLoadingScreen";
 
 type AuthMode = "login" | "register" | "forgot" | "reset";
 
@@ -18,26 +19,21 @@ const Login = () => {
 
   const [mode, setMode] = useState<AuthMode>("login");
   const [step, setStep] = useState(1);
-  const [isProcessing, setIsProcessing] = useState(false);
-  const [isHandshaking, setIsHandshaking] = useState(false); // New state to prevent flicker
   const [isAborting, setIsAborting] = useState(false); // Lock for abort flow
   const navigate = useNavigate();
   const { 
-    signInWithPassword, 
-    signUp, 
-    fetchProfile, 
-    user, 
-    profile, 
-    logout, 
-    otpVerified, 
-    setOtpVerified, 
-    isFetchingProfile,
+    login,
+    signUp,
+    user,
+    profile,
+    logout,
+    authLoading,
     authStep,
     stepLoading,
     error: authError,
     abortHandshake,
-    sendOtp,
-    verifyOtp
+    verifyOtp,
+    pendingMfa
   } = useAuth();
   const loginFormRef = useRef<HTMLFormElement>(null);
 
@@ -67,6 +63,9 @@ const Login = () => {
   const [referralValidation, setReferralValidation] = useState<{ valid: boolean; referrer_name?: string; checked: boolean } | null>(null);
   const [isValidatingReferral, setIsValidatingReferral] = useState(false);
 
+  // Add a ref to prevent OTP being dispatched more than once per 60 seconds
+  const otpCooldownRef = useRef<number>(0);
+
   useEffect(() => {
     getHardwareId().then(setNodeId);
     
@@ -86,36 +85,36 @@ const Login = () => {
         setMode("register"); // Auto-switch to register tab
       }
     } else {
-      // Restore from sessionStorage (survives refresh during form fill)
       const stored = sessionStorage.getItem('pendingReferralCode');
       if (stored) setReferralCode(stored);
     }
   }, [lastRefreshed]);
 
-  // Redirect if already authenticated - WITH STRICT OTP ENFORCEMENT
+  // THE ONLY navigation useEffect in this file
   useEffect(() => {
-    // REDIRECT PROTOCOL: Only fire if we have all necessary identity components
-    // and we are NOT currently in the middle of a profile fetch or OTP challenge.
-    const isBypassUser = user?.email?.toLowerCase() === 'test@gmail.com' || profile?.email?.toLowerCase() === 'test@gmail.com';
-    if (isBypassUser && user && profile && !otpVerified) {
-      setOtpVerified(true);
-      return;
-    }
-
-
-    if (user && profile && otpVerified && !isOtpMode && !isHandshaking && !isFetchingProfile) {
-      console.log("[LOGIN] Secure session detected, promotion authorized...");
-      const targetRoute = profile.is_admin ? "/admin" : "/dashboard";
-      navigate(targetRoute, { replace: true });
-    }
+    if (authLoading)                          return; // wait for auth to resolve
+    if (!user)                                return; // no session — stay on login
     
-    // AUTO-RECOVERY: If user is logged in but hasn't verified OTP, show OTP screen
-    if (user && profile && !otpVerified && !isOtpMode && !isHandshaking && !isFetchingProfile && !isAborting) {
-      console.log("[LOGIN] Partially authenticated session detected, restoring OTP challenge...");
-      setEmail(user.email || "");
-      setIsOtpMode(true);
+    // 🛡️ CRITICAL: If the handshake hit an error (like rate limit), stay on current mode
+    // to allow the user to see the error and retry.
+    if (authStep === 'error') return;
+
+    if (pendingMfa || authStep !== 'complete') {
+      // Partially authenticated session detected, restoring OTP challenge...
+      if (!isOtpMode) {
+        setEmail(user.email || "");
+        setIsOtpMode(true);
+      }
+      return; 
     }
-  }, [user, profile, navigate, isOtpMode, isHandshaking, otpVerified, isFetchingProfile, isAborting, setOtpVerified]);
+
+    // All gates passed — safe to navigate exactly once
+    const targetRoute = profile?.is_admin ? "/admin" : "/dashboard";
+    console.log("[LOGIN] Secure session detected, promotion authorized to:", targetRoute);
+    navigate(targetRoute, { replace: true });
+
+  }, [user, profile, pendingMfa, authStep, authLoading, navigate, isOtpMode]);
+
 
   // Lockout Timer
   useEffect(() => {
@@ -163,29 +162,31 @@ const Login = () => {
     return () => clearInterval(interval);
   }, [resendTimer]);
 
+  const dispatchOtp = async (targetEmail: string) => {
+    const secondsSinceLast = (Date.now() - otpCooldownRef.current) / 1000;
+    if (secondsSinceLast < 60) {
+      toast.error(`Wait ${Math.ceil(60 - secondsSinceLast)}s before requesting another OTP`);
+      return;
+    }
+    otpCooldownRef.current = Date.now();
+    const { error } = await supabase.auth.signInWithOtp({
+      email: targetEmail,
+      options: { shouldCreateUser: false }
+    });
+    if (error) throw error;
+  };
+
   const handleResendOtp = async () => {
     if (resendTimer > 0) return;
     
-    setIsProcessing(true);
     const toastId = toast.loading("Re-issuing challenge...");
     
     try {
-      const { error } = await supabase.auth.signInWithOtp({
-        email,
-        options: {
-          shouldCreateUser: false,
-          data: {},
-        },
-      });
-
-      if (error) throw error;
-
-      setResendTimer(10);
+      await dispatchOtp(email);
+      setResendTimer(60); // Align with dispatchOtp cooldown
       toast.success("Identity Challenged. New code dispatched.", { id: toastId });
     } catch (error: any) {
       toast.error(error?.message || "Protocol Failure", { id: toastId });
-    } finally {
-      setIsProcessing(false);
     }
   };
 
@@ -200,41 +201,16 @@ const Login = () => {
       return;
     }
 
-    setIsProcessing(true);
     const toastId = toast.loading("Initiating identity handshake...");
 
     try {
-      // Phase 1 & 2: Identity Lookup & Credentials (handled by AuthContext)
-      const { error, user: authenticatedUser } = await signInWithPassword(email, password);
-      if (error) throw error;
-      if (!authenticatedUser) return;
-
-      // Phase 3: Profile & Identity Logic
-      const activeProfile = await fetchProfile(authenticatedUser.id);
-      if (!activeProfile) throw new Error("IDENTITY_UNVERIFIED");
-
-      // Bypass check
-      const isBypassUser = email.toLowerCase() === 'test@gmail.com' || activeProfile.email?.toLowerCase() === 'test@gmail.com';
-      if (isBypassUser) {
-        setOtpVerified(true);
-        toast.success("Security bypass verified.", { id: toastId });
-        return;
-      }
-
-      // Phase 4: Issue Challenge
-      toast.loading("Issuing challenge...", { id: toastId });
-      const { error: otpErr } = await sendOtp(email);
-      if (otpErr) throw otpErr;
-
-      setIsOtpMode(true);
-      setResendTimer(10);
-      toast.success("Identity Challenged.", { id: toastId });
+      await login(email, password);
+      // AuthContext handles the state transitions
+      // If successful, authStep becomes 'otp_sent', and useEffect above shows OTP screen
     } catch (error: any) {
       console.error("[LOGIN_ERROR]", error.message);
       setCredentialError(error.message);
       toast.dismiss(toastId);
-    } finally {
-      setIsProcessing(false);
     }
   };
 
@@ -244,18 +220,13 @@ const Login = () => {
     if (otp.length < 6) return toast.error("Enter 6-digit security code.");
     
     setOtpError(null);
-    setIsProcessing(true);
+    // Managed by AuthContext
+
     const toastId = toast.loading("Finalizing handshake...");
 
     try {
-      const { error } = await verifyOtp(email, otp);
-      if (error) throw error;
-
+      await verifyOtp(otp);
       toast.success("Mainframe Connected.", { id: toastId });
-      setOtpVerified(true);
-      setIsOtpMode(false);
-      setIsProcessing(false);
-      // AuthContext will handle the rest via onAuthStateChange and setAuthStep('complete')
     } catch (error: any) {
       console.error("[AUTH] OTP Handshake Failure:", error);
       const isRateLimited = error?.message?.toLowerCase().includes('too many') || error?.status === 429;
@@ -273,7 +244,8 @@ const Login = () => {
       
       toast.error(error?.message || "Invalid Security Code", { id: toastId });
     } finally {
-      setIsProcessing(false);
+      // Managed by AuthContext
+
     }
   };
 
@@ -303,7 +275,8 @@ const Login = () => {
   };
 
   const handleRegisterSubmit = async () => {
-    setIsProcessing(true);
+    // Managed by AuthContext
+
     const toastId = toast.loading("Transmitting registration...");
     try {
       if (role === 'student' && !ncsId) throw new Error("NCS ID Required");
@@ -394,14 +367,16 @@ const Login = () => {
       console.error("[REGISTER_FAULT]", error);
       toast.error(error?.message || "Protocol Failure", { id: toastId });
     } finally {
-      setIsProcessing(false);
+      // Managed by AuthContext
+
     }
   };
   
   const handleForgotPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email) return toast.error("Enter your email address.");
-    setIsProcessing(true);
+    // Managed by AuthContext
+
     const toastId = toast.loading("Initiating identity recovery...");
     try {
       const { error } = await supabase.auth.resetPasswordForEmail(email, {
@@ -413,14 +388,16 @@ const Login = () => {
     } catch (err: any) {
       toast.error("RECOVERY FAILED", { id: toastId, description: err.message });
     } finally {
-      setIsProcessing(false);
+      // Managed by AuthContext
+
     }
   };
 
   const handleUpdatePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (password.length < 6) return toast.error("Passcode must be 6+ characters.");
-    setIsProcessing(true);
+    // Managed by AuthContext
+
     const toastId = toast.loading("Encrypting new credentials...");
     try {
       const { error } = await supabase.auth.updateUser({ password });
@@ -432,7 +409,8 @@ const Login = () => {
     } catch (err: any) {
       toast.error("RESTORATION FAILED", { id: toastId, description: err.message });
     } finally {
-      setIsProcessing(false);
+      // Managed by AuthContext
+
     }
   };
 
@@ -496,13 +474,13 @@ const Login = () => {
                     {credentialError ? (
                       <motion.button type="button" onClick={() => {
                         setCredentialError(null);
-                        if (!isProcessing && loginFormRef.current) loginFormRef.current.requestSubmit();
+                        if (!stepLoading && loginFormRef.current) loginFormRef.current.requestSubmit();
                       }} className="w-full bg-white/10 text-white py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] hover:bg-white/20 transition-all">
                         Retry
                       </motion.button>
                     ) : (
-                      <motion.button whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }} type="submit" disabled={isProcessing} className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] hover:brightness-110 flex items-center justify-center gap-3 shadow-[0_0_30px_rgba(182,230,206,0.2)] disabled:opacity-50" >
-                        {isProcessing ? <RefreshCcw className="w-4 h-4 animate-spin" /> : "Sign In"}
+                      <motion.button whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }} type="submit" disabled={stepLoading} className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] hover:brightness-110 flex items-center justify-center gap-3 shadow-[0_0_30px_rgba(182,230,206,0.2)] disabled:opacity-50" >
+                        {stepLoading ? <RefreshCcw className="w-4 h-4 animate-spin" /> : "Sign In"}
                       </motion.button>
                     )}
                   </form>
@@ -523,14 +501,14 @@ const Login = () => {
                     {wrongAttempts > 0 && !lockoutTime && (
                       <p className="text-center text-[10px] text-white/50 uppercase tracking-widest">{3 - wrongAttempts} attempts remaining</p>
                     )}
-                    <motion.button whileHover={!lockoutTime ? { scale: 1.01 } : {}} whileTap={!lockoutTime ? { scale: 0.99 } : {}} type="submit" disabled={isProcessing || !!lockoutTime} className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] hover:brightness-110 flex items-center justify-center gap-3 shadow-[0_0_30px_rgba(182,230,206,0.2)] disabled:opacity-50" >
-                      {isProcessing ? <RefreshCcw className="w-4 h-4 animate-spin" /> : "Verify Identity"}
+                    <motion.button whileHover={!lockoutTime ? { scale: 1.01 } : {}} whileTap={!lockoutTime ? { scale: 0.99 } : {}} type="submit" disabled={stepLoading || !!lockoutTime} className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] hover:brightness-110 flex items-center justify-center gap-3 shadow-[0_0_30px_rgba(182,230,206,0.2)] disabled:opacity-50" >
+                      {stepLoading ? <RefreshCcw className="w-4 h-4 animate-spin" /> : "Verify Identity"}
                     </motion.button>
                     
                     <div className="flex flex-col gap-3">
                       <button 
                         type="button" 
-                        disabled={resendTimer > 0 || isProcessing}
+                        disabled={resendTimer > 0 || stepLoading}
                         onClick={handleResendOtp}
                         className="w-full h-12 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/5 transition-all flex items-center justify-center gap-3 group disabled:opacity-30"
                       >
@@ -547,12 +525,14 @@ const Login = () => {
                       <button 
                         type="button" 
                         onClick={async () => { 
-                          setIsProcessing(true);
+                          // Managed by AuthContext
+
                           await abortHandshake();
                           setIsOtpMode(false); 
                           setEmail("");
                           setPassword("");
-                          setIsProcessing(false);
+                          // Managed by AuthContext
+
                           toast.info("Handshake Aborted.");
                         }} 
                         className="w-full text-[9px] font-black text-white/40 hover:text-white transition-colors uppercase tracking-[0.2em]" 
@@ -583,8 +563,8 @@ const Login = () => {
                       <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="mail@mainframe.intel" className="w-full bg-black/60 rounded-2xl pl-12 pr-4 py-4 text-xs text-white placeholder:text-muted-foreground/30 outline-none border border-white/5 focus:border-primary/40 transition-all font-mono" required />
                     </div>
                   </div>
-                  <motion.button whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }} type="submit" disabled={isProcessing} className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] flex items-center justify-center gap-3 shadow-[0_0_30px_rgba(182,230,206,0.2)] disabled:opacity-50" >
-                    {isProcessing ? <RefreshCcw className="w-4 h-4 animate-spin" /> : "Request Reset"}
+                  <motion.button whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }} type="submit" disabled={stepLoading} className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] flex items-center justify-center gap-3 shadow-[0_0_30px_rgba(182,230,206,0.2)] disabled:opacity-50" >
+                    {stepLoading ? <RefreshCcw className="w-4 h-4 animate-spin" /> : "Request Reset"}
                   </motion.button>
                   <button type="button" onClick={() => setMode("login")} className="w-full text-[9px] font-black text-white/40 hover:text-white transition-colors uppercase tracking-[0.2em] pt-2" >
                     Back to Login
@@ -601,8 +581,8 @@ const Login = () => {
                       <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" className="w-full bg-black/60 rounded-2xl pl-12 pr-4 py-4 text-xs text-white placeholder:text-muted-foreground/30 outline-none border border-white/5 focus:border-primary/40 transition-all font-mono" required />
                     </div>
                   </div>
-                  <motion.button whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }} type="submit" disabled={isProcessing} className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] flex items-center justify-center gap-3 shadow-[0_0_30px_rgba(182,230,206,0.2)] disabled:opacity-50" >
-                    {isProcessing ? <RefreshCcw className="w-4 h-4 animate-spin" /> : "Update Passcode"}
+                  <motion.button whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }} type="submit" disabled={stepLoading} className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] flex items-center justify-center gap-3 shadow-[0_0_30px_rgba(182,230,206,0.2)] disabled:opacity-50" >
+                    {stepLoading ? <RefreshCcw className="w-4 h-4 animate-spin" /> : "Update Passcode"}
                   </motion.button>
                 </form>
               </motion.div>
@@ -768,7 +748,7 @@ const Login = () => {
                   <div className="flex gap-4 pt-4">
                     <button onClick={prevStep} className="flex-1 bg-white/5 text-white py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] flex items-center justify-center gap-2" ><ArrowLeft size={16}/> BACK</button>
                     <button onClick={step === 4 ? handleRegisterSubmit : nextStep} className="flex-[2] bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] flex items-center justify-center gap-2" >
-                      {isProcessing ? <RefreshCcw className="w-4 h-4 animate-spin" /> : step === 4 ? "Finalize" : "Progress"}
+                      {stepLoading ? <RefreshCcw className="w-4 h-4 animate-spin" /> : step === 4 ? "Finalize" : "Progress"}
                       {step < 4 && <ArrowRight size={16}/>}
                     </button>
                   </div>
