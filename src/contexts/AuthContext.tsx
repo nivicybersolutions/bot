@@ -235,7 +235,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     handshakeActive.current = true;
 
     try {
-      console.log("[AUTH] Final Phase: Verifying Security Challenge for", otpEmailRef.current);
+      const emailToVerify = otpEmailRef.current || user?.email;
+      if (!emailToVerify) {
+        throw new Error("IDENT_RESOLVE_FAULT: No email identity found for verification.");
+      }
+      
+      console.log("[AUTH] Final Phase: Verifying Security Challenge for", emailToVerify);
       
       // Added safety timeout to prevent hanging UI
       const timeoutPromise = new Promise((_, reject) => 
@@ -243,7 +248,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       );
 
       const verificationPromise = supabase.auth.verifyOtp({
-        email: otpEmailRef.current,
+        email: emailToVerify,
         token: code,
         type:  'email',
       });
