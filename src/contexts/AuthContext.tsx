@@ -62,28 +62,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   
   const navigate = useNavigate();
   const otpEmailRef = useRef<string>("");
+  const handshakeActive = useRef<boolean>(false);
 
   // --- Auth State Change Handler ---
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
-      console.log(`[AUTH_EVENT] ${event}`, { hasSession: !!session });
+      console.log(`[AUTH_EVENT] ${event}`, { 
+        hasSession: !!session, 
+        handshakeActive: handshakeActive.current,
+        currentStep: authStep 
+      });
 
       try {
         if (event === 'SIGNED_OUT') {
+          console.log("[AUTH] Global Sign Out Detected.");
           setSession(null); setUser(null); setProfile(null);
           setPendingMfa(false); setAuthStep('idle');
           setAuthLoading(false);
+          handshakeActive.current = false;
           return;
         }
 
         if (session?.user) {
+          // If we are in the middle of a manual login handshake, 
+          // let the login() function control the authStep transitions.
+          if (handshakeActive.current && event === 'SIGNED_IN') {
+            console.log("[AUTH] Handshake active. Suppressing listener auto-completion.");
+            setSession(session);
+            setUser(session.user);
+            return;
+          }
+
           const { data: profileData, error: profileErr } = await supabase
             .from('profiles')
             .select('*')
             .eq('id', session.user.id)
             .maybeSingle();
 
-          if (profileErr) console.error("[AUTH] Listener Profile Error:", profileErr);
+          if (profileErr) console.error("[AUTH] Listener Profile Sync Error:", profileErr);
 
           setSession(session);
           setUser(session.user);
@@ -93,11 +109,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             const isMfaPending = profileData.pending_mfa === true;
             setPendingMfa(isMfaPending);
 
+            console.log("[AUTH] Listener Sync:", { isMfaPending, currentStep: authStep });
+
             if (isMfaPending) {
               otpEmailRef.current = session.user.email || "";
-              // Only move to otp_sent if we aren't already in the middle of a manual handshake verify
-              if (authStep !== 'otp_verify') setAuthStep('otp_sent');
-            } else {
+              // Restore OTP state if needed
+              if (authStep !== 'otp_verify' && authStep !== 'otp_sent') {
+                console.log("[AUTH] Restoring OTP Challenge State.");
+                setAuthStep('otp_sent');
+              }
+            } else if (!handshakeActive.current) {
+              // ONLY set complete if no handshake is currently running
+              console.log("[AUTH] Authorization Validated. Session Complete.");
               setAuthStep('complete');
             }
           }
@@ -107,8 +130,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } finally {
         setAuthLoading(false);
       }
-
-
     });
 
     return () => subscription.unsubscribe();
@@ -119,11 +140,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setError(null);
     setStepLoading(true);
     setAuthStep('pre_check');
+    handshakeActive.current = true; // Lock the listener
 
     const cleanIdentifier = identifier.trim();
 
     try {
-      console.log("[AUTH] Phase 1: Pre-check", cleanIdentifier);
+      console.log("[AUTH] Phase 1: Pre-check Identification:", cleanIdentifier);
       const { data, error: preErr } = await supabase
         .rpc('get_profile_precheck', { search_email: cleanIdentifier });
 
@@ -134,29 +156,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       
       const profileData = data?.[0];
 
-      if (!profileData) throw new Error('IDENT_NOT_FOUND');
-      if (profileData.status === 'blocked')  throw new Error('IDENT_BLOCKED');
+      if (!profileData) {
+        console.warn("[AUTH] Identifier not found in database.");
+        throw new Error('IDENT_NOT_FOUND');
+      }
+      if (profileData.status === 'blocked') {
+        console.warn("[AUTH] Identifier is blocked.");
+        throw new Error('IDENT_BLOCKED');
+      }
 
       setAuthStep('credentials');
       otpEmailRef.current = profileData.email;
 
-      console.log("[AUTH] Phase 2: Credentials", profileData.email);
+      console.log("[AUTH] Phase 2: Credential Validation for:", profileData.email);
       const { error: signInError } = await supabase.auth.signInWithPassword({
         email:    profileData.email,
         password: password,
       });
-      if (signInError) throw new Error(signInError.message);
+      if (signInError) {
+        console.error("[AUTH] Credential Error:", signInError.message);
+        throw new Error(signInError.message);
+      }
 
       // Phase 2 Success - Mark MFA Pending atomically
-      console.log("[AUTH] Phase 3: Marking MFA Pending");
+      console.log("[AUTH] Phase 3: Marking MFA Required in Database");
       const { error: rpcError } = await supabase.rpc('set_pending_mfa', { mfa_value: true });
       if (rpcError) {
-        console.error("[AUTH] RPC Error:", rpcError);
-        // Continue anyway if it's a permission issue, but log it
+        console.error("[AUTH] MFA Flag RPC Error:", rpcError);
+        // We continue but log, as the session is already active.
       }
       
       // Dispatch OTP
-      console.log("[AUTH] Phase 4: Dispatching OTP to", profileData.email);
+      console.log("[AUTH] Phase 4: Dispatching Security Challenge to:", profileData.email);
       const { error: otpError } = await supabase.auth.signInWithOtp({
         email: profileData.email,
         options: { 
@@ -165,16 +196,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
       
       if (otpError) {
-        console.error("[AUTH] OTP Dispatch Error:", otpError);
+        console.error("[AUTH] Security Challenge Dispatch Failure:", otpError);
         throw otpError;
       }
 
+      console.log("[AUTH] Handshake Step: OTP_SENT. Awaiting verification.");
+      
+      // Small delay to ensure DB consistency before releasing lock
+      await new Promise(r => setTimeout(r, 500));
+      
       setAuthStep('otp_sent');
+      handshakeActive.current = false; // Release lock so listener can handle refreshes
     } catch (err: any) {
-      console.error("[AUTH] Handshake Failure:", err);
+      console.error("[AUTH] Handshake sequence aborted:", err);
       setError(err.message ?? 'IDENT_AUTH_FAULT');
       setAuthStep('error');
-      throw err; // Rethrow for the UI to handle isProcessing
+      handshakeActive.current = false; // Release on error
+      throw err; 
     } finally {
       setStepLoading(false);
     }
@@ -185,52 +223,64 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setError(null);
     setStepLoading(true);
     setAuthStep('otp_verify');
+    handshakeActive.current = true;
 
     try {
-      console.log("[AUTH] Final Phase: Verifying OTP for", otpEmailRef.current);
+      console.log("[AUTH] Final Phase: Verifying Security Challenge for", otpEmailRef.current);
       
-      // Use verifyOtp with a timeout-like behavior by not awaiting it exclusively if SIGNED_IN happens
+      // Added safety timeout to prevent hanging UI
+      const timeoutPromise = new Promise((_, reject) => 
+        setTimeout(() => reject(new Error('PROTOCOL_TIMEOUT: Verification took too long.')), 20000)
+      );
+
       const verificationPromise = supabase.auth.verifyOtp({
         email: otpEmailRef.current,
         token: code,
         type:  'email',
       });
 
-      const { data: verifyData, error } = await verificationPromise;
+      const result: any = await Promise.race([verificationPromise, timeoutPromise]);
+      const { data: verifyData, error } = result;
       
       if (error) {
-        console.error("[AUTH] OTP Verification Error:", error);
+        console.error("[AUTH] Security Code Rejected:", error);
         throw error;
       }
 
-      console.log("[AUTH] OTP Verified. Clearing MFA Flag...");
+      console.log("[AUTH] Code Verified. Authorizing Session Access...");
       const { error: rpcError } = await supabase.rpc('set_pending_mfa', { mfa_value: false });
-      if (rpcError) console.error("[AUTH] Final RPC Error:", rpcError);
+      if (rpcError) console.error("[AUTH] MFA Flag Cleanup Error:", rpcError);
 
-      // Force a profile refetch to ensure we have the cleared pending_mfa status
-      const { data: finalProfile, error: finalErr } = await supabase
+      // Force a profile refetch with safety
+      console.log("[AUTH] Syncing final clearance profile...");
+      const profilePromise = supabase
         .from('profiles')
         .select('*')
         .eq('id', user?.id || verifyData?.user?.id)
         .maybeSingle();
+
+      const { data: finalProfile, error: finalErr } = await Promise.race([profilePromise, timeoutPromise]) as any;
 
       if (finalErr) console.error("[AUTH] Final Sync Error:", finalErr);
 
       if (finalProfile) {
         setProfile(finalProfile as DatabaseProfile);
         setPendingMfa(false);
+        handshakeActive.current = false;
         setAuthStep('complete');
-        console.log("[AUTH] Handshake SUCCESS. Welcome to Cyber Chitragupta.");
+        console.log("[AUTH] HANDSHAKE COMPLETE. ACCESS GRANTED.");
       } else {
-        // Fallback: if profile sync fails but verification succeeded, try one more time
+        console.warn("[AUTH] Profile sync delayed, assuming valid session.");
         setPendingMfa(false);
+        handshakeActive.current = false;
         setAuthStep('complete');
       }
     } catch (err: any) {
-      console.error("[AUTH] Verification Handshake Failure:", err);
+      console.error("[AUTH] Verification sequence failed:", err);
       setError(err.message ?? 'OTP_VERIFY_FAULT');
-      setAuthStep('otp_sent');
-      throw err; // For Login.tsx to reset isProcessing
+      setAuthStep('otp_sent'); // Revert to OTP entry on failure
+      handshakeActive.current = false;
+      throw err; 
     } finally {
       setStepLoading(false);
     }
@@ -244,6 +294,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const abortHandshake = async () => {
+    console.log("[AUTH] Aborting handshake and purging session.");
+    handshakeActive.current = false;
+    setStepLoading(false);
     await logout();
     setAuthStep('idle');
   };
