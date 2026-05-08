@@ -148,6 +148,64 @@ The platform provides a granular control matrix for administrators to manage int
 3. NODE DYNAMICS: Configure and rotate API keys, backup endpoints, and proxy routing rules on-the-fly.
 4. REFRESH SYNC: The "Page Hydration" flow ensures that administrative changes are propagated to active agent sessions upon the next heartbeat or page reload.
 
+SECTION 13: CORE EXECUTION LOGIC (CODE DEEP-DIVE)
+--------------------------------------------------
+Below are the critical code implementation patterns used for the platform's mission-critical functions:
+
+1. THE HARDENED LOGIN HANDSHAKE (AuthContext.tsx):
+```typescript
+const login = async (identifier, password) => {
+  // Phase 1: Identity Pre-check (RPC)
+  const { data } = await supabase.rpc('get_profile_precheck', { 
+    search_email: identifier 
+  });
+  
+  // Phase 2: Supabase Auth Credential Validation
+  const { error: authErr } = await supabase.auth.signInWithPassword({ 
+    email: data[0].email, 
+    password 
+  });
+  
+  // Phase 3: Atomic MFA Lock & OTP Dispatch
+  await supabase.rpc('set_pending_mfa', { mfa_value: true });
+  await supabase.auth.signInWithOtp({ email: data[0].email });
+}
+```
+
+2. THE SECURITY CHALLENGE VERIFICATION (AuthContext.tsx):
+```typescript
+const verifyOtp = async (code) => {
+  // Final Phase: Verify Security Challenge via Supabase
+  const { data, error } = await supabase.auth.verifyOtp({
+    email: emailToVerify, // Fallback to user?.email if ref is lost
+    token: code,
+    type: 'email'
+  });
+  
+  // Post-Verification Cleanup: Unlock Profile
+  if (!error) {
+    await supabase.rpc('set_pending_mfa', { mfa_value: false });
+    setAuthStep('complete');
+  }
+}
+```
+
+3. THE USER ONBOARDING PIPELINE (api/handler.ts):
+```typescript
+async function handleCreateUser(req, res) {
+  // Logic: Regular Registration -> PENDING QUEUE
+  const { data, error } = await supabase.from('pending_registrations').insert({
+    email, password, full_name, role, id_proof_url, referral_code_used
+  });
+  
+  // Logic: Admin-Created -> IMMEDIATE AUTH + PROFILE
+  if (isAdminCreation) {
+    const { data: auth } = await supabase.auth.admin.createUser({ ... });
+    await supabase.from('profiles').upsert({ id: auth.user.id, status: 'active' });
+  }
+}
+```
+
 ================================================================================
 REPORT ENDS (v9.0)
 ================================================================================

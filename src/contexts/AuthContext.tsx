@@ -62,8 +62,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   
   const navigate = useNavigate();
   const otpEmailRef = useRef<string>("");
+  const otpCooldownRef = useRef<number>(0);
   const handshakeActive = useRef<boolean>(false);
+  const handshakeCompleteRef = useRef<boolean>(false);
   const authStepRef = useRef<AuthStep>('idle');
+
+  // --- Helpers ---
+  const getOtpEmail = (): string => {
+    return (
+      otpEmailRef.current || 
+      sessionStorage.getItem('cc_otp_email') || 
+      user?.email || 
+      ''
+    );
+  };
 
   // Sync ref with state for use in listener closures
   useEffect(() => {
@@ -90,15 +102,42 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
 
         if (session?.user) {
-          // If we are in the middle of a manual login handshake, 
-          // let the login() function control the authStep transitions.
-          if (handshakeActive.current && event === 'SIGNED_IN') {
-            console.log("[AUTH] Handshake active. Suppressing listener auto-completion.");
-            setSession(session);
-            setUser(session.user);
-            return;
+          // PHASE 1: Handle Initial Session Restoration (The Refresh Gate)
+          if (event === 'INITIAL_SESSION') {
+            const { data: profileCheck } = await supabase
+              .from('profiles')
+              .select('pending_mfa')
+              .eq('id', session.user.id)
+              .maybeSingle();
+
+            if (profileCheck?.pending_mfa === true) {
+              console.warn("[AUTH] Stale verification session detected on refresh. Terminating for safety.");
+              await supabase.auth.signOut();
+              purgeAuthStorage();
+              sessionStorage.removeItem('cc_otp_email');
+              setSession(null); setUser(null); setProfile(null);
+              setPendingMfa(false); setAuthStep('idle');
+              setError('Your verification session expired. Please log in again.');
+              setAuthLoading(false);
+              return;
+            }
           }
 
+          // PHASE 2: Handshake & Navigation Protection
+          if (event === 'SIGNED_IN') {
+            if (handshakeCompleteRef.current) {
+              console.log("[AUTH] Navigation in progress. Suppressing duplicate SIGNED_IN event.");
+              return;
+            }
+            if (handshakeActive.current) {
+              console.log("[AUTH] Handshake active. Suppressing listener auto-completion.");
+              setSession(session);
+              setUser(session.user);
+              return;
+            }
+          }
+
+          // PHASE 3: Standard Profile Sync
           const { data: profileData, error: profileErr } = await supabase
             .from('profiles')
             .select('*')
@@ -118,14 +157,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             console.log("[AUTH] Listener Sync:", { isMfaPending, currentStep: authStepRef.current });
 
             if (isMfaPending) {
-              otpEmailRef.current = session.user.email || "";
-              // Restore OTP state if needed
+              const savedEmail = getOtpEmail();
+              otpEmailRef.current = savedEmail;
+              
               if (authStepRef.current !== 'otp_verify' && authStepRef.current !== 'otp_sent') {
-                console.log("[AUTH] Restoring OTP Challenge State.");
+                console.log("[AUTH] Restoring OTP Challenge State for:", savedEmail);
                 setAuthStep('otp_sent');
               }
             } else if (!handshakeActive.current) {
-              // ONLY set complete if no handshake is currently running
               console.log("[AUTH] Authorization Validated. Session Complete.");
               setAuthStep('complete');
             }
@@ -173,6 +212,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       setAuthStep('credentials');
       otpEmailRef.current = profileData.email;
+      sessionStorage.setItem('cc_otp_email', profileData.email);
 
       console.log("[AUTH] Phase 2: Credential Validation for:", profileData.email);
       const { error: signInError } = await supabase.auth.signInWithPassword({
@@ -235,69 +275,86 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     handshakeActive.current = true;
 
     try {
-      const emailToVerify = otpEmailRef.current || user?.email;
+      const emailToVerify = getOtpEmail();
       if (!emailToVerify) {
         throw new Error("IDENT_RESOLVE_FAULT: No email identity found for verification.");
       }
       
       console.log("[AUTH] Final Phase: Verifying Security Challenge for", emailToVerify);
       
-      // Added safety timeout to prevent hanging UI
-      const timeoutPromise = new Promise((_, reject) => 
-        setTimeout(() => reject(new Error('PROTOCOL_TIMEOUT: Verification took too long.')), 20000)
-      );
-
-      const verificationPromise = supabase.auth.verifyOtp({
+      const { data: verifyData, error } = await supabase.auth.verifyOtp({
         email: emailToVerify,
         token: code,
         type:  'email',
       });
-
-      const result: any = await Promise.race([verificationPromise, timeoutPromise]);
-      const { data: verifyData, error } = result;
       
       if (error) {
         console.error("[AUTH] Security Code Rejected:", error);
+        
+        // Handle Token Expiry/Invalidity (403 or specific messages)
+        if (error.message.includes('expired') || error.message.includes('invalid') || error.status === 403) {
+          console.warn("[AUTH] Token critical failure. Forcing full reset.");
+          await supabase.auth.signOut();
+          purgeAuthStorage();
+          sessionStorage.removeItem('cc_otp_email');
+          setSession(null); setUser(null); setProfile(null);
+          setPendingMfa(false); setAuthStep('idle');
+          setError('Verification code expired or invalid. Please log in again.');
+          return;
+        }
+
         throw error;
       }
 
       console.log("[AUTH] Code Verified. Authorizing Session Access...");
-      const { error: rpcError } = await supabase.rpc('set_pending_mfa', { mfa_value: false });
-      if (rpcError) console.error("[AUTH] MFA Flag Cleanup Error:", rpcError);
+      
+      // SUCCESS — clear MFA flag in DB
+      await supabase.rpc('set_pending_mfa', { mfa_value: false });
 
-      // Force a profile refetch with safety
-      console.log("[AUTH] Syncing final clearance profile...");
-      const targetId = user?.id || verifyData?.user?.id;
-      if (!targetId) throw new Error("IDENT_RESOLVE_FAULT: Missing user ID after verification.");
+      // PHASE 4: Immediate Profile Hydration & Navigation
+      // We use multiple fallbacks for session/user to prevent "stuck" states
+      const { data: { session: freshSession } } = await supabase.auth.getSession();
+      const sessionToUse = freshSession || session;
+      const userToUse = sessionToUse?.user || user;
 
-      const profilePromise = supabase
+      if (!userToUse) {
+        console.error("[AUTH] Terminal Fault: Identity lost after verification.");
+        throw new Error("IDENT_RESOLVE_FAULT: Identity lost after verification.");
+      }
+
+      console.log("[AUTH] Syncing final clearance profile for:", userToUse.email);
+      const { data: finalProfile } = await supabase
         .from('profiles')
         .select('*')
-        .eq('id', targetId)
+        .eq('id', userToUse.id)
         .maybeSingle();
 
-      const { data: finalProfile, error: finalErr } = await Promise.race([profilePromise, timeoutPromise]) as any;
+      // Lock listener and set final state
+      handshakeCompleteRef.current = true;
+      handshakeActive.current = false; 
+      
+      if (sessionToUse) setSession(sessionToUse);
+      setUser(userToUse);
+      setProfile(finalProfile as DatabaseProfile);
+      setPendingMfa(false);
+      setAuthStep('complete');
 
-      if (finalErr) console.error("[AUTH] Final Sync Error:", finalErr);
+      // Clean up OTP storage
+      sessionStorage.removeItem('cc_otp_email');
 
-      if (finalProfile) {
-        setProfile(finalProfile as DatabaseProfile);
-        setPendingMfa(false);
-        handshakeActive.current = false;
-        setAuthStep('complete');
-        console.log("[AUTH] HANDSHAKE COMPLETE. ACCESS GRANTED.");
-      } else {
-        console.warn("[AUTH] Profile sync delayed, assuming valid session.");
-        setPendingMfa(false);
-        handshakeActive.current = false;
-        setAuthStep('complete');
-      }
+      const targetRoute = finalProfile?.is_admin ? '/admin' : '/dashboard';
+      console.log("[AUTH] HANDSHAKE COMPLETE. REDIRECTING TO:", targetRoute);
+      
+      // Hard redirect fallback to ensure we move even if React is sluggish
+      setTimeout(() => {
+        window.location.replace(targetRoute);
+      }, 100);
+      
     } catch (err: any) {
       console.error("[AUTH] Verification sequence failed:", err);
       setError(err.message ?? 'OTP_VERIFY_FAULT');
-      setAuthStep('otp_sent'); // Revert to OTP entry on failure
+      setAuthStep('otp_sent'); // Keep user on OTP screen for retry
       handshakeActive.current = false;
-      throw err; 
     } finally {
       setStepLoading(false);
     }
@@ -313,6 +370,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // to ensure the UI doesn't hang in an inconsistent state.
     } finally {
       purgeAuthStorage();
+      handshakeCompleteRef.current = false;
       setSession(null); 
       setUser(null); 
       setProfile(null);

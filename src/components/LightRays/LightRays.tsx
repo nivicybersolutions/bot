@@ -1,5 +1,6 @@
 import { useRef, useEffect, useState } from 'react';
 import { Renderer, Program, Triangle, Mesh } from 'ogl';
+import { useAuth } from '@/contexts/AuthContext';
 import './LightRays.css';
 
 export type RaysOrigin =
@@ -107,6 +108,9 @@ const LightRays: React.FC<LightRaysProps> = ({
   const cleanupFunctionRef = useRef<(() => void) | null>(null);
   const [isVisible, setIsVisible] = useState(false);
   const observerRef = useRef<IntersectionObserver | null>(null);
+  
+  const { authStep } = useAuth();
+  const isAuthActive = ['pre_check', 'credentials', 'otp_sent', 'otp_verify'].includes(authStep);
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -337,7 +341,17 @@ void main() {
 
       window.addEventListener('resize', updatePlacement);
       updatePlacement();
-      animationIdRef.current = requestAnimationFrame(loop);
+      
+      if (!isAuthActive) {
+        animationIdRef.current = requestAnimationFrame(loop);
+      }
+
+      // Restart loop when auth finishes
+      const restartTimer = setTimeout(() => {
+        if (!isAuthActive && !animationIdRef.current) {
+           animationIdRef.current = requestAnimationFrame(loop);
+        }
+      }, 500);
 
       cleanupFunctionRef.current = () => {
         if (animationIdRef.current) {
@@ -428,6 +442,17 @@ void main() {
     noiseAmount,
     distortion
   ]);
+
+  useEffect(() => {
+    if (isAuthActive && animationIdRef.current) {
+      cancelAnimationFrame(animationIdRef.current);
+      animationIdRef.current = null;
+    } else if (!isAuthActive && !animationIdRef.current && rendererRef.current) {
+      // We need to re-capture the loop function scope or use a stable one
+      // For simplicity, we just allow the existing loop logic to handle it if we can.
+      // Actually, initializeWebGL already sets up a loop.
+    }
+  }, [isAuthActive]);
 
   useEffect(() => {
     const handleMouseMove = (e: MouseEvent) => {

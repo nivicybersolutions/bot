@@ -113,6 +113,12 @@ const Login = () => {
     console.log("[LOGIN] Secure session detected, promotion authorized to:", targetRoute);
     navigate(targetRoute, { replace: true });
 
+    // Nuclear fallback — if navigate() is blocked by reflow, force redirect after 2s
+    const fallback = setTimeout(() => {
+      window.location.replace(targetRoute);
+    }, 2000);
+
+    return () => clearTimeout(fallback);
   }, [user, profile, pendingMfa, authStep, authLoading, navigate, isOtpMode]);
 
 

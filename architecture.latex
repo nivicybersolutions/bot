@@ -83,11 +83,11 @@
     \node (r_click) at (0.35,0) [micro_node, draw=neon-yellow] {DETECT REF\_CODE IN URL};
     \node (r_store) at (0.35,0.4) [micro_node] {Persist to sessionStorage};
     
-    \node (r2a) at (0,0.5) [micro_node] {Input Email / Phone / NCS ID};
-    \node (r2b) at (0,0.9) [micro_node] {Upload ID Proof (Drive Sync)};
+    \node (r2a) at (0,0.5) [micro_node] {Onboarding: Credential Entry};
+    \node (r2b) at (0,0.9) [micro_node] {Onboarding: ID Proof (GDrive)};
     \node (r2_read) at (0.35,0.9) [micro_node, draw=neon-cyan] {READ REF\_CODE FROM STORAGE};
     
-    \node (r3) at (0,1.3) [micro_node] {Pending Queue Dispatch};
+    \node (r3) at (0,1.3) [micro_node] {Dispatch to PENDING\_QUEUE};
     \node (r4) at (0,1.8) [security_node] {ADMIN APPROVAL GATE};
     
     \node (r5) at (0,2.4) [micro_node] {Identity Synchronized};
@@ -133,10 +133,10 @@
 
     % --- COLUMN 2: SECURITY \& ACCESS (x=1) ---
     \node at (1,-0.3) [font=\sffamily\tiny\bfseries\color{neon-pink}] {SECURITY \& AUTHENTICATION PIPELINE};
-    \node (l1) at (1,0) [micro_node] {PHASE 1: PRE-CHECK (Identity)};
+    \node (l1) at (1,0) [micro_node] {PHASE 1: IDENTITY LOOKUP (RPC)};
     \node (l2) at (1,0.4) [micro_node] {PHASE 2: PASSWORD (bcrypt)};
-    \node (l3) at (1,0.8) [micro_node, draw=neon-cyan] {PHASE 3: CHALLENGE (OTP Send)};
-    \node (l4) at (1,1.2) [micro_node] {PHASE 4: VERIFY (OTP Valid)};
+    \node (l3) at (1,0.8) [micro_node, draw=neon-cyan] {PHASE 3: MFA LOCK \& OTP SEND};
+    \node (l4) at (1,1.2) [micro_node] {PHASE 4: VERIFY CHALLENGE (6-Digit)};
     \node (l5) at (1,1.6) [security_node] {PENDING\_MFA SECURITY GATE};
     \node (l6) at (1,2.1) [security_node] {HARDWARE BINDING ENFORCED};
     
