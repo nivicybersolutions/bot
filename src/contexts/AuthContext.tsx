@@ -35,6 +35,7 @@ interface AuthContextValue {
   stepLoading:  boolean;   // true during active handshake step
   pendingMfa:   boolean;   // true between Phase 2 success and Phase 4 OTP verify
   authStep:     AuthStep;
+  handshakeComplete: boolean;
   error:        string | null;
   idleWarning:  boolean;
   login:        (identifier: string, password: string) => Promise<void>;
@@ -57,6 +58,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [stepLoading, setStepLoading] = useState(false);
   const [pendingMfa, setPendingMfa] = useState(false);
   const [authStep, setAuthStep] = useState<AuthStep>('idle');
+  const [handshakeComplete, setHandshakeComplete] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [idleWarning, setIdleWarning] = useState(false);
   
@@ -79,13 +81,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Sync ref with state for use in listener closures
   useEffect(() => {
+    console.log("[AUTH_TRACE] authStep transition:", authStep);
     authStepRef.current = authStep;
   }, [authStep]);
+
+  useEffect(() => {
+    console.log("[AUTH_TRACE] handshakeComplete transition:", handshakeComplete);
+    handshakeCompleteRef.current = handshakeComplete;
+  }, [handshakeComplete]);
+
+  useEffect(() => {
+    console.log("[AUTH_TRACE] pendingMfa transition:", pendingMfa);
+  }, [pendingMfa]);
+
+  useEffect(() => {
+    console.log("[AUTH_TRACE] authLoading transition:", authLoading);
+  }, [authLoading]);
 
   // --- Auth State Change Handler ---
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
-      console.log(`[AUTH_TRACE] Event: ${event}`, { 
+      const timestamp = new Date().toISOString();
+      console.log(`[AUTH_TRACE][${timestamp}] Event: ${event}`, { 
         hasSession: !!session, 
         handshakeActive: handshakeActive.current,
         handshakeComplete: handshakeCompleteRef.current,
@@ -94,11 +111,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         pendingMfa 
       });
 
+      let targetStep: AuthStep = authStepRef.current;
+
       try {
         if (event === 'SIGNED_OUT') {
-          console.log("[AUTH] Global Sign Out Detected.");
+          console.log("[AUTH_TRACE] Global Sign Out Detected.");
           setSession(null); setUser(null); setProfile(null);
           setPendingMfa(false); setAuthStep('idle');
+          setHandshakeComplete(false);
           setAuthLoading(false);
           handshakeActive.current = false;
           return;
@@ -119,7 +139,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               .maybeSingle();
 
             if (profileCheck?.pending_mfa === true) {
-              console.warn("[AUTH] Stale verification session detected on refresh. Terminating for safety.");
+              console.warn("[AUTH_TRACE] Stale verification session detected on refresh. Terminating for safety.");
               await supabase.auth.signOut();
               purgeAuthStorage();
               sessionStorage.removeItem('cc_otp_email');
@@ -134,7 +154,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           // PHASE 2: Handshake & Navigation Protection
           if (event === 'SIGNED_IN') {
             if (handshakeCompleteRef.current) {
-              console.log("[AUTH] Navigation in progress. Suppressing duplicate SIGNED_IN event.");
+              console.log("[AUTH_TRACE] Navigation in progress. Suppressing duplicate SIGNED_IN event.");
               return;
             }
             if (handshakeActive.current) {
@@ -152,7 +172,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             .eq('id', session.user.id)
             .maybeSingle();
 
-          if (profileErr) console.error("[AUTH] Listener Profile Sync Error:", profileErr);
+          if (profileErr) console.error("[AUTH_TRACE] Listener Profile Sync Error:", profileErr);
 
           setSession(session);
           setUser(session.user);
@@ -162,28 +182,47 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             const isMfaPending = profileData.pending_mfa === true;
             setPendingMfa(isMfaPending);
 
-            console.log("[AUTH] Listener Sync:", { isMfaPending, currentStep: authStepRef.current });
-
-            if (isMfaPending) {
-              const savedEmail = getOtpEmail();
-              otpEmailRef.current = savedEmail;
-              
-              if (authStepRef.current !== 'otp_verify' && authStepRef.current !== 'otp_sent') {
-                console.log("[AUTH] Restoring OTP Challenge State for:", savedEmail);
-                setAuthStep('otp_sent');
-              }
-            } else if (!handshakeActive.current) {
-              console.log("[AUTH] Authorization Validated. Session Complete.");
+            
+            // If DB says MFA is pending, but we already have a handshake completion ref,
+            // we trust the local ref (likely a race condition with DB propagation).
+            if (profileData.pending_mfa === true && !handshakeCompleteRef.current) {
+              console.log("[AUTH_TRACE] Listener - MFA required per database. Step: otp_sent.");
+              setAuthStep('otp_sent');
+              setPendingMfa(true);
+              setHandshakeComplete(false);
+              targetStep = 'otp_sent';
+            } else if (!handshakeActive.current || handshakeCompleteRef.current) {
+              console.log("[AUTH_TRACE] Listener - Authorization Validated. Session Complete.");
               setAuthStep('complete');
+              setHandshakeComplete(true);
+              setPendingMfa(false);
+              targetStep = 'complete';
             }
           }
         }
       } catch (err) {
-        console.error("[AUTH] Listener Critical Fault:", err);
+        console.error("[AUTH_TRACE] Listener Critical Fault:", err);
       } finally {
-        setAuthLoading(false);
-        // Safety: If authStep is complete, ensure loading is resolved
-        if (authStepRef.current === 'complete') {
+        const isHandshakeInProgress = handshakeActive.current && targetStep !== 'complete';
+        
+        console.log("[AUTH_TRACE] Listener sequence terminating.", { 
+          event,
+          isHandshakeInProgress,
+          targetStep 
+        });
+
+        // CRITICAL FIX: Do NOT set authLoading to false if a manual handshake is in progress.
+        // This prevents the ProtectedGuard from rendering prematurely and potentially 
+        // triggering a race condition/redirect loop before verifyOtp finishes.
+        if (!isHandshakeInProgress) {
+          console.log("[AUTH_TRACE] Finalizing authLoading state.");
+          setAuthLoading(false);
+        } else {
+          console.log("[AUTH_TRACE] Premature finalization suppressed. Handshake in progress.");
+        }
+
+        // Safety: If authStep is complete or about to be, ensure loading is resolved
+        if (targetStep === 'complete' || authStepRef.current === 'complete') {
           setStepLoading(false);
         }
       }
@@ -237,10 +276,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       // Phase 2 Success - Mark MFA Pending atomically
-      console.log("[AUTH] Phase 3: Marking MFA Required in Database");
+      console.log("[AUTH_TRACE] Phase 3: Marking MFA Required in Database");
       const { error: rpcError } = await supabase.rpc('set_pending_mfa', { mfa_value: true });
       if (rpcError) {
-        console.error("[AUTH] MFA Flag RPC Error:", rpcError);
+        console.error("[AUTH_TRACE] MFA Flag RPC Error:", rpcError);
         // CRITICAL: If we cannot mark MFA as pending in the database, we MUST NOT proceed
         // as the session might be bypassable on refresh.
         await logout();
@@ -248,7 +287,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       
       // Dispatch OTP
-      console.log("[AUTH] Phase 4: Dispatching Security Challenge to:", profileData.email);
+      console.log("[AUTH_TRACE] Phase 4: Dispatching Security Challenge to:", profileData.email);
       const { error: otpError } = await supabase.auth.signInWithOtp({
         email: profileData.email,
         options: { 
@@ -276,6 +315,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw err; 
     } finally {
       setStepLoading(false);
+      setAuthLoading(false);
     }
   };
 
@@ -292,25 +332,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw new Error("IDENT_RESOLVE_FAULT: No email identity found for verification.");
       }
       
-      console.log("[AUTH] Final Phase: Verifying Security Challenge for", emailToVerify);
+      console.log("[AUTH_TRACE] verifyOtp - Entry. Email:", emailToVerify);
       
+      const startTime = performance.now();
       const { data: verifyData, error } = await supabase.auth.verifyOtp({
         email: emailToVerify,
         token: code,
         type:  'email',
       });
+      console.log(`[AUTH_TRACE] verifyOtp - supabase.auth.verifyOtp finished in ${Math.round(performance.now() - startTime)}ms`);
       
       if (error) {
-        console.error("[AUTH] Security Code Rejected:", error);
+        console.error("[AUTH_TRACE] verifyOtp - Security Code Rejected:", error);
         
         // Handle Token Expiry/Invalidity (403 or specific messages)
         if (error.message.includes('expired') || error.message.includes('invalid') || error.status === 403) {
-          console.warn("[AUTH_TRACE] Token critical failure. Forcing full reset.");
+          console.warn("[AUTH_TRACE] verifyOtp - Token critical failure. Forcing full reset.");
           await supabase.auth.signOut();
           purgeAuthStorage();
           sessionStorage.removeItem('cc_otp_email');
           setSession(null); setUser(null); setProfile(null);
           setPendingMfa(false); setAuthStep('idle');
+          setHandshakeComplete(false);
           setError('Verification code expired or invalid. Please log in again.');
           return;
         }
@@ -318,58 +361,96 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw error;
       }
 
-      console.log("[AUTH_TRACE] Code Verified. Authorizing Session Access...");
+      console.log("[AUTH_TRACE] verifyOtp - Code Verified. Authorizing Session Access...");
       
-      // SUCCESS — clear MFA flag in DB
-      await supabase.rpc('set_pending_mfa', { mfa_value: false });
+      // SAFETY DELAY: Wait for auth session to propagate across all internal listeners
+      // to avoid race conditions with the next database requests.
+      await new Promise(r => setTimeout(r, 500));
 
-      // PHASE 4: Immediate Profile Hydration & Navigation
-      // Use verifyData directly to avoid redundant getSession() call
       const sessionToUse = verifyData.session;
       const userToUse = sessionToUse?.user || user;
 
       if (!userToUse) {
-        console.error("[AUTH_TRACE] Terminal Fault: Identity lost after verification.");
+        console.error("[AUTH_TRACE] verifyOtp - Identity lost after verification.");
         throw new Error("IDENT_RESOLVE_FAULT: Identity lost after verification.");
       }
 
-      console.log("[AUTH_TRACE] Syncing final clearance profile for:", userToUse.email);
-      const { data: finalProfile } = await supabase
+      console.log("[AUTH_TRACE] verifyOtp - Proceeding to clear MFA flag via direct update.");
+      
+      // SUCCESS — clear MFA flag in DB via direct update (bypassing RPC for reliability)
+      const updateStartTime = performance.now();
+      const { error: mfaClearError } = await supabase
+        .from('profiles')
+        .update({ pending_mfa: false })
+        .eq('id', userToUse.id);
+        
+      console.log(`[AUTH_TRACE] verifyOtp - Profile update finished in ${Math.round(performance.now() - updateStartTime)}ms`);
+      
+      if (mfaClearError) {
+        console.error("[AUTH_TRACE] verifyOtp - MFA Clear Update Error:", mfaClearError);
+        // We continue anyway if the session is verified, but log the warning
+      }
+
+      console.log("[AUTH_TRACE] verifyOtp - Syncing final profile for:", userToUse.id);
+      const profileStartTime = performance.now();
+      const { data: finalProfile, error: profileFetchError } = await supabase
         .from('profiles')
         .select('*')
         .eq('id', userToUse.id)
         .maybeSingle();
+      console.log(`[AUTH_TRACE] verifyOtp - Profile fetch finished in ${Math.round(performance.now() - profileStartTime)}ms`);
+
+      if (profileFetchError) {
+        console.error("[AUTH_TRACE] verifyOtp - Profile fetch error:", profileFetchError);
+      }
 
       // Clean up OTP storage
       sessionStorage.removeItem('cc_otp_email');
 
       const targetRoute = finalProfile?.is_admin ? '/admin' : '/dashboard';
-      console.log("[AUTH_TRACE] FINALIZING STATE: authStep=complete, pendingMfa=false, route=", targetRoute);
+      console.log("[AUTH_TRACE] verifyOtp - FINALIZING STATE COMMIT...", { 
+        authStep: 'complete', 
+        pendingMfa: false, 
+        handshakeComplete: true,
+        targetRoute 
+      });
       
       // Set these BEFORE clearing handshakeActive to ensure listener doesn't fight us
       setProfile(finalProfile as DatabaseProfile);
       setPendingMfa(false);
       setAuthStep('complete');
+      setHandshakeComplete(true);
+      
+      // Sync refs immediately for listener safety
+      authStepRef.current = 'complete';
+      handshakeCompleteRef.current = true;
+
       if (sessionToUse) setSession(sessionToUse);
       setUser(userToUse);
       
-      handshakeCompleteRef.current = true;
-      handshakeActive.current = false; 
+      // FINAL RELEASE: We wait until after state commit to release the lock
+      // This prevents the listener from jumping in and fetching a stale profile.
+      setAuthLoading(false);
+      setStepLoading(false);
 
-      console.log("[AUTH_TRACE] HANDSHAKE COMPLETE. REDIRECTING TO:", targetRoute);
+      console.log("[AUTH_TRACE] verifyOtp - HANDSHAKE COMPLETE. REDIRECTING...");
       
-      // Hard redirect fallback to ensure we move even if React is sluggish
+      // Hard redirect fallback - keep lock active until redirect to be safe
       setTimeout(() => {
+        console.log("[AUTH_TRACE] verifyOtp - Releasing handshake lock and executing redirect.");
+        handshakeActive.current = false; 
         window.location.replace(targetRoute);
       }, 100);
       
     } catch (err: any) {
-      console.error("[AUTH] Verification sequence failed:", err);
+      console.error("[AUTH_TRACE] verifyOtp - Fatal Error:", err);
       setError(err.message ?? 'OTP_VERIFY_FAULT');
       setAuthStep('otp_sent'); // Keep user on OTP screen for retry
       handshakeActive.current = false;
     } finally {
+      console.log("[AUTH_TRACE] verifyOtp - finally block execution.");
       setStepLoading(false);
+      setAuthLoading(false);
     }
   };
 
@@ -383,7 +464,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // to ensure the UI doesn't hang in an inconsistent state.
     } finally {
       purgeAuthStorage();
-      handshakeCompleteRef.current = false;
+      setHandshakeComplete(false);
       setSession(null); 
       setUser(null); 
       setProfile(null);
@@ -473,7 +554,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider value={{
-      session, user, profile, authLoading, stepLoading, pendingMfa, authStep, error, idleWarning,
+      session, user, profile, authLoading, stepLoading, pendingMfa, authStep, handshakeComplete, error, idleWarning,
       login, verifyOtp, logout, abortHandshake, signUp, refreshProfile, optimisticUpdateCredits
     }}>
       {children}

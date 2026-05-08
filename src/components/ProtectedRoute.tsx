@@ -9,7 +9,7 @@ import TacticalLoadingScreen from "./TacticalLoadingScreen";
  * preserving the attempted destination in the location state.
  */
 export function ProtectedRoute() {
-  const { session, authLoading, pendingMfa, authStep } = useAuth();
+  const { session, authLoading, pendingMfa, authStep, handshakeComplete } = useAuth();
   const location = useLocation();
 
   if (authLoading) {
@@ -17,7 +17,7 @@ export function ProtectedRoute() {
   }
 
   // If no session exists or user is in the middle of a handshake (MFA pending)
-  if (!session || pendingMfa || authStep !== 'complete') {
+  if (!session || pendingMfa || authStep !== 'complete' || !handshakeComplete) {
     // Redirect to login but keep track of where they were trying to go
     return <Navigate to="/login" state={{ from: location }} replace />;
   }

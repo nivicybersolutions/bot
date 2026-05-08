@@ -69,18 +69,30 @@ const ThemeInitializer = () => {
 import { ThemeProvider } from "@/contexts/ThemeContext";
 
 const ProtectedGuard = ({ children }: { children: React.ReactNode }) => {
-  const { user, profile, authLoading, stepLoading, authStep, pendingMfa } = useAuth();
+  const { user, profile, authLoading, stepLoading, authStep, pendingMfa, handshakeComplete } = useAuth();
   
-  if (authLoading || stepLoading) {
-    console.log("[AUTH_TRACE] ProtectedGuard - Blocking for loading:", { authLoading, stepLoading });
+  if (authLoading || stepLoading || (user && !handshakeComplete && authStep !== 'complete')) {
+    const timestamp = new Date().toISOString();
+    console.log(`[AUTH_TRACE][${timestamp}] ProtectedGuard - Loader Active:`, { 
+      authLoading, 
+      stepLoading, 
+      hasUser: !!user,
+      handshakeComplete,
+      authStep,
+      pendingMfa,
+      isStuckCondition: (user && !handshakeComplete && authStep !== 'complete')
+    });
     return (
       <div className="min-h-screen bg-[#050505] flex items-center justify-center font-sans overflow-hidden">
         <GlobalBackground />
         <div className="flex flex-col items-center gap-6 relative z-10">
-          <CyberLoader label={stepLoading ? "Finalizing Handshake..." : "Initializing Secure Handshake..."} />
+          <CyberLoader label={(stepLoading || (user && !handshakeComplete)) ? "Finalizing Handshake..." : "Initializing Secure Handshake..."} />
           <span className="text-[10px] uppercase font-black tracking-[0.4em] text-white/20 animate-pulse">
             Establishing Encrypted Session Node
           </span>
+          <div className="text-[8px] text-white/10 uppercase tracking-widest mt-4">
+            Step: {authStep} | M: {pendingMfa ? 'Y' : 'N'} | H: {handshakeComplete ? 'Y' : 'N'}
+          </div>
         </div>
       </div>
     );
@@ -97,12 +109,13 @@ const ProtectedGuard = ({ children }: { children: React.ReactNode }) => {
     );
   }
   
-  if (!user || !profile || pendingMfa || authStep !== 'complete') {
+  if (!user || !profile || pendingMfa || authStep !== 'complete' || !handshakeComplete) {
     console.log("[AUTH_TRACE] ProtectedGuard - Access Denied. Redirecting to login.", {
       hasUser: !!user,
       hasProfile: !!profile,
       pendingMfa,
-      authStep
+      authStep,
+      handshakeComplete
     });
     return <Navigate to="/login" replace />;
   }
