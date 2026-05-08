@@ -1,11 +1,8 @@
 import { createClient } from '@supabase/supabase-js'
 
 // Validate at startup — fail loudly in dev, never silently
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
-const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY
-
-if (!supabaseUrl) throw new Error('VITE_SUPABASE_URL is not defined. Add it to .env and Vercel Environment Variables.')
-if (!supabaseKey) throw new Error('VITE_SUPABASE_ANON_KEY is not defined. Add it to .env and Vercel Environment Variables.')
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || ""
+const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY || ""
 
 // Use sessionStorage — session dies when browser tab closes
 const sessionStorageAdapter = {
@@ -35,15 +32,25 @@ export function purgeAuthStorage() {
   })
 }
 
-// Compatibility export for App.tsx
-export const isSupabaseConnected = !!supabaseUrl && !!supabaseKey;
+// Compatibility export for App.tsx diagnostics
+export const isSupabaseConfigured = !!supabaseUrl && !!supabaseKey;
 
 /**
- * Ensures a valid session exists. Used by queryClient to prevent 
- * executing requests with expired tokens.
+ * Retrieves a valid, refreshed session or null.
+ * Used to prevent executing requests with expired tokens.
  */
-export async function ensureFreshSession() {
+export async function getValidSession() {
   const { data: { session }, error } = await supabase.auth.getSession();
   if (error || !session) return null;
+  
+  // If the session is near expiration, refresh it proactively
+  const expiresAt = session.expires_at || 0;
+  const now = Math.floor(Date.now() / 1000);
+  if (expiresAt - now < 300) { // 5 minutes buffer
+    const { data: { session: refreshed }, error: refreshError } = await supabase.auth.refreshSession();
+    if (refreshError || !refreshed) return session; // Fallback to original if refresh fails
+    return refreshed;
+  }
+
   return session;
 }

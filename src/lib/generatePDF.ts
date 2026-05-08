@@ -20,39 +20,49 @@ const TEXT_MUTED = [100, 105, 120] as [number, number, number]
 const flattenObject = (obj: any, prefix = ''): [string, string][] => {
   if (obj === null || obj === undefined) return []
   
-  // Clean up "RESULT[0]" or similar noise if it's the only item
-  const cleanPrefix = (p: string) => {
-    return p.replace(/^RESULT\[0\]\s*-\s*/i, '')
-            .replace(/^\[0\]\s*-\s*/i, '')
-            .replace(/^RESULT\s*-\s*/i, '')
+  /**
+   * Cleans internal metadata noise from keys.
+   */
+  const formatKey = (p: string) => {
+    return p.replace(/^(RESULT\[0\]|\[0\]|RESULT)\s*-\s*/i, '')
+            .toUpperCase()
+            .replace(/_/g, ' ')
   }
 
+  // Handle Arrays safely including sparse arrays
   if (Array.isArray(obj)) {
-    // If only one result, don't index it as [0]
-    if (obj.length === 1) return flattenObject(obj[0], prefix)
-    return obj.flatMap((item, index) => flattenObject(item, prefix ? `${prefix}[${index}]` : `[${index}]`))
+    const validItems = obj.filter(item => item !== undefined);
+    if (validItems.length === 0) return [];
+    if (validItems.length === 1) return flattenObject(validItems[0], prefix)
+    return validItems.flatMap((item, index) => flattenObject(item, prefix ? `${prefix}[${index}]` : `[${index}]`))
   }
 
-  if (typeof obj === 'object') {
+  // Handle Objects
+  if (typeof obj === 'object' && obj !== null) {
     return Object.entries(obj).flatMap(([key, value]) => {
-      // Skip unwanted top-level keys that just wrap data
-      if (key === 'RESULT' && Array.isArray(value) && value.length === 1) {
-        return flattenObject(value[0], prefix)
+      // Case-insensitive "RESULT" wrapper handling
+      if (key.toUpperCase() === 'RESULT' && Array.isArray(value)) {
+        const validValue = value.filter(v => v !== undefined);
+        if (validValue.length === 1) return flattenObject(validValue[0], prefix)
       }
 
       const fullKey = prefix ? `${prefix} - ${key}` : key
-      if (Array.isArray(value)) {
-        if (value.length === 1) return flattenObject(value[0], fullKey)
-        return (value as any[]).flatMap((item, index) => flattenObject(item, `${fullKey}[${index}]`))
-      }
-      if (value && typeof value === 'object') return flattenObject(value, fullKey)
       
-      const displayKey = cleanPrefix(fullKey).toUpperCase().replace(/_/g, ' ')
-      return [[displayKey, (value === null || value === undefined || value === '') ? 'N/A' : String(value)]] as [string, string][]
+      if (Array.isArray(value)) {
+        const validValue = value.filter(v => v !== undefined);
+        if (validValue.length === 1) return flattenObject(validValue[0], fullKey)
+        return validValue.flatMap((item, index) => flattenObject(item, `${fullKey}[${index}]`))
+      }
+      
+      if (value && typeof value === 'object') {
+        return flattenObject(value, fullKey)
+      }
+      
+      return [[formatKey(fullKey), (value === null || value === undefined || value === '') ? 'N/A' : String(value)]] as [string, string][]
     })
   }
   
-  return [[cleanPrefix(prefix).toUpperCase().replace(/_/g, ' '), String(obj)]]
+  return [[formatKey(prefix), String(obj)]]
 }
 
 const addClassicElements = (doc: jsPDF, pageW: number, pageH: number, logoBase64: string, user: any, skipBackground = false) => {

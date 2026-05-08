@@ -47,7 +47,7 @@ interface AuthContextValue {
   optimisticUpdateCredits: (newCredits: number) => void;
 }
 
-const AuthContext = createContext<AuthContextValue>({} as AuthContextValue);
+const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
@@ -63,6 +63,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const otpEmailRef = useRef<string>("");
   const handshakeActive = useRef<boolean>(false);
+  const authStepRef = useRef<AuthStep>('idle');
+
+  // Sync ref with state for use in listener closures
+  useEffect(() => {
+    authStepRef.current = authStep;
+  }, [authStep]);
 
   // --- Auth State Change Handler ---
   useEffect(() => {
@@ -70,7 +76,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       console.log(`[AUTH_EVENT] ${event}`, { 
         hasSession: !!session, 
         handshakeActive: handshakeActive.current,
-        currentStep: authStep 
+        currentStep: authStepRef.current 
       });
 
       try {
@@ -109,12 +115,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             const isMfaPending = profileData.pending_mfa === true;
             setPendingMfa(isMfaPending);
 
-            console.log("[AUTH] Listener Sync:", { isMfaPending, currentStep: authStep });
+            console.log("[AUTH] Listener Sync:", { isMfaPending, currentStep: authStepRef.current });
 
             if (isMfaPending) {
               otpEmailRef.current = session.user.email || "";
               // Restore OTP state if needed
-              if (authStep !== 'otp_verify' && authStep !== 'otp_sent') {
+              if (authStepRef.current !== 'otp_verify' && authStepRef.current !== 'otp_sent') {
                 console.log("[AUTH] Restoring OTP Challenge State.");
                 setAuthStep('otp_sent');
               }
@@ -183,7 +189,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const { error: rpcError } = await supabase.rpc('set_pending_mfa', { mfa_value: true });
       if (rpcError) {
         console.error("[AUTH] MFA Flag RPC Error:", rpcError);
-        // We continue but log, as the session is already active.
+        // CRITICAL: If we cannot mark MFA as pending in the database, we MUST NOT proceed
+        // as the session might be bypassable on refresh.
+        await logout();
+        throw new Error("SECURITY_FAULT: Could not establish MFA handshake lock. Session terminated.");
       }
       
       // Dispatch OTP
@@ -253,10 +262,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       // Force a profile refetch with safety
       console.log("[AUTH] Syncing final clearance profile...");
+      const targetId = user?.id || verifyData?.user?.id;
+      if (!targetId) throw new Error("IDENT_RESOLVE_FAULT: Missing user ID after verification.");
+
       const profilePromise = supabase
         .from('profiles')
         .select('*')
-        .eq('id', user?.id || verifyData?.user?.id)
+        .eq('id', targetId)
         .maybeSingle();
 
       const { data: finalProfile, error: finalErr } = await Promise.race([profilePromise, timeoutPromise]) as any;
@@ -287,10 +299,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const logout = async () => {
-    await supabase.auth.signOut();
-    purgeAuthStorage();
-    setSession(null); setUser(null); setProfile(null);
-    setPendingMfa(false); setAuthStep('idle'); setError(null);
+    try {
+      console.log("[AUTH] Initiating terminal sign-out sequence.");
+      await supabase.auth.signOut();
+    } catch (err) {
+      console.error("[AUTH] Sign-out protocol warning:", err);
+      // We continue to clear local state even if server-side signout fails
+      // to ensure the UI doesn't hang in an inconsistent state.
+    } finally {
+      purgeAuthStorage();
+      setSession(null); 
+      setUser(null); 
+      setProfile(null);
+      setPendingMfa(false); 
+      setAuthStep('idle'); 
+      setError(null);
+      handshakeActive.current = false;
+    }
   };
 
   const abortHandshake = async () => {
@@ -298,19 +323,42 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     handshakeActive.current = false;
     setStepLoading(false);
     await logout();
-    setAuthStep('idle');
+    // setAuthStep('idle') is redundant as logout() handles it
   };
 
   const signUp = async (email: string, password: string, fullName: string, phone: string, role: UserRole, ncsId?: string, idProofUrl?: string, referralCode?: string) => {
-    // Existing sign up logic placeholder - ideally moved to a serverless function for security
-    const { data, error } = await supabase.auth.signUp({ email, password });
-    return { error, user: data.user };
+    try {
+      const { data, error } = await supabase.auth.signUp({ 
+        email, 
+        password,
+        options: {
+          data: {
+            full_name: fullName,
+            role: role,
+            phone: phone,
+            ncs_id: ncsId,
+            referral_code_used: referralCode
+          }
+        }
+      });
+      return { error, user: data.user };
+    } catch (err: any) {
+      return { error: err, user: null };
+    }
   };
 
   const refreshProfile = async () => {
-    if (!user) return;
-    const { data } = await supabase.from('profiles').select('*').eq('id', user.id).maybeSingle();
-    if (data) setProfile(data);
+    if (!user?.id) return;
+    try {
+      const { data, error } = await supabase.from('profiles').select('*').eq('id', user.id).maybeSingle();
+      if (error) throw error;
+      if (data) {
+        setProfile(data as DatabaseProfile);
+        setPendingMfa(data.pending_mfa === true);
+      }
+    } catch (err) {
+      console.error("[AUTH] Profile refresh failed:", err);
+    }
   };
 
   const optimisticUpdateCredits = (newCredits: number) => {
@@ -329,8 +377,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clearTimeout(logoutTimer);
       setIdleWarning(false);
       warnTimer   = setTimeout(() => setIdleWarning(true),          5 * 60 * 1000);
-      logoutTimer = setTimeout(() => logout().then(() =>
-        navigate('/login', { state: { reason: 'idle_timeout' } })), 10 * 60 * 1000);
+      logoutTimer = setTimeout(() => {
+        logout().catch(console.error).finally(() => {
+          navigate('/login', { state: { reason: 'idle_timeout' } });
+        });
+      }, 10 * 60 * 1000);
     };
 
     const events = ['mousemove', 'keydown', 'click', 'scroll', 'touchstart'];
@@ -354,4 +405,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 }
 
-export const useAuth = () => useContext(AuthContext);
+export const useAuth = () => {
+  const context = useContext(AuthContext);
+  if (!context) {
+    throw new Error("useAuth must be used within an AuthProvider");
+  }
+  return context;
+};

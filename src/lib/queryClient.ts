@@ -1,5 +1,5 @@
 import { QueryClient } from '@tanstack/react-query';
-import { ensureFreshSession } from './supabase';
+import { getValidSession } from './supabase';
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -20,7 +20,7 @@ export const queryClient = new QueryClient({
  * Prevents the "loading forever" bug on tab switch / window focus.
  */
 export async function withFreshSession<T>(queryFn: () => Promise<T>): Promise<T> {
-  const session = await ensureFreshSession();
+  const session = await getValidSession();
   if (!session) {
     throw Object.assign(new Error('NO_SESSION'), { status: 401 });
   }

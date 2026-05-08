@@ -7,8 +7,6 @@ import Razorpay from 'razorpay';
 
 // --- HELPERS ---
 
-// --- HELPERS ---
-
 const validateEnv = (res: VercelResponse) => {
   const required = [
     'SUPABASE_URL',
@@ -21,7 +19,7 @@ const validateEnv = (res: VercelResponse) => {
   
   const missing = required.filter(key => !process.env[key]);
   if (missing.length > 0) {
-    console.error(`[REGISTER_FAULT] Missing env vars: ${missing.join(', ')}`);
+    console.error(`[CONFIG_ERROR] Missing env vars: ${missing.join(', ')}`);
     res.status(500).json({ 
       error: 'Missing env vars', 
       details: `The following required environment variables are missing: ${missing.join(', ')}` 

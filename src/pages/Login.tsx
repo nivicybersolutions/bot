@@ -206,11 +206,11 @@ const Login = () => {
     try {
       await login(email, password);
       // AuthContext handles the state transitions
-      // If successful, authStep becomes 'otp_sent', and useEffect above shows OTP screen
+      toast.success("Identity Verified. Security Code Required.", { id: toastId });
     } catch (error: any) {
       console.error("[LOGIN_ERROR]", error.message);
       setCredentialError(error.message);
-      toast.dismiss(toastId);
+      toast.error(error.message || "Credential Handshake Failed", { id: toastId });
     }
   };
 
@@ -524,20 +524,27 @@ const Login = () => {
                       
                       <button 
                         type="button" 
+                        disabled={isAborting || stepLoading}
                         onClick={async () => { 
-                          // Managed by AuthContext
-
-                          await abortHandshake();
-                          setIsOtpMode(false); 
-                          setEmail("");
-                          setPassword("");
-                          // Managed by AuthContext
-
-                          toast.info("Handshake Aborted.");
+                          setIsAborting(true);
+                          try {
+                            await abortHandshake();
+                            setIsOtpMode(false); 
+                            setEmail("");
+                            setPassword("");
+                            toast.info("Handshake Aborted.");
+                          } catch (err: any) {
+                            console.error("[AUTH] Abort Protocol Error:", err);
+                            toast.error("Failed to safely abort. Purging local session.");
+                            await logout(); // Final fallback
+                            setIsOtpMode(false);
+                          } finally {
+                            setIsAborting(false);
+                          }
                         }} 
-                        className="w-full text-[9px] font-black text-white/40 hover:text-white transition-colors uppercase tracking-[0.2em]" 
+                        className="w-full text-[9px] font-black text-white/40 hover:text-white transition-colors uppercase tracking-[0.2em] disabled:opacity-30" 
                       >
-                        Abort Handshake
+                        {isAborting ? "Purging Session..." : "Abort Handshake"}
                       </button>
                     </div>
                   </form>

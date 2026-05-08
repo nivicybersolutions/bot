@@ -90,27 +90,27 @@
     \node (r3) at (0,1.3) [micro_node] {Pending Queue Dispatch};
     \node (r4) at (0,1.8) [security_node] {ADMIN APPROVAL GATE};
     
-    \node (r5) at (0,2.3) [micro_node] {Identity Synchronized};
+    \node (r5) at (0,2.4) [micro_node] {Identity Synchronized};
     \node (r5_rpc) at (0.35,2.3) [micro_node, draw=neon-green] {TRIGGER REWARD RPC};
     \node (r5_dual) at (0.35,2.7) [logic_node] {DUAL REWARD (+50 / +25)};
     
     \node (r6) at (0,3.1) [base_node] {CREDIT RECHARGE HUB};
     \node (r7) at (0,3.6) [micro_node] {Razorpay Payment Handshake};
-    \node (r8) at (0,4.1) [logic_node] {ATOMIC BALANCE SYNC};
-
-    \node (w1) at (0,4.0) [base_node] {CREDIT RECHARGE FLOW};
-    \node (w2) at (0,4.5) [micro_node] {Select Recharge Amount};
-    \node (w3) at (0,4.9) [micro_node, draw=neon-yellow] {Razorpay Checkout Modal};
-    \node (w4) at (0,5.3) [micro_node] {Verify Webhook Signature};
-    \node (w5) at (0,5.7) [micro_node] {Update User Credits (+Amt)};
+    \node (r8) at (0,4.2) [logic_node] {ATOMIC WALLET SYNC};
     
-    \node (sm1) at (0,6.5) [font=\sffamily\tiny\color{neon-cyan}] {WORKSPACE MODULES};
-    \node (sm2) at (-0.08,6.9) [micro_node] {Phone}; 
-    \node (sm3) at (0.08,6.9) [micro_node] {Socials};
-    \node (sm4) at (-0.08,7.3) [micro_node] {Vehicle}; 
-    \node (sm5) at (0.08,7.3) [micro_node] {Corporate};
-    \node (sm6) at (-0.08,7.7) [micro_node] {Intel}; 
-    \node (sm7) at (0.08,7.7) [micro_node] {Standalone};
+    \node (w1) at (0,4.9) [base_node] {CREDIT RECHARGE FLOW};
+    \node (w2) at (0,5.4) [micro_node] {Select Recharge Amount};
+    \node (w3) at (0,5.6) [micro_node, draw=neon-yellow] {Razorpay Checkout Modal};
+    \node (w4) at (0,6.0) [micro_node] {Verify Webhook Signature};
+    \node (w5) at (0,6.4) [micro_node] {Update User Credits (+Amt)};
+    
+    \node (sm1) at (0,7.2) [font=\sffamily\tiny\color{neon-cyan}] {WORKSPACE MODULES};
+    \node (sm2) at (-0.08,7.6) [micro_node] {Phone}; 
+    \node (sm3) at (0.08,7.6) [micro_node] {Socials};
+    \node (sm4) at (-0.08,8.0) [micro_node] {Vehicle}; 
+    \node (sm5) at (0.08,8.0) [micro_node] {Corporate};
+    \node (sm6) at (-0.08,8.4) [micro_node] {Intel}; 
+    \node (sm7) at (0.08,8.4) [micro_node] {Standalone};
 
     % Internal Flows Column 1
     \draw [glow_arrow] (r1) -- (r2a);
@@ -286,10 +286,10 @@
     \begin{scope}[on background layer]
         \draw [inter_link, bend left=25] (r7) to node[link_label, midway, sloped] {PROVISION SESSION} (l1);
         \draw [inter_link, bend right=25] (u3) to node[link_label, midway, sloped] {WIPE HARDWARE LOCK} (l6);
-        \draw [inter_link, dashed] (c5) to node[link_label, midway] {INJECT KEYS \& PROXY RULES} (px2);
+        \draw [inter_link] (c5) to node[link_label, midway] {INJECT KEYS \& PROXY RULES} (px2);
         \draw [inter_link, bend left=20] (h7) to node[link_label, midway, sloped] {HYDRATE SIDEBAR \& CACHE} (i1);
         \draw [inter_link, bend right=30] (c6) to node[link_label, midway, sloped] {REVOKE ALL SESSIONS} (l5);
-        \draw [inter_link, dashed] (f1) |- node[link_label, near end] {TELEMETRY FEED} (re3);
+        \draw [inter_link] (f1) |- node[link_label, near end] {TELEMETRY FEED} (re3);
         \draw [inter_link, bend right=20] (w5) to node[link_label, near end] {SYNC ANALYTICS} (re2);
     \end{scope}
 
