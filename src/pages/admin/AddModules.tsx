@@ -143,7 +143,7 @@ const AddModules = () => {
   };
 
   const handleAddSub = async (moduleId: string) => {
-    if (process.env.NODE_ENV !== 'production') console.debug('[AddModules] Initiating Sub-module Handshake for:', moduleId, newSub);
+    if (import.meta.env.MODE !== 'production') console.debug('[AddModules] Initiating Sub-module Handshake for:', moduleId, newSub);
     if (!newSub.name) {
       toast.error("Sub-Module Name Required");
       return;
@@ -163,7 +163,7 @@ const AddModules = () => {
         sort_order: subModules.filter(s => s.module_id === moduleId).length
       };
       
-      if (process.env.NODE_ENV !== 'production') console.debug('[AddModules] Pushing Vector Payload:', payload);
+      if (import.meta.env.MODE !== 'production') console.debug('[AddModules] Pushing Vector Payload:', payload);
       
       const { data, error } = await supabase
         .from('sub_modules')
@@ -171,7 +171,7 @@ const AddModules = () => {
         .select();
 
       if (error) {
-        if (process.env.NODE_ENV !== 'production') console.error('[AddModules] Supabase Push Failed:', error);
+        if (import.meta.env.MODE !== 'production') console.error('[AddModules] Supabase Push Failed:', error);
         throw error;
       }
       

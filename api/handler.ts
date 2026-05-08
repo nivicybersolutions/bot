@@ -8,28 +8,49 @@ import Razorpay from 'razorpay';
 // --- HELPERS ---
 
 const validateEnv = (res: VercelResponse) => {
-  const required = [
+  const core = [
     'SUPABASE_URL',
-    'SUPABASE_SERVICE_ROLE_KEY',
-    'GOOGLE_SERVICE_ACCOUNT_KEY',
-    'GOOGLE_DRIVE_FOLDER_ID',
-    'RAZORPAY_KEY_ID',
-    'RAZORPAY_KEY_SECRET'
+    'SUPABASE_SERVICE_ROLE_KEY'
   ];
   
-  const missing = required.filter(key => !process.env[key]);
-  if (missing.length > 0) {
-    console.error(`[CONFIG_ERROR] Missing env vars: ${missing.join(', ')}`);
+  const googleAuth = (
+    (process.env.GOOGLE_SERVICE_ACCOUNT_KEY) || 
+    (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET && process.env.GOOGLE_REFRESH_TOKEN)
+  );
+
+  const missingCore = core.filter(key => !process.env[key]);
+  
+  if (missingCore.length > 0 || !googleAuth) {
+    const missing = [...missingCore];
+    if (!googleAuth) missing.push('GOOGLE_AUTH_CREDENTIALS');
+    
+    console.error(`[CONFIG_ERROR] Missing deployment requirements: ${missing.join(', ')}`);
     res.status(500).json({ 
-      error: 'Missing env vars', 
-      details: `The following required environment variables are missing: ${missing.join(', ')}` 
+      error: 'Deployment configuration missing', 
+      details: `The serverless environment is missing critical variables: ${missing.join(', ')}`,
+      timestamp: new Date().toISOString()
     });
     return false;
   }
   return true;
 };
 
+const handleHealthCheck = (req: VercelRequest, res: VercelResponse) => {
+  return res.status(200).json({
+    status: 'ACTIVE',
+    version: '1.2.0-hardened',
+    environment: process.env.NODE_ENV,
+    features: {
+      supabase: !!process.env.SUPABASE_URL,
+      googleDrive: !!(process.env.GOOGLE_SERVICE_ACCOUNT_KEY || process.env.GOOGLE_REFRESH_TOKEN),
+      razorpay: !!process.env.RAZORPAY_KEY_ID
+    },
+    timestamp: new Date().toISOString()
+  });
+};
+
 const getSupabaseAdmin = () => {
+// ... existing code ...
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) return null;
@@ -1252,8 +1273,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   console.log(`[HANDLER] Normalized Path: ${cleanPath}`);
 
   // Route Mapping - Resilience for Vercel path variations
-  const isPath = (p: string) => cleanPath === p || cleanPath === p.replace('/api', '') || cleanPath.endsWith(p);
+  const isPath = (p: string) => {
+    const pNoApi = p.replace('/api', '');
+    return cleanPath === p || cleanPath === pNoApi || cleanPath.endsWith(p) || cleanPath.endsWith(pNoApi);
+  };
 
+  if (isPath('/api/health') || isPath('/health')) return handleHealthCheck(req, res);
   if (isPath('/api/proxy') || isPath('/api/execute')) return handleProxy(req, res);
   if (isPath('/api/admin/approve-user')) return handleApproveUser(req, res);
   if (isPath('/api/admin/create-user')) return handleCreateUser(req, res);
@@ -1278,10 +1303,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (isPath('/api/referral/validate')) return handleValidateReferralCode(req, res);
   if (isPath('/api/admin/referrals')) return handleAdminReferrals(req, res);
 
-  // Fallback to Express app (if configured in vercel.json, but here as a code fallback)
-  // Note: Since this is a serverless function, we can't easily "fall back" to another file 
-  // without re-exporting it or using a router.
-  // However, for routes like /api/execute, we will handle them in vercel.json.
-  
-  return res.status(404).json({ error: `Route ${cleanPath} not found in central handler.` });
+  return res.status(404).json({ 
+    error: 'ROUTE_NOT_FOUND', 
+    message: `The requested endpoint ${cleanPath} is not registered in the hardened central handler.`,
+    suggestion: 'Verify your vercel.json rewrites or the path spelling.'
+  });
 }
