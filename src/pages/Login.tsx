@@ -102,6 +102,7 @@ const Login = () => {
     if (pendingMfa || authStep !== 'complete') {
       // Partially authenticated session detected, restoring OTP challenge...
       if (!isOtpMode) {
+        console.log("[AUTH_TRACE] Login effect - MFA pending or auth incomplete. Switching to OTP mode.", { authStep, pendingMfa });
         setEmail(user.email || "");
         setIsOtpMode(true);
       }
@@ -110,11 +111,17 @@ const Login = () => {
 
     // All gates passed — safe to navigate exactly once
     const targetRoute = profile?.is_admin ? "/admin" : "/dashboard";
-    console.log("[LOGIN] Secure session detected, promotion authorized to:", targetRoute);
+    console.log("[AUTH_TRACE] Login effect - Authorization authorized to:", targetRoute, {
+      authStep,
+      pendingMfa,
+      hasUser: !!user,
+      hasProfile: !!profile
+    });
     navigate(targetRoute, { replace: true });
 
     // Nuclear fallback — if navigate() is blocked by reflow, force redirect after 2s
     const fallback = setTimeout(() => {
+      console.log("[AUTH_TRACE] Login effect - Nuclear fallback redirect firing to:", targetRoute);
       window.location.replace(targetRoute);
     }, 2000);
 

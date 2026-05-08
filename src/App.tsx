@@ -72,6 +72,7 @@ const ProtectedGuard = ({ children }: { children: React.ReactNode }) => {
   const { user, profile, authLoading, stepLoading, authStep, pendingMfa } = useAuth();
   
   if (authLoading || stepLoading) {
+    console.log("[AUTH_TRACE] ProtectedGuard - Blocking for loading:", { authLoading, stepLoading });
     return (
       <div className="min-h-screen bg-[#050505] flex items-center justify-center font-sans overflow-hidden">
         <GlobalBackground />
@@ -87,6 +88,7 @@ const ProtectedGuard = ({ children }: { children: React.ReactNode }) => {
 
   // Handle case where user is authenticated but profile is still being fetched
   if (user && !profile) {
+    console.log("[AUTH_TRACE] ProtectedGuard - Blocking for profile sync:", { hasUser: !!user, hasProfile: !!profile });
     return (
       <div className="min-h-screen bg-[#050505] flex items-center justify-center">
         <GlobalBackground />
@@ -96,8 +98,16 @@ const ProtectedGuard = ({ children }: { children: React.ReactNode }) => {
   }
   
   if (!user || !profile || pendingMfa || authStep !== 'complete') {
+    console.log("[AUTH_TRACE] ProtectedGuard - Access Denied. Redirecting to login.", {
+      hasUser: !!user,
+      hasProfile: !!profile,
+      pendingMfa,
+      authStep
+    });
     return <Navigate to="/login" replace />;
   }
+  
+  console.log("[AUTH_TRACE] ProtectedGuard - Access Authorized.");
   
   return <>{children}</>;
 };

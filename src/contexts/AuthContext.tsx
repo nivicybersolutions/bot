@@ -85,10 +85,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // --- Auth State Change Handler ---
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
-      console.log(`[AUTH_EVENT] ${event}`, { 
+      console.log(`[AUTH_TRACE] Event: ${event}`, { 
         hasSession: !!session, 
         handshakeActive: handshakeActive.current,
-        currentStep: authStepRef.current 
+        handshakeComplete: handshakeCompleteRef.current,
+        currentStep: authStepRef.current,
+        authLoading,
+        pendingMfa 
       });
 
       try {
@@ -102,6 +105,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
 
         if (session?.user) {
+          // Safety: If we have a valid session and no handshake is active, ensure stepLoading is clear
+          if (!handshakeActive.current && stepLoading) {
+            console.log("[AUTH_TRACE] Safety - Clearing stepLoading in listener.");
+            setStepLoading(false);
+          }
           // PHASE 1: Handle Initial Session Restoration (The Refresh Gate)
           if (event === 'INITIAL_SESSION') {
             const { data: profileCheck } = await supabase
@@ -130,7 +138,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               return;
             }
             if (handshakeActive.current) {
-              console.log("[AUTH] Handshake active. Suppressing listener auto-completion.");
+              console.log("[AUTH_TRACE] Handshake active suppression. Setting session/user and returning.");
               setSession(session);
               setUser(session.user);
               return;
@@ -174,6 +182,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         console.error("[AUTH] Listener Critical Fault:", err);
       } finally {
         setAuthLoading(false);
+        // Safety: If authStep is complete, ensure loading is resolved
+        if (authStepRef.current === 'complete') {
+          setStepLoading(false);
+        }
       }
     });
 
@@ -293,7 +305,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         
         // Handle Token Expiry/Invalidity (403 or specific messages)
         if (error.message.includes('expired') || error.message.includes('invalid') || error.status === 403) {
-          console.warn("[AUTH] Token critical failure. Forcing full reset.");
+          console.warn("[AUTH_TRACE] Token critical failure. Forcing full reset.");
           await supabase.auth.signOut();
           purgeAuthStorage();
           sessionStorage.removeItem('cc_otp_email');
@@ -306,44 +318,45 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw error;
       }
 
-      console.log("[AUTH] Code Verified. Authorizing Session Access...");
+      console.log("[AUTH_TRACE] Code Verified. Authorizing Session Access...");
       
       // SUCCESS — clear MFA flag in DB
       await supabase.rpc('set_pending_mfa', { mfa_value: false });
 
       // PHASE 4: Immediate Profile Hydration & Navigation
-      // We use multiple fallbacks for session/user to prevent "stuck" states
-      const { data: { session: freshSession } } = await supabase.auth.getSession();
-      const sessionToUse = freshSession || session;
+      // Use verifyData directly to avoid redundant getSession() call
+      const sessionToUse = verifyData.session;
       const userToUse = sessionToUse?.user || user;
 
       if (!userToUse) {
-        console.error("[AUTH] Terminal Fault: Identity lost after verification.");
+        console.error("[AUTH_TRACE] Terminal Fault: Identity lost after verification.");
         throw new Error("IDENT_RESOLVE_FAULT: Identity lost after verification.");
       }
 
-      console.log("[AUTH] Syncing final clearance profile for:", userToUse.email);
+      console.log("[AUTH_TRACE] Syncing final clearance profile for:", userToUse.email);
       const { data: finalProfile } = await supabase
         .from('profiles')
         .select('*')
         .eq('id', userToUse.id)
         .maybeSingle();
 
-      // Lock listener and set final state
-      handshakeCompleteRef.current = true;
-      handshakeActive.current = false; 
-      
-      if (sessionToUse) setSession(sessionToUse);
-      setUser(userToUse);
-      setProfile(finalProfile as DatabaseProfile);
-      setPendingMfa(false);
-      setAuthStep('complete');
-
       // Clean up OTP storage
       sessionStorage.removeItem('cc_otp_email');
 
       const targetRoute = finalProfile?.is_admin ? '/admin' : '/dashboard';
-      console.log("[AUTH] HANDSHAKE COMPLETE. REDIRECTING TO:", targetRoute);
+      console.log("[AUTH_TRACE] FINALIZING STATE: authStep=complete, pendingMfa=false, route=", targetRoute);
+      
+      // Set these BEFORE clearing handshakeActive to ensure listener doesn't fight us
+      setProfile(finalProfile as DatabaseProfile);
+      setPendingMfa(false);
+      setAuthStep('complete');
+      if (sessionToUse) setSession(sessionToUse);
+      setUser(userToUse);
+      
+      handshakeCompleteRef.current = true;
+      handshakeActive.current = false; 
+
+      console.log("[AUTH_TRACE] HANDSHAKE COMPLETE. REDIRECTING TO:", targetRoute);
       
       // Hard redirect fallback to ensure we move even if React is sluggish
       setTimeout(() => {
