@@ -6,6 +6,7 @@ import { Shield, Database, Zap, Cpu } from "lucide-react";
 const GlobalLoader = ({ onComplete }: { onComplete: () => void }) => {
   const [progress, setProgress] = useState(0);
   const [status, setStatus] = useState("Initializing Core Node...");
+  const [isLowPower, setIsLowPower] = useState(false);
 
   const statusMessages = [
     "Establishing Secure Handshake...",
@@ -14,6 +15,27 @@ const GlobalLoader = ({ onComplete }: { onComplete: () => void }) => {
     "Synchronizing Database Nodes...",
     "Accessing Cyber Chitragupta Mainframe..."
   ];
+
+  useEffect(() => {
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    const coarsePointer = window.matchMedia?.('(pointer: coarse)');
+    const smallScreen = window.matchMedia?.('(max-width: 768px)');
+    const compute = () => {
+      const reduce = !!reduceMotion?.matches;
+      const coarse = !!coarsePointer?.matches;
+      const small = !!smallScreen?.matches;
+      setIsLowPower(reduce || coarse || small);
+    };
+    compute();
+    reduceMotion?.addEventListener?.('change', compute);
+    coarsePointer?.addEventListener?.('change', compute);
+    smallScreen?.addEventListener?.('change', compute);
+    return () => {
+      reduceMotion?.removeEventListener?.('change', compute);
+      coarsePointer?.removeEventListener?.('change', compute);
+      smallScreen?.removeEventListener?.('change', compute);
+    };
+  }, []);
 
   useEffect(() => {
     const duration = 800;
@@ -57,13 +79,13 @@ const GlobalLoader = ({ onComplete }: { onComplete: () => void }) => {
     <div className="fixed inset-0 z-[9999] bg-black flex flex-col items-center justify-center overflow-hidden">
       {/* 🌌 PARALLAX BACKGROUND LAYERS */}
       <motion.div 
-        animate={{ scale: [1, 1.2, 1], rotate: [0, 5, 0] }}
-        transition={{ duration: 10, repeat: Infinity, ease: "linear" }}
+        animate={isLowPower ? { opacity: 0.15 } : { scale: [1, 1.2, 1], rotate: [0, 5, 0] }}
+        transition={isLowPower ? { duration: 0.2 } : { duration: 10, repeat: Infinity, ease: "linear" }}
         className="absolute inset-0 opacity-20 pointer-events-none"
       >
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,_var(--tw-gradient-stops))] from-primary/20 via-transparent to-transparent blur-3xl" />
         <div className="grid grid-cols-12 grid-rows-12 h-screen w-screen opacity-10">
-          {Array.from({ length: 144 }).map((_, i) => (
+          {Array.from({ length: isLowPower ? 48 : 144 }).map((_, i) => (
             <div key={i} className="border-[0.5px] border-primary/20" />
           ))}
         </div>
@@ -130,12 +152,12 @@ const GlobalLoader = ({ onComplete }: { onComplete: () => void }) => {
 
       {/* DEPTH EFFECT DATA STREAMS */}
       <div className="absolute inset-0 pointer-events-none opacity-30">
-         {Array.from({ length: 20 }).map((_, i) => (
+         {Array.from({ length: isLowPower ? 8 : 20 }).map((_, i) => (
            <motion.div 
              key={i}
              initial={{ y: -100, x: Math.random() * 100 + "%", opacity: 0 }}
              animate={{ y: "110vh", opacity: [0, 1, 0] }}
-             transition={{ duration: Math.random() * 2 + 1, repeat: Infinity, delay: Math.random() * 2 }}
+             transition={{ duration: Math.random() * (isLowPower ? 2 : 2) + (isLowPower ? 2.2 : 1), repeat: Infinity, delay: Math.random() * (isLowPower ? 3 : 2) }}
              className="absolute w-[1px] h-20 bg-gradient-to-b from-transparent via-primary to-transparent"
            />
          ))}

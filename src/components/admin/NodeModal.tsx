@@ -231,7 +231,7 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
             animate={{ opacity: 1 }} 
             exit={{ opacity: 0 }}
             onClick={onClose}
-            className="absolute inset-0 bg-black/80 backdrop-blur-sm"
+            className="absolute inset-0 bg-black/55 backdrop-blur-[2px]"
           />
           <motion.div 
             initial={{ opacity: 0, scale: 0.95, y: 20 }}
@@ -240,43 +240,50 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
             role="dialog"
             aria-modal="true"
             aria-labelledby="nodeModalTitle"
-            className="relative w-full max-w-2xl max-h-[90vh] flex flex-col bg-[#0d0d12] border border-white/10 rounded-[2.5rem] shadow-2xl overflow-hidden"
+            className="relative w-full max-w-2xl max-h-[90svh] flex flex-col bg-[#0b0b0f] border border-white/10 rounded-2xl shadow-[0_30px_80px_rgba(0,0,0,0.65)] overflow-hidden"
           >
-            <div className="p-8 border-b border-white/5 flex-shrink-0 flex items-center justify-between bg-white/[0.02]">
+            <div className="px-5 py-4 sm:px-6 sm:py-5 border-b border-white/5 flex-shrink-0 flex items-center justify-between bg-white/[0.02]">
               <div className="flex items-center gap-4">
-                <div className="w-12 h-12 rounded-2xl bg-primary/10 flex items-center justify-center border border-primary/20">
-                  <Zap className="w-6 h-6 text-primary" />
+                <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center border border-primary/20">
+                  <Zap className="w-5 h-5 text-primary" />
                 </div>
                 <div>
-                  <h2 id="nodeModalTitle" className="text-xl font-black text-white uppercase tracking-tight">
-                    UNIVERSAL HANDSHAKE
+                  <h2 id="nodeModalTitle" className="text-base sm:text-lg font-bold text-white tracking-tight">
+                    Add API Node
                   </h2>
-                  <p className="text-[10px] text-muted-foreground uppercase font-black tracking-[0.3em] opacity-40">Neural Matrix Ingestion</p>
+                  <p className="text-[11px] text-muted-foreground opacity-70">
+                    Paste a URL or key, pick module/action, then save.
+                  </p>
                 </div>
               </div>
-              <button onClick={onClose} className="p-3 rounded-xl hover:bg-white/5 text-muted-foreground hover:text-white transition-all">
-                <X size={20} />
+              <button
+                onClick={onClose}
+                className="p-2 rounded-lg hover:bg-white/5 text-muted-foreground hover:text-white transition-all"
+                aria-label="Close"
+                type="button"
+              >
+                <X size={18} />
               </button>
             </div>
 
-            <form id="node-modal-form" onSubmit={handleSubmit} onPaste={handleGlobalPaste} className="p-8 space-y-8 flex-1 overflow-y-auto no-scrollbar">
+            <form id="node-modal-form" onSubmit={handleSubmit} onPaste={handleGlobalPaste} className="px-5 py-5 sm:px-6 sm:py-6 space-y-5 flex-1 overflow-y-auto no-scrollbar">
               {error && (
-                <div className="p-4 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 text-xs font-bold uppercase tracking-widest animate-in fade-in slide-in-from-top-1">
-                  Handshake Failed: {error}
+                <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-red-300 text-xs font-semibold">
+                  {error}
                 </div>
               )}
               
               {/* TABS */}
-              <div className="flex bg-black/40 border border-white/5 rounded-xl p-1">
+              <div className="flex bg-black/30 border border-white/10 rounded-xl p-1">
                 {['AUTO', 'URL', 'KEY', 'CODE'].map(tab => (
                   <button
                     key={tab}
                     type="button"
                     onClick={() => setActiveTab(tab)}
-                    className={`flex-1 py-2.5 text-[9px] font-black uppercase tracking-widest rounded-lg transition-all ${
+                    className={`flex-1 py-2 text-[11px] font-semibold rounded-lg transition-all ${
                       activeTab === tab 
-                        ? 'bg-white text-black shadow-lg' 
-                        : 'text-white/40 hover:text-white hover:bg-white/5'
+                        ? 'bg-white/10 text-white ring-1 ring-white/10' 
+                        : 'text-white/60 hover:text-white hover:bg-white/5'
                     }`}
                   >
                     {tab}
@@ -286,10 +293,10 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
 
               {/* MAGIC INGESTION AREA */}
               <div className="space-y-2">
-                <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Matrix Ingestion Vector</label>
+                <label className="text-[12px] font-semibold text-white/80 ml-1">Paste URL / API key / code</label>
                 <textarea 
-                  className="w-full h-24 bg-[#0a0a0a] border border-white/5 rounded-xl p-4 text-xs font-mono text-white placeholder:text-white/20 focus:ring-1 focus:ring-primary/50 focus:border-primary/50 transition-all outline-none resize-none"
-                  placeholder="PASTE URL, API KEY, OR CODE SNIPPET..."
+                  className="w-full h-24 bg-[#0a0a0a] border border-white/10 rounded-xl p-3 text-[12px] font-mono text-white placeholder:text-white/25 focus:ring-1 focus:ring-primary/40 focus:border-primary/40 transition-all outline-none resize-none"
+                  placeholder="Paste here…"
                   value={matrixIngestionVector}
                   onChange={e => setMatrixIngestionVector(e.target.value)}
                   onPaste={(e) => {

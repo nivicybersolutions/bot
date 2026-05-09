@@ -449,13 +449,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setStepLoading(false);
 
       console.log("[AUTH_TRACE] verifyOtp - HANDSHAKE COMPLETE. REDIRECTING...");
-      
-      // Hard redirect fallback - keep lock active until redirect to be safe
-      setTimeout(() => {
-        console.log("[AUTH_TRACE] verifyOtp - Releasing handshake lock and executing redirect.");
-        handshakeActive.current = false; 
-        window.location.replace(targetRoute);
-      }, 100);
+
+      // IMPORTANT: Avoid hard redirects (window.location.replace) because they cause
+      // a full page reload + brief blank screen. Use client-side navigation instead.
+      handshakeActive.current = false;
+      navigate(targetRoute, { replace: true });
       
     } catch (err: any) {
       console.error("[AUTH_TRACE] verifyOtp - Fatal Error:", err);

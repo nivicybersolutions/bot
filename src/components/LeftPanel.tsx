@@ -141,7 +141,7 @@ export function LeftPanel() {
 
   if (authLoading) {
     return (
-      <div className="w-[200px] flex-shrink-0 flex flex-col gap-3 h-full">
+      <div className="w-full md:w-[200px] flex-shrink-0 flex flex-col gap-3 h-full">
         {/* Logo Skeleton */}
         <Skeleton className="glass-panel flex-shrink-0 rounded-[1rem] px-4 py-3 h-[48px] w-full bg-white/5" />
         
@@ -164,7 +164,7 @@ export function LeftPanel() {
   }
 
   return (
-    <div className="w-[200px] flex-shrink-0 flex flex-col gap-3 h-full">
+    <div className="w-full md:w-[200px] flex-shrink-0 flex flex-col gap-3 h-full">
       {/* Logo / brand pill */}
       <div className="glass-panel rounded-2xl px-2 py-1 flex items-center justify-center overflow-visible">
         <img src={logo} alt="Cyber Chitragupta" className="w-[88px] h-[88px] object-contain drop-shadow-[0_0_15px_rgba(255,255,255,0.2)]" />

@@ -136,7 +136,7 @@ export function RightPanel() {
 
   if (isLoading || authLoading) {
     return (
-      <div className="w-[220px] flex-shrink-0 flex flex-col gap-3 h-full">
+      <div className="w-full lg:w-[220px] flex-shrink-0 flex flex-col gap-3 h-full">
         {/* User Card Skeleton */}
         <div className="glass-panel flex-shrink-0 rounded-[1.5rem] p-3 flex flex-col gap-3">
           <div className="flex gap-2.5">
@@ -172,7 +172,7 @@ export function RightPanel() {
   }
 
   return (
-    <div className="w-[220px] flex-shrink-0 flex flex-col gap-3 h-full">
+    <div className="w-full lg:w-[220px] flex-shrink-0 flex flex-col gap-3 h-full">
       {/* User / credits card */}
       <div className="glass-panel rounded-2xl p-3">
         <div className="flex items-center gap-2.5 mb-3">

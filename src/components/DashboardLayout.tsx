@@ -468,7 +468,8 @@ export function DashboardLayout() {
   
   const outerPadding = (isImmersive || isMinimal) ? 'p-0' : 'p-2 md:p-4 lg:p-6';
   const maxWidth = (isImmersive || isMinimal) ? 'max-w-none rounded-none' : isCompact ? 'max-w-[1080px]' : 'max-w-[1600px]';
-  const heightClass = (isImmersive || isMinimal) ? 'h-full min-h-screen' : 'h-[92vh]';
+  // Use `svh` on mobile to avoid address-bar layout jumps
+  const heightClass = (isImmersive || isMinimal) ? 'h-full min-h-[100svh]' : 'min-h-[100svh] md:h-[92vh]';
   const borderRadius = isImmersive ? 'rounded-[4rem]' : isMinimal ? 'rounded-none' : 'rounded-[3rem]';
   
   // Immersive Canvas: Elevated Floating Intelligence
@@ -505,22 +506,31 @@ export function DashboardLayout() {
               animate={{ opacity: 1 }} 
               exit={{ opacity: 0 }} 
               onClick={() => setIsLeftOpen(false)} 
-              className="absolute inset-0 bg-black/60 backdrop-blur-sm z-[150] md:hidden rounded-[2rem]" 
+              className="absolute inset-0 bg-gradient-to-b from-black/60 via-black/40 to-black/70 backdrop-blur-sm z-[150] md:hidden rounded-[2rem]" 
+            />
+          )}
+        </AnimatePresence>
+
+        {/* Mobile Right Panel Overlay */}
+        <AnimatePresence>
+          {isRightOpen && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setIsRightOpen(false)}
+              className="absolute inset-0 bg-gradient-to-b from-black/60 via-black/40 to-black/70 backdrop-blur-sm z-[150] lg:hidden rounded-[2rem]"
             />
           )}
         </AnimatePresence>
 
         {/* Sidebar Navigation */}
-        <div className={`absolute inset-y-0 left-0 z-[200] w-[200px] transform transition-all duration-500 ease-[0.22, 1, 0.36, 1] bg-black/90 backdrop-blur-3xl md:bg-transparent md:backdrop-blur-none md:relative md:transform-none md:flex h-full border-r border-white/5 md:border-none ${isLeftOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}`}>
+        <div className={`absolute inset-y-0 left-0 z-[200] w-[80vw] max-w-[340px] transform transition-all duration-500 ease-[0.22, 1, 0.36, 1] md:bg-transparent md:backdrop-blur-none md:relative md:transform-none md:flex md:w-[200px] md:max-w-none h-full md:border-none ${isLeftOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}
+          bg-gradient-to-b from-[#0b0b0b]/85 via-[#070707]/70 to-[#000000]/80 backdrop-blur-3xl border-r border-white/10
+          rounded-r-[2.25rem] shadow-[0_30px_80px_rgba(0,0,0,0.8)] ring-1 ring-white/5 p-3
+        `}>
           <div className="w-full relative h-full flex flex-col">
             <LeftPanel />
-            {/* Mobile Close Button - Enhanced */}
-            <button 
-              onClick={() => setIsLeftOpen(false)} 
-              className="md:hidden absolute top-6 -right-5 w-10 h-10 bg-primary/20 border border-primary/20 backdrop-blur-xl rounded-full text-primary flex items-center justify-center shadow-[0_0_20px_rgba(var(--primary),0.2)]"
-            >
-              <ChevronRight className="w-5 h-5 rotate-180" />
-            </button>
           </div>
         </div>
 
@@ -627,6 +637,18 @@ export function DashboardLayout() {
                 </div>
 
                 <div className="flex items-center gap-2 pr-2 relative">
+                  {/* Mobile quick access to right panel */}
+                  {!(isCompact || isMinimal) && (
+                    <button
+                      onClick={() => setIsRightOpen(true)}
+                      className="lg:hidden p-2 rounded-xl hover:bg-white/10 text-foreground flex-shrink-0 transition-all active:scale-90"
+                      aria-label="Open right panel"
+                      type="button"
+                    >
+                      <LayoutGrid className="w-5 h-5" />
+                    </button>
+                  )}
+
                   <button 
                     id="notification-bell-btn"
                     onClick={() => setIsNotificationsOpen(!isNotificationsOpen)} 
@@ -732,16 +754,9 @@ export function DashboardLayout() {
         </div>
 
         {!(isCompact || isMinimal) && (
-          <div className={`absolute inset-y-0 right-0 z-50 transform transition-transform duration-300 ease-in-out bg-background/90 backdrop-blur-xl lg:bg-transparent lg:backdrop-blur-none lg:relative lg:transform-none lg:flex h-full ${isImmersive ? 'p-0' : 'p-3 lg:p-0'} ${isRightOpen ? 'translate-x-0' : 'translate-x-full lg:translate-x-0'}`}>
+          <div className={`absolute inset-y-0 right-0 z-[200] w-[80vw] max-w-[360px] transform transition-transform duration-300 ease-in-out bg-background/90 backdrop-blur-xl lg:bg-transparent lg:backdrop-blur-none lg:relative lg:transform-none lg:flex lg:w-auto lg:max-w-none h-full ${isImmersive ? 'p-0' : 'p-3 lg:p-0'} ${isRightOpen ? 'translate-x-0' : 'translate-x-full lg:translate-x-0'}`}>
             <div className="relative h-full flex flex-col">
                <RightPanel />
-               {/* Mobile Close Button - Enhanced */}
-               <button 
-                 onClick={() => setIsRightOpen(false)} 
-                 className="lg:hidden absolute top-6 -left-5 w-10 h-10 bg-primary/20 border border-primary/20 backdrop-blur-xl rounded-full text-primary flex items-center justify-center shadow-[0_0_20px_rgba(var(--primary),0.2)]"
-               >
-                 <ChevronRight className="w-5 h-5" />
-               </button>
             </div>
           </div>
         )}

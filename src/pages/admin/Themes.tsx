@@ -23,7 +23,17 @@ const PRESETS: Theme[] = [
   { name: 'Toxic Foundry', background: '#070b02', primary: '#84cc16', secondary: '#0e1704', text: '#d9f99d', bgType: 'pattern', bgPattern: hexPattern, layout: 'standard' },
   { name: 'Solar Flare', background: '#120400', primary: '#f97316', secondary: '#240800', text: '#ffedd5', bgType: 'solid', layout: 'immersive' },
   { name: 'Silver Ghost', background: '#080808', primary: '#94a3b8', secondary: '#111111', text: '#e2e8f0', bgType: 'gradient', layout: 'minimal' },
-  { name: 'Abyssal Red', background: '#0a0002', primary: '#be123c', secondary: '#1a0005', text: '#ffe4e6', bgType: 'pattern', bgPattern: circuitPattern, layout: 'standard' }
+  { name: 'Abyssal Red', background: '#0a0002', primary: '#be123c', secondary: '#1a0005', text: '#ffe4e6', bgType: 'pattern', bgPattern: circuitPattern, layout: 'standard' },
+
+  // --- New presets (more variety + mobile-friendly layouts) ---
+  { name: 'Cobalt Ops', background: '#020617', primary: '#38bdf8', secondary: '#0b1226', text: '#e2e8f0', bgType: 'gradient', layout: 'standard' },
+  { name: 'Matrix Green', background: '#000000', primary: '#22c55e', secondary: '#001a08', text: '#dcfce7', bgType: 'pattern', bgPattern: gridPattern, layout: 'compact' },
+  { name: 'Rose Quartz', background: '#0b0610', primary: '#fb7185', secondary: '#14071d', text: '#ffe4e6', bgType: 'gradient', layout: 'immersive' },
+  { name: 'Arctic Terminal', background: '#05080e', primary: '#a5f3fc', secondary: '#0b1220', text: '#ecfeff', bgType: 'solid', layout: 'minimal' },
+  { name: 'Violet Circuit', background: '#070312', primary: '#c084fc', secondary: '#120629', text: '#f3e8ff', bgType: 'pattern', bgPattern: circuitPattern, layout: 'standard' },
+  { name: 'Sandstorm', background: '#0b0a05', primary: '#facc15', secondary: '#15130a', text: '#fef9c3', bgType: 'gradient', layout: 'compact' },
+  { name: 'Aurora Teal', background: '#001014', primary: '#2dd4bf', secondary: '#001c1f', text: '#ccfbf1', bgType: 'gradient', layout: 'immersive' },
+  { name: 'Monochrome Pro', background: '#050505', primary: '#ffffff', secondary: '#0f0f0f', text: '#f5f5f5', bgType: 'solid', layout: 'standard' }
 ];
 
 const PATTERNS = [

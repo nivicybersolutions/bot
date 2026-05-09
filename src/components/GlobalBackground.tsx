@@ -1,6 +1,60 @@
 import LightRays from './LightRays/LightRays';
+import { useEffect, useMemo, useState } from 'react';
 
 const GlobalBackground = () => {
+  const [isLowPower, setIsLowPower] = useState(false);
+
+  useEffect(() => {
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    const coarsePointer = window.matchMedia?.('(pointer: coarse)');
+    const smallScreen = window.matchMedia?.('(max-width: 768px)');
+
+    const compute = () => {
+      const reduce = !!reduceMotion?.matches;
+      const coarse = !!coarsePointer?.matches;
+      const small = !!smallScreen?.matches;
+      // Mobile devices and/or reduced motion: trim heavy background effects
+      setIsLowPower(reduce || coarse || small);
+    };
+
+    compute();
+    reduceMotion?.addEventListener?.('change', compute);
+    coarsePointer?.addEventListener?.('change', compute);
+    smallScreen?.addEventListener?.('change', compute);
+    return () => {
+      reduceMotion?.removeEventListener?.('change', compute);
+      coarsePointer?.removeEventListener?.('change', compute);
+      smallScreen?.removeEventListener?.('change', compute);
+    };
+  }, []);
+
+  const raysProps = useMemo(() => {
+    if (!isLowPower) {
+      return {
+        followMouse: true,
+        raysSpeed: 1.6,
+        noiseAmount: 0.09,
+        distortion: 0,
+        saturation: 0.7,
+        lightSpread: 1.5,
+        rayLength: 3,
+        fadeDistance: 2,
+      };
+    }
+
+    // Low power: smoother + less GPU work
+    return {
+      followMouse: false,
+      raysSpeed: 0.9,
+      noiseAmount: 0.04,
+      distortion: 0,
+      saturation: 0.55,
+      lightSpread: 1.2,
+      rayLength: 2,
+      fadeDistance: 1.5,
+    };
+  }, [isLowPower]);
+
   return (
     <div style={{ 
       position: 'fixed', 
@@ -18,16 +72,16 @@ const GlobalBackground = () => {
       <LightRays
         raysOrigin="top-center"
         raysColor="#ffffff"
-        raysSpeed={1.6}
-        lightSpread={1.5}
-        rayLength={3}
-        followMouse={true}
+        raysSpeed={raysProps.raysSpeed}
+        lightSpread={raysProps.lightSpread}
+        rayLength={raysProps.rayLength}
+        followMouse={raysProps.followMouse}
         mouseInfluence={0}
-        noiseAmount={0.09}
-        distortion={0}
+        noiseAmount={raysProps.noiseAmount}
+        distortion={raysProps.distortion}
         pulsating={false}
-        fadeDistance={2}
-        saturation={0.7}
+        fadeDistance={raysProps.fadeDistance}
+        saturation={raysProps.saturation}
       />
     </div>
   );

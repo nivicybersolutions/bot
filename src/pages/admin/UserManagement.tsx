@@ -301,6 +301,119 @@ const UserManagement = () => {
             </tbody>
           </table>
         </div>
+
+        {/* Mobile list view */}
+        <div className="md:hidden">
+          {isLoading ? (
+            <div className="py-16 flex items-center justify-center">
+              <CyberLoader label="Synchronizing Identity Matrix..." />
+            </div>
+          ) : items.filter(u =>
+              u.full_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+              u.email?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+              u.id?.toLowerCase().includes(searchTerm.toLowerCase())
+            ).length === 0 ? (
+            <div className="py-16 text-center opacity-40 font-black uppercase tracking-[0.4em] text-[10px] px-6">
+              {searchTerm ? 'No matches found in this sector' : 'Zero Subjects Found'}
+            </div>
+          ) : (
+            <div className="p-3 space-y-3">
+              {items.filter(u =>
+                  u.full_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                  u.email?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                  u.id?.toLowerCase().includes(searchTerm.toLowerCase())
+                ).map((u: any, i: number) => (
+                <motion.div
+                  key={u.id}
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: i * 0.02 }}
+                  className="rounded-2xl border border-white/10 bg-white/[0.02] p-4"
+                >
+                  <div className="flex items-start gap-3">
+                    <div className="w-10 h-10 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center flex-shrink-0">
+                      <User className="w-4 h-4 text-primary" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[11px] font-black text-white uppercase truncate">{u.full_name || 'Unknown'}</p>
+                      <p className="text-[10px] text-muted-foreground truncate">{u.email || u.id}</p>
+                      <div className="flex flex-wrap items-center gap-2 mt-2">
+                        <span className="text-[9px] px-2.5 py-1 rounded-full font-black uppercase border border-primary/20 text-primary bg-primary/5">
+                          {activeTab === 'admins' ? "L3 - Master Admin" : u.level === 3 ? "L3 - Master Admin" : u.level === 2 ? "L2 - Special Officer" : "L1 - Field Agent"}
+                        </span>
+                        <span className={`text-[9px] px-2.5 py-1 rounded-full font-black uppercase border ${
+                          u.status === "active"
+                            ? "bg-success/10 text-success border-success/20"
+                            : "bg-warning/10 text-warning border-warning/20"
+                        }`}>
+                          {u.status || 'Verified'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      <button
+                        onClick={() => navigate(`/admin/dossier/${u.id}`)}
+                        className="p-2 rounded-xl hover:bg-primary/15 text-primary transition-all active:scale-95"
+                        aria-label="View dossier"
+                        type="button"
+                      >
+                        <Eye className="w-4 h-4" />
+                      </button>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <button
+                            className="p-2 rounded-xl hover:bg-white/10 text-muted-foreground transition-all active:scale-95"
+                            aria-label="Actions"
+                            type="button"
+                          >
+                            <MoreVertical className="w-4 h-4" />
+                          </button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="bg-card/95 backdrop-blur-3xl border-white/10 rounded-2xl p-2">
+                          <DropdownMenuItem className="text-[10px] font-bold text-success p-2 uppercase" onClick={() => handleUpdateStatus(u.id, 'active')}>
+                            <UserCheck className="w-3.5 h-3.5 mr-2" /> Approve
+                          </DropdownMenuItem>
+                          {(activeTab === 'admins' || u.level === 3) ? (
+                            <>
+                              <DropdownMenuItem className="text-[10px] font-bold text-warning p-2 uppercase" onClick={() => handleUpdateLevel(u, 2)}>
+                                <Shield className="w-3.5 h-3.5 mr-2" /> Demote to L2
+                              </DropdownMenuItem>
+                              <DropdownMenuItem className="text-[10px] font-bold text-warning p-2 uppercase" onClick={() => handleUpdateLevel(u, 1)}>
+                                <Shield className="w-3.5 h-3.5 mr-2" /> Demote to L1
+                              </DropdownMenuItem>
+                            </>
+                          ) : u.level === 2 ? (
+                            <>
+                              <DropdownMenuItem className="text-[10px] font-bold text-success p-2 uppercase" onClick={() => handleUpdateLevel(u, 3)}>
+                                <ShieldCheck className="w-3.5 h-3.5 mr-2" /> Promote to L3
+                              </DropdownMenuItem>
+                              <DropdownMenuItem className="text-[10px] font-bold text-warning p-2 uppercase" onClick={() => handleUpdateLevel(u, 1)}>
+                                <Shield className="w-3.5 h-3.5 mr-2" /> Demote to L1
+                              </DropdownMenuItem>
+                            </>
+                          ) : (
+                            <>
+                              <DropdownMenuItem className="text-[10px] font-bold text-primary p-2 uppercase" onClick={() => handleUpdateLevel(u, 2)}>
+                                <ShieldCheck className="w-3.5 h-3.5 mr-2" /> Promote to L2
+                              </DropdownMenuItem>
+                              <DropdownMenuItem className="text-[10px] font-bold text-success p-2 uppercase" onClick={() => handleUpdateLevel(u, 3)}>
+                                <ShieldCheck className="w-3.5 h-3.5 mr-2" /> Promote to L3
+                              </DropdownMenuItem>
+                            </>
+                          )}
+                          <DropdownMenuItem className="text-[10px] font-bold text-destructive p-2 uppercase" onClick={() => handleDeleteEntry(u.id, u.full_name)}>
+                            <Trash2 className="w-3.5 h-3.5 mr-2" /> Purge
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </div>
+                  </div>
+                </motion.div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
       <AnimatePresence>

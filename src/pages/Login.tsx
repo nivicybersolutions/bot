@@ -118,14 +118,6 @@ const Login = () => {
       hasProfile: !!profile
     });
     navigate(targetRoute, { replace: true });
-
-    // Nuclear fallback — if navigate() is blocked by reflow, force redirect after 2s
-    const fallback = setTimeout(() => {
-      console.log("[AUTH_TRACE] Login effect - Nuclear fallback redirect firing to:", targetRoute);
-      window.location.replace(targetRoute);
-    }, 2000);
-
-    return () => clearTimeout(fallback);
   }, [user, profile, pendingMfa, authStep, authLoading, navigate, isOtpMode]);
 
 
