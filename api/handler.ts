@@ -580,8 +580,9 @@ async function handleCreateUser(req: VercelRequest, res: VercelResponse) {
       }
     }
 
-    // 2. Logic: If Admin-Created OR Forensic Role, bypass pending queue
-    if (role === 'digital_forensic' || isAdminCreation) {
+    // 2. Logic: Admin-authenticated requests can bypass pending queue.
+    // Role (including digital_forensic/L3) must NOT implicitly grant admin privileges.
+    if (isAdminCreation) {
       console.log(`[CREATE] Admin-initiated bypass for: ${email}`);
 
       // Try checking existing profiles first
@@ -618,28 +619,28 @@ async function handleCreateUser(req: VercelRequest, res: VercelResponse) {
         full_name, 
         email, 
         phone: phone || '', 
-        role: role || 'digital_forensic', 
-        level: level || (role === 'digital_forensic' ? 3 : 1), 
+        role: role || 'student', 
+        level: level || 1, 
         status: 'active', 
         credits: 0,
         ncs_id: ncs_id || null, 
         id_proof_url: id_proof_url || null, 
         id_proof_drive_id: id_proof_drive_id || null,
-        is_admin: role === 'digital_forensic',
-        department: department || (role === 'digital_forensic' ? 'L3' : 'GLOBAL HUB')
+        is_admin: req.body.isAdminAction === true,
+        department: department || 'GLOBAL HUB'
       }, { onConflict: 'id' });
       if (profErr) {
         console.error(`[CREATE] Profile Map Fault:`, profErr);
         throw profErr;
       }
 
-      if (role === 'digital_forensic') {
+      if (req.body.isAdminAction === true) {
         const { error: adminErr } = await supabase.from('admins').upsert({ 
           id: userId, 
           full_name, 
           email, 
           phone: phone || null,
-          department: department || 'L3'
+          department: department || `L${resolvedLevel}`
         }, { onConflict: 'id' });
         if (adminErr) throw adminErr;
       }

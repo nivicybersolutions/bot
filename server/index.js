@@ -375,9 +375,7 @@ app.post('/api/admin/approve-user', async (req, res) => {
     let targetLevel = (pending.level != null && !Number.isNaN(Number(pending.level)))
       ? Math.min(3, Math.max(1, parseInt(pending.level, 10)))
       : 1;
-    if (pending.role === 'digital_forensic') {
-      targetLevel = 3;
-    } else if (pending.department && String(pending.department).match(/^L[1-3]$/i)) {
+    if (pending.department && String(pending.department).match(/^L[1-3]$/i)) {
       targetLevel = levelMap[String(pending.department).toUpperCase()] || targetLevel;
     }
 
@@ -421,18 +419,8 @@ app.post('/api/admin/approve-user', async (req, res) => {
 
     if (profErr) throw profErr;
 
-    // 5. If Admin role, synchronize Admins table
-    if (pending.role === 'digital_forensic' || (pending.department && String(pending.department).match(/^L[1-3]$/i))) {
-      await supabaseAdmin.from('admins').upsert({
-        id: userId,
-        full_name: pending.full_name,
-        email: pending.email,
-        phone: pending.phone || '',
-        department: (pending.department && String(pending.department).match(/^L[1-3]$/i))
-          ? String(pending.department).toUpperCase()
-          : `L${targetLevel}`
-      }, { onConflict: 'id' });
-    }
+    // 5. Do not auto-grant admin access from user registration approvals.
+    // Admin rows are created only by explicit admin-creation flows.
 
     // 6. Cleanup Pending Entry
     await supabaseAdmin.from('pending_registrations').delete().eq('id', pendingId);
