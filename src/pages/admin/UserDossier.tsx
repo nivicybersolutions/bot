@@ -23,6 +23,7 @@ interface UserProfile {
   status: string;
   created_at?: string | null;
   id_proof_url?: string;
+  id_proof_drive_id?: string;
   last_login?: string;
   credits?: number;
 }
@@ -107,6 +108,28 @@ const UserDossier = () => {
       }
 
       if (!finalProfile) throw new Error("User Profile Matrix Not Found.");
+
+      // Auto-recover registration proof from Drive if profile metadata is missing.
+      if (!finalProfile.id_proof_url && finalProfile.email && finalProfile.id) {
+        try {
+          const recoverRes = await fetch('/api/admin/resolve-verification-doc', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: finalProfile.email, userId: finalProfile.id })
+          });
+          const recoverData = await recoverRes.json().catch(() => ({}));
+          if (recoverRes.ok && recoverData?.link) {
+            finalProfile = {
+              ...finalProfile,
+              id_proof_url: recoverData.link,
+              id_proof_drive_id: recoverData.fileId || finalProfile.id_proof_drive_id
+            };
+          }
+        } catch (recoverErr) {
+          console.warn('[UserDossier] verification recovery warning:', recoverErr);
+        }
+      }
+
       setUser(finalProfile);
 
       if (hError) console.error(hError);
@@ -325,6 +348,13 @@ const UserDossier = () => {
                const proofUrl = user.id_proof_url || '';
                const hasVerificationMetadata = !!(proofUrl || user.id_proof_drive_id);
                const hasOpenableUrl = !!proofUrl && !proofUrl.startsWith('MANUAL_REVIEW_REQUIRED:');
+               const isGoogleDrive = hasOpenableUrl && proofUrl.includes('drive.google.com');
+               const isImage = hasOpenableUrl && !isGoogleDrive && /\.(jpg|jpeg|png|gif|webp|bmp|svg)($|\?)/i.test(proofUrl);
+               const previewUrl = isGoogleDrive
+                 ? proofUrl.replace('/view', '/preview').replace('?usp=drivesdk', '')
+                 : hasOpenableUrl
+                   ? `https://docs.google.com/gview?url=${encodeURIComponent(proofUrl)}&embedded=true`
+                   : '';
 
                if (!hasVerificationMetadata) {
                  return (
@@ -347,18 +377,36 @@ const UserDossier = () => {
                }
 
                return (
-                 <a
-                   href={proofUrl}
-                   target="_blank"
-                   rel="noreferrer"
-                   className="flex items-center justify-between p-4 bg-primary/5 hover:bg-primary/10 rounded-2xl border border-primary/20 transition-all group/link"
-                 >
-                   <div className="flex items-center gap-3">
-                     <ShieldCheck className="w-4 h-4 text-primary" />
-                     <span className="text-[10px] font-black text-primary uppercase">Proof Metadata Logged</span>
+                 <div className="space-y-3">
+                   <div className="rounded-2xl overflow-hidden border border-primary/20 bg-black/40">
+                     <div className="p-3 border-b border-white/10 flex items-center justify-between bg-primary/5">
+                       <div className="flex items-center gap-2">
+                         <ShieldCheck className="w-4 h-4 text-primary" />
+                         <span className="text-[10px] font-black text-primary uppercase">Verification Document</span>
+                       </div>
+                       <a
+                         href={proofUrl}
+                         target="_blank"
+                         rel="noreferrer"
+                         className="inline-flex items-center gap-1.5 text-[9px] font-black uppercase text-primary hover:text-primary/80"
+                       >
+                         Open <ExternalLink className="w-3 h-3" />
+                       </a>
+                     </div>
+                     <div className="min-h-[220px] bg-black/40 flex items-center justify-center">
+                       {isImage ? (
+                         <img src={proofUrl} alt="Verification document" className="w-full max-h-[320px] object-contain" />
+                       ) : (
+                         <iframe
+                           key={proofUrl}
+                           src={previewUrl}
+                           title="Verification Document Preview"
+                           className="w-full h-[320px] border-0 bg-white"
+                         />
+                       )}
+                     </div>
                    </div>
-                   <ArrowLeft className="w-4 h-4 text-primary rotate-180 group-hover/link:translate-x-1 transition-transform" />
-                 </a>
+                 </div>
                );
              })()}
           </div>

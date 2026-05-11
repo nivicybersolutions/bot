@@ -927,6 +927,115 @@ async function handleUploadVerification(req: VercelRequest, res: VercelResponse)
   }
 }
 
+async function handleResolveVerificationDoc(req: VercelRequest, res: VercelResponse) {
+  const supabaseAdmin = getSupabaseAdmin();
+  if (!supabaseAdmin) return res.status(500).json({ error: 'Missing env vars' });
+
+  const { email, userId } = req.body || {};
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  if (!normalizedEmail) return res.status(400).json({ error: 'Missing email' });
+
+  try {
+    // If profile already has proof metadata, return it directly.
+    const { data: existingProfile, error: profileReadErr } = await supabaseAdmin
+      .from('profiles')
+      .select('id, id_proof_url, id_proof_drive_id')
+      .eq('id', userId)
+      .maybeSingle();
+    if (profileReadErr) {
+      console.warn('[RESOLVE_VERIFICATION_DOC] profile read warning:', profileReadErr.message);
+    }
+    if (existingProfile?.id_proof_url) {
+      return res.status(200).json({
+        success: true,
+        link: existingProfile.id_proof_url,
+        fileId: existingProfile.id_proof_drive_id || null,
+        source: 'profile'
+      });
+    }
+
+    const googleCredsRaw = process.env.GOOGLE_SERVICE_ACCOUNT_KEY;
+    const clientId = process.env.GOOGLE_CLIENT_ID;
+    const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+    const refreshToken = process.env.GOOGLE_REFRESH_TOKEN;
+    const folderId = process.env.GOOGLE_DRIVE_FOLDER_ID;
+    const hasGoogleAuth = !!(googleCredsRaw || (clientId && clientSecret && refreshToken));
+    if (!hasGoogleAuth) {
+      return res.status(200).json({ success: false, error: 'GOOGLE_DRIVE_NOT_CONFIGURED' });
+    }
+
+    let auth;
+    if (clientId && clientSecret && refreshToken) {
+      const oauth2Client = new google.auth.OAuth2(clientId, clientSecret);
+      oauth2Client.setCredentials({ refresh_token: refreshToken });
+      auth = oauth2Client;
+    } else {
+      const creds = safeAuthParse(googleCredsRaw);
+      auth = new google.auth.JWT({
+        email: creds.client_email,
+        key: creds.private_key.replace(/\\n/g, '\n'),
+        scopes: ['https://www.googleapis.com/auth/drive.readonly']
+      });
+      await auth.authorize();
+    }
+
+    const drive = google.drive({ version: 'v3', auth });
+    const emailPrefix = normalizedEmail.split('@')[0];
+    const escapedPrefix = emailPrefix.replace(/'/g, "\\'");
+    const folderFilter = folderId ? ` and '${folderId}' in parents` : '';
+    const q = `trashed = false and name contains '${escapedPrefix}'${folderFilter}`;
+
+    const driveList = await drive.files.list({
+      q,
+      orderBy: 'createdTime desc',
+      pageSize: 25,
+      fields: 'files(id, name, webViewLink, createdTime)'
+    });
+
+    const files = driveList.data.files || [];
+    const bestMatch = files[0];
+    if (!bestMatch?.id) {
+      return res.status(200).json({ success: false, error: 'NO_DRIVE_FILE_MATCH' });
+    }
+
+    const resolvedLink = bestMatch.webViewLink || `https://drive.google.com/file/d/${bestMatch.id}/view`;
+    const { data: updatedProfiles, error: profileUpdateErr } = await supabaseAdmin
+      .from('profiles')
+      .update({ id_proof_url: resolvedLink, id_proof_drive_id: bestMatch.id })
+      .eq('id', userId)
+      .select('id');
+
+    if (profileUpdateErr) {
+      console.error('[RESOLVE_VERIFICATION_DOC] profile update failed:', profileUpdateErr.message);
+      return res.status(200).json({
+        success: true,
+        link: resolvedLink,
+        fileId: bestMatch.id,
+        dbWarning: profileUpdateErr.message
+      });
+    }
+
+    if (!updatedProfiles || updatedProfiles.length === 0) {
+      return res.status(200).json({
+        success: true,
+        link: resolvedLink,
+        fileId: bestMatch.id,
+        dbWarning: 'Profile row not found for the provided userId.'
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      link: resolvedLink,
+      fileId: bestMatch.id,
+      source: 'drive_recovery'
+    });
+  } catch (err: any) {
+    console.error('[RESOLVE_VERIFICATION_DOC] Terminal error:', err?.message || err);
+    return res.status(500).json({ error: err?.message || 'Recovery failed' });
+  }
+}
+
 async function handleUnbindingApproved(req: VercelRequest, res: VercelResponse) {
   const { requestId, userId } = req.body;
   const supabase = getSupabaseAdmin();
@@ -1408,6 +1517,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (isPath('/api/admin/reports-stats')) return handleReportsStats(req, res);
   if (isPath('/api/admin/system-logs')) return handleSystemLogs(req, res);
   if (isPath('/api/admin/upload-verification')) return handleUploadVerification(req, res);
+  if (isPath('/api/admin/resolve-verification-doc')) return handleResolveVerificationDoc(req, res);
   if (isPath('/api/admin/unbinding/approved')) return handleUnbindingApproved(req, res);
   if (isPath('/api/admin/unbinding/rejected')) return handleUnbindingRejected(req, res);
   if (isPath('/api/admin/unbinding/request')) return handleUnbindingRequest(req, res);
