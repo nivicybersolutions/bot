@@ -79,7 +79,7 @@ export function LeftPanel() {
         let dynamicModules: NavItem[] = [];
         if (data && data.length > 0) {
            dynamicModules = data.map(m => ({
-             id: m.id,
+             id: m.access_key || m.id,
              icon_name: m.icon_name,
              label: m.label,
              path: m.path,

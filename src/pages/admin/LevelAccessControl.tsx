@@ -84,6 +84,7 @@ const LevelAccessControl = () => {
 
           return {
             ...m,
+            access_key: (m as any).access_key || m.id,
             title: m.label || m.id,
             desc: m.description || m.desc || `Dynamic Architecture Vector: ${m.id}`,
             subModules,
@@ -105,7 +106,7 @@ const LevelAccessControl = () => {
 
         const defaults: Record<string, boolean> = {};
         combined.forEach(mod => {
-          defaults[mod.id] = true;
+          defaults[mod.access_key || mod.id] = true;
           mod.subModules.forEach((sub: any) => {
             defaults[sub.access_key || sub.id] = true;
           });
@@ -233,7 +234,8 @@ const LevelAccessControl = () => {
            
            <div className="space-y-4">
              {dynamicModules.map((section) => {
-               const isEnabled = accessState[section.id] ?? true;
+               const sectionKey = section.access_key || section.id;
+               const isEnabled = accessState[sectionKey] ?? true;
                const isExpanded = expandedSection === section.id;
                
                return (
@@ -256,7 +258,7 @@ const LevelAccessControl = () => {
                           <div onClick={(e) => e.stopPropagation()}>
                              <Switch 
                                checked={isEnabled} 
-                               onCheckedChange={(c) => handleToggle(section.id, c, section.title)} 
+                               onCheckedChange={(c) => handleToggle(sectionKey, c, section.title)} 
                              />
                           </div>
                           <div className="w-8 h-8 rounded-full border border-white/10 flex items-center justify-center bg-black/40 text-muted-foreground">
