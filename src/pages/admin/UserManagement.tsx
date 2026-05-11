@@ -29,7 +29,7 @@ const UserManagement = () => {
   const [searchTerm, setSearchTerm] = useState("");
   
   // FORM STATES
-  const [newUser, setNewUser] = useState({ full_name: "", email: "", phone: "", password: "", role: "student", level: 1, department: "L1" });
+  const [newUser, setNewUser] = useState({ full_name: "", email: "", phone: "", password: "", role: "student", level: 3, department: "Intelligence Wing" });
   const [newAdmin, setNewAdmin] = useState({ full_name: "", email: "", phone: "", password: "", department: "L3" });
 
   const { data: userData, isLoading, error: queryError, refetch } = useQuery({
@@ -53,12 +53,23 @@ const UserManagement = () => {
   const handleUpdateLevel = async (user: any, newLevel: number) => {
     try {
       if (newLevel === 3) {
-        await supabase.from('profiles').update({ role: 'digital_forensic', level: 3 }).eq('id', user.id);
-        toast.success(`${user.full_name} set to Forensic (L3).`);
+        const { error } = await supabase.from('admins').insert([{ 
+          id: user.id, 
+          full_name: user.full_name,
+          email: user.email,
+          phone: user.phone || null,
+          department: 'L3'
+        }]);
+        if (error && error.code !== '23505') throw error;
+
+        await supabase.from('profiles').update({ role: 'digital_forensic', level: 3, is_admin: true }).eq('id', user.id);
+        toast.success(`${user.full_name} promoted to Master Admin (L3).`);
       } else {
+        await supabase.from('admins').delete().eq('id', user.id);
         await supabase.from('profiles').update({ 
           role: 'student', 
-          level: newLevel
+          level: newLevel, 
+          is_admin: false 
         }).eq('id', user.id);
 
         toast.success(`${user.full_name} set to Level ${newLevel}.`);
@@ -120,7 +131,7 @@ const UserManagement = () => {
       if (!response.ok) throw new Error("Failed to create user.");
       toast.success(`Subject Registered: ${newUser.full_name}`);
       setIsModalOpen(false);
-      setNewUser({ full_name: "", email: "", phone: "", password: "", role: "student", level: 1, department: "L1" });
+      setNewUser({ full_name: "", email: "", phone: "", password: "", role: "student", level: 3, department: "Intelligence Wing" });
       fetchData();
     } catch (err: any) {
       toast.error(err.message || "Registration failed.");
@@ -140,7 +151,7 @@ const UserManagement = () => {
       const response = await fetch('/api/admin/create-user', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session?.access_token}` },
-        body: JSON.stringify({ ...newAdmin, email: newAdmin.email, password: newAdmin.password, full_name: newAdmin.full_name, phone: newAdmin.phone, role: 'digital_forensic', level: selectedLevel, isAdminAction: true })
+        body: JSON.stringify({ ...newAdmin, email: newAdmin.email, password: newAdmin.password, full_name: newAdmin.full_name, phone: newAdmin.phone, role: 'digital_forensic', level: selectedLevel })
       });
       if (!response.ok) throw new Error("Failed to create admin.");
       toast.success(`Master Authority Established: ${newAdmin.full_name}`);
@@ -236,7 +247,7 @@ const UserManagement = () => {
                         </div>
                     </td>
                     <td className="px-6 py-4 text-[10px] text-primary uppercase font-bold tracking-widest">
-                      {activeTab === 'admins' ? `Admin • ${(u.department || 'L1').toUpperCase?.() || 'L1'}` : u.level === 3 ? "L3 - Forensic" : u.level === 2 ? "L2 - Specialist" : "L1 - Member"}
+                      {activeTab === 'admins' ? "L3 - Master Admin" : u.level === 3 ? "L3 - Master Admin" : u.level === 2 ? "L2 - Special Officer" : "L1 - Field Agent"}
                     </td>
                     <td className="px-6 py-4">
                       <span className={`text-[9px] px-2.5 py-1 rounded-full font-black uppercase border ${u.status === "active" ? "bg-success/10 text-success border-success/20" : "bg-warning/10 text-warning border-warning/20"}`}>
@@ -328,7 +339,7 @@ const UserManagement = () => {
                       <p className="text-[10px] text-muted-foreground truncate">{u.email || u.id}</p>
                       <div className="flex flex-wrap items-center gap-2 mt-2">
                         <span className="text-[9px] px-2.5 py-1 rounded-full font-black uppercase border border-primary/20 text-primary bg-primary/5">
-                          {activeTab === 'admins' ? `Admin • ${(u.department || 'L1').toUpperCase?.() || 'L1'}` : u.level === 3 ? "L3 - Forensic" : u.level === 2 ? "L2 - Specialist" : "L1 - Member"}
+                          {activeTab === 'admins' ? "L3 - Master Admin" : u.level === 3 ? "L3 - Master Admin" : u.level === 2 ? "L2 - Special Officer" : "L1 - Field Agent"}
                         </span>
                         <span className={`text-[9px] px-2.5 py-1 rounded-full font-black uppercase border ${
                           u.status === "active"
@@ -521,9 +532,9 @@ const UserManagement = () => {
                                         onChange={(e) => setNewUser({...newUser, level: parseInt(e.target.value)})}
                                         className="w-full bg-white/[0.03] border border-white/10 rounded-2xl pl-14 pr-10 py-5 text-[10px] font-black uppercase tracking-widest text-primary outline-none focus:border-primary/40 focus:bg-primary/[0.02] transition-all appearance-none cursor-pointer"
                                      >
-                                        <option value={1} className="bg-[#050505]">Member (L1)</option>
-                                        <option value={2} className="bg-[#050505]">Specialist (L2)</option>
-                                        <option value={3} className="bg-[#050505]">Forensic (L3)</option>
+                                        <option value={1} className="bg-[#050505]">Field Agent (L1)</option>
+                                        <option value={2} className="bg-[#050505]">Special Officer (L2)</option>
+                                        <option value={3} className="bg-[#050505]">Master Admin (L3)</option>
                                      </select>
                                      <div className="absolute right-5 top-1/2 -translate-y-1/2 pointer-events-none">
                                         <ChevronRight className="w-4 h-4 text-muted-foreground rotate-90" />

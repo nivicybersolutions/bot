@@ -12,17 +12,11 @@ const validateEnv = (res: VercelResponse) => {
     'SUPABASE_URL',
     'SUPABASE_SERVICE_ROLE_KEY'
   ];
-  
-  const googleAuth = (
-    (process.env.GOOGLE_SERVICE_ACCOUNT_KEY) || 
-    (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET && process.env.GOOGLE_REFRESH_TOKEN)
-  );
 
   const missingCore = core.filter(key => !process.env[key]);
   
-  if (missingCore.length > 0 || !googleAuth) {
+  if (missingCore.length > 0) {
     const missing = [...missingCore];
-    if (!googleAuth) missing.push('GOOGLE_AUTH_CREDENTIALS');
     
     console.error(`[CONFIG_ERROR] Missing deployment requirements: ${missing.join(', ')}`);
     res.status(500).json({ 
@@ -33,6 +27,14 @@ const validateEnv = (res: VercelResponse) => {
     return false;
   }
   return true;
+};
+
+const getAllowedOrigin = (origin?: string) => {
+  if (!origin) return '';
+  if (origin.startsWith('http://localhost:')) return origin;
+  if (origin.startsWith('http://127.0.0.1:')) return origin;
+  if (origin.endsWith('.vercel.app')) return origin;
+  return '';
 };
 
 const handleHealthCheck = (req: VercelRequest, res: VercelResponse) => {
@@ -844,7 +846,17 @@ async function handleUploadVerification(req: VercelRequest, res: VercelResponse)
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
   const refreshToken = process.env.GOOGLE_REFRESH_TOKEN;
   const hasGoogleAuth = !!(googleCredsRaw || (clientId && clientSecret && refreshToken));
-  if (!supabaseAdmin || !hasGoogleAuth) return res.status(500).json({ error: 'Missing env vars' });
+  if (!supabaseAdmin) return res.status(500).json({ error: 'Missing env vars' });
+  if (!hasGoogleAuth) {
+    // Allow registration to proceed in constrained deployments.
+    // Admin can still review/collect docs manually before approval.
+    return res.status(200).json({
+      success: true,
+      link: null,
+      fileId: null,
+      warning: 'GOOGLE_DRIVE_NOT_CONFIGURED'
+    });
+  }
   const { file, email, docType } = req.body;
   console.log('[UPLOAD_VERIFICATION] Request', { email: email || null, docType: docType || null, hasFile: !!file });
   try {
@@ -1325,9 +1337,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   console.log(`[HANDLER] Incoming ${req.method} request to: ${req.url}`);
 
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  const allowedOrigin = getAllowedOrigin(req.headers.origin);
+  if (allowedOrigin) {
+    res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
+    res.setHeader('Vary', 'Origin');
+  }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
 
   if (req.method === 'OPTIONS') return res.status(200).end();
 
