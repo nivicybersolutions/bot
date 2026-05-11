@@ -459,23 +459,37 @@ app.post('/api/admin/delete-user', async (req, res) => {
     const { userId } = req.body;
     if (!userId) return res.status(400).json({ error: 'Identity ID required' });
 
-    try {
-      const { error: authError } = await supabaseAdmin.auth.admin.deleteUser(userId);
-      if (authError) {
-        console.warn('[SERVER] Safe deleteUser auth notice:', authError.message);
-      }
-    } catch (e) {
-      console.warn('[SERVER] Auth deleteUser error ignored:', e.message);
+    console.log(`[SERVER] Initializing Global Purge for: ${userId}`);
+
+    // 1. Clear dependent data first (Foreign Keys)
+    // Table dependencies: search_history, payments, credit_transactions, audit_logs, referrals
+    await Promise.all([
+      supabaseAdmin.from('credit_transactions').delete().eq('user_id', userId),
+      supabaseAdmin.from('payments').delete().eq('user_id', userId),
+      supabaseAdmin.from('search_history').delete().eq('user_id', userId),
+      supabaseAdmin.from('audit_logs').delete().eq('user_id', userId),
+      supabaseAdmin.from('referrals').delete().or(`referrer_user_id.eq.${userId},referred_user_id.eq.${userId}`),
+      supabaseAdmin.from('devices').delete().eq('user_id', userId),
+      supabaseAdmin.from('unbinding_requests').delete().eq('user_id', userId)
+    ]);
+
+    // 2. Clear primary application tables
+    await supabaseAdmin.from('admins').delete().eq('id', userId);
+    await supabaseAdmin.from('profiles').delete().eq('id', userId);
+
+    // 3. Delete from Auth (Admin API)
+    // We do this last because profiles/admins have FKs to auth.users
+    const { error: authError } = await supabaseAdmin.auth.admin.deleteUser(userId);
+    if (authError) {
+      console.warn('[SERVER] Auth deleteUser notice:', authError.message);
+      // Even if auth delete fails (e.g. user already gone), we consider the app-level purge a success if profiles are gone
     }
 
-    await supabaseAdmin.from('profiles').delete().eq('id', userId);
-    await supabaseAdmin.from('admins').delete().eq('id', userId);
-
-    return res.status(200).json({ success: true, message: 'Identity Purged' });
+    console.log(`[SERVER] Purge Complete: ${userId}`);
+    return res.status(200).json({ success: true, message: 'Identity Purged from Matrix' });
   } catch (err) {
     console.error('[SERVER] Purge Global Fault:', err.message);
-
-    return res.status(500).json({ error: 'Internal Matrix Error' });
+    return res.status(500).json({ error: `Purge Failed: ${err.message}` });
   }
 });
 
@@ -1406,6 +1420,102 @@ app.post('/api/register-vector', async (req, res) => {
     return res.status(201).json({ success: true, nodeId: data.id });
   } catch (err) {
     return res.status(500).json({ error: err.message });
+  }
+});
+
+// --- VERIFICATION SYNC LOGIC ---
+
+const safeAuthParse = (str) => {
+  if (!str) return null;
+  try {
+    const cleaned = str.trim().replace(/^['"]|['"]$/g, '');
+    const parsed = JSON.parse(cleaned);
+    if (typeof parsed === 'string') return safeAuthParse(parsed);
+    return parsed;
+  } catch (e) {
+    try { return JSON.parse(str); } catch { return null; }
+  }
+};
+
+app.post('/api/admin/resolve-verification-doc', async (req, res) => {
+  const { email, userId } = req.body || {};
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  if (!normalizedEmail || !userId) return res.status(400).json({ error: 'Missing email or userId' });
+
+  try {
+    const googleCredsRaw = process.env.GOOGLE_SERVICE_ACCOUNT_KEY;
+    const clientId = process.env.GOOGLE_CLIENT_ID;
+    const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+    const refreshToken = process.env.GOOGLE_REFRESH_TOKEN;
+    const folderId = process.env.GOOGLE_DRIVE_FOLDER_ID;
+    const hasGoogleAuth = !!(googleCredsRaw || (clientId && clientSecret && refreshToken));
+
+    if (!hasGoogleAuth) {
+      return res.status(200).json({ success: false, error: 'GOOGLE_DRIVE_NOT_CONFIGURED' });
+    }
+
+    let auth;
+    if (clientId && clientSecret && refreshToken) {
+      const oauth2Client = new google.auth.OAuth2(clientId, clientSecret);
+      oauth2Client.setCredentials({ refresh_token: refreshToken });
+      auth = oauth2Client;
+    } else {
+      const creds = safeAuthParse(googleCredsRaw);
+      if (!creds) throw new Error('MALFORMED_GOOGLE_CREDENTIALS');
+      auth = new google.auth.JWT({
+        email: creds.client_email,
+        key: creds.private_key.replace(/\\n/g, '\n'),
+        scopes: ['https://www.googleapis.com/auth/drive.readonly']
+      });
+      await auth.authorize();
+    }
+
+    const drive = google.drive({ version: 'v3', auth });
+    
+    // 🔍 PHASE 1: SEARCH FOR ACTIVE FILE
+    const emailPrefix = normalizedEmail.split('@')[0];
+    const escapedPrefix = emailPrefix.replace(/'/g, "\\'");
+    const folderFilter = folderId ? ` and '${folderId}' in parents` : '';
+    const q = `trashed = false and name contains '${escapedPrefix}'${folderFilter}`;
+
+    const driveList = await drive.files.list({
+      q,
+      orderBy: 'createdTime desc',
+      pageSize: 5,
+      fields: 'files(id, name, webViewLink, createdTime)'
+    });
+
+    const files = driveList.data.files || [];
+    const bestMatch = files[0];
+
+    // 🕵️ PHASE 2: SYNC WITH DATABASE
+    if (!bestMatch?.id) {
+      console.log(`[RESOLVE_SYNC] No active file found for ${normalizedEmail}. Purging stale metadata...`);
+      await supabaseAdmin
+        .from('profiles')
+        .update({ id_proof_url: null, id_proof_drive_id: null })
+        .eq('id', userId);
+      
+      return res.status(200).json({ success: false, error: 'NO_DRIVE_FILE_MATCH', cleared: true });
+    }
+
+    const resolvedLink = bestMatch.webViewLink || `https://drive.google.com/file/d/${bestMatch.id}/view`;
+    
+    // Update profile with the verified link
+    await supabaseAdmin
+      .from('profiles')
+      .update({ id_proof_url: resolvedLink, id_proof_drive_id: bestMatch.id })
+      .eq('id', userId);
+
+    return res.status(200).json({
+      success: true,
+      link: resolvedLink,
+      fileId: bestMatch.id,
+      source: 'drive_sync_verified'
+    });
+  } catch (err) {
+    console.error('[RESOLVE_VERIFICATION_DOC] Terminal error:', err.message);
+    return res.status(500).json({ error: err.message || 'Verification sync failed' });
   }
 });
 

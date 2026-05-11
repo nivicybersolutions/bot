@@ -109,24 +109,32 @@ const UserDossier = () => {
 
       if (!finalProfile) throw new Error("User Profile Matrix Not Found.");
 
-      // Auto-recover registration proof from Drive if profile metadata is missing.
-      if (!finalProfile.id_proof_url && finalProfile.email && finalProfile.id) {
+      // 🔐 REAL-TIME VERIFICATION SYNC: Always verify against Drive to ensure if a file is deleted there, it disappears here.
+      if (finalProfile.email && finalProfile.id) {
         try {
-          const recoverRes = await fetch('/api/admin/resolve-verification-doc', {
+          const syncRes = await fetch('/api/admin/resolve-verification-doc', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ email: finalProfile.email, userId: finalProfile.id })
           });
-          const recoverData = await recoverRes.json().catch(() => ({}));
-          if (recoverRes.ok && recoverData?.link) {
+          const syncData = await syncRes.json().catch(() => ({}));
+          
+          if (syncRes.ok && syncData?.link) {
             finalProfile = {
               ...finalProfile,
-              id_proof_url: recoverData.link,
-              id_proof_drive_id: recoverData.fileId || finalProfile.id_proof_drive_id
+              id_proof_url: syncData.link,
+              id_proof_drive_id: syncData.fileId || finalProfile.id_proof_drive_id
+            };
+          } else if (syncData?.cleared) {
+            // Document was deleted from Drive and purged from DB
+            finalProfile = {
+              ...finalProfile,
+              id_proof_url: undefined,
+              id_proof_drive_id: undefined
             };
           }
-        } catch (recoverErr) {
-          console.warn('[UserDossier] verification recovery warning:', recoverErr);
+        } catch (syncErr) {
+          console.warn('[UserDossier] real-time verification sync warning:', syncErr);
         }
       }
 
@@ -343,67 +351,91 @@ const UserDossier = () => {
           </div>
 
           <div className="pt-4">
-             <label className="text-[9px] font-black text-muted-foreground uppercase tracking-widest block mb-4">Identity Verification</label>
+             <label className="text-[9px] font-black text-muted-foreground uppercase tracking-widest block mb-4 flex items-center gap-2">
+                <ShieldCheck className="w-3 h-3 text-primary/60" /> Identity Verification Matrix
+             </label>
              {(() => {
                const proofUrl = user.id_proof_url || '';
                const hasVerificationMetadata = !!(proofUrl || user.id_proof_drive_id);
                const hasOpenableUrl = !!proofUrl && !proofUrl.startsWith('MANUAL_REVIEW_REQUIRED:');
                const isGoogleDrive = hasOpenableUrl && proofUrl.includes('drive.google.com');
                const isImage = hasOpenableUrl && !isGoogleDrive && /\.(jpg|jpeg|png|gif|webp|bmp|svg)($|\?)/i.test(proofUrl);
-               const previewUrl = isGoogleDrive
+               
+               // For Google Drive, we want the "preview" link format for the iframe
+               const previewUrl = isGoogleDrive 
                  ? proofUrl.replace('/view', '/preview').replace('?usp=drivesdk', '')
-                 : hasOpenableUrl
+                 : hasOpenableUrl 
                    ? `https://docs.google.com/gview?url=${encodeURIComponent(proofUrl)}&embedded=true`
                    : '';
 
                if (!hasVerificationMetadata) {
                  return (
-                   <div className="flex items-center gap-3 p-4 bg-destructive/5 rounded-2xl border border-destructive/20 opacity-60">
-                     <ShieldAlert className="w-4 h-4 text-destructive" />
-                     <span className="text-[10px] font-black text-destructive uppercase">No Verification Metadata</span>
+                   <div className="flex flex-col items-center justify-center gap-4 p-8 bg-destructive/5 rounded-[2rem] border border-dashed border-destructive/20 opacity-60 group-hover:opacity-100 transition-all">
+                     <ShieldAlert className="w-10 h-10 text-destructive/40" />
+                     <div className="text-center">
+                        <p className="text-[10px] font-black text-destructive uppercase tracking-widest">No Verification Metadata</p>
+                        <p className="text-[8px] text-destructive/60 uppercase font-bold mt-1">Manual Document Probe Required</p>
+                     </div>
                    </div>
                  );
                }
 
                if (!hasOpenableUrl) {
                  return (
-                   <div className="flex items-center justify-between p-4 bg-primary/5 rounded-2xl border border-primary/20">
-                     <div className="flex items-center gap-3">
-                       <ShieldCheck className="w-4 h-4 text-primary" />
-                       <span className="text-[10px] font-black text-primary uppercase">Proof Metadata Logged (Manual Review)</span>
+                   <div className="flex flex-col items-center justify-center gap-4 p-8 bg-primary/5 rounded-[2rem] border border-dashed border-primary/20">
+                     <ShieldCheck className="w-10 h-10 text-primary/40" />
+                     <div className="text-center">
+                        <p className="text-[10px] font-black text-primary uppercase tracking-widest">Proof Metadata Logged</p>
+                        <p className="text-[8px] text-primary/60 uppercase font-bold mt-1">Manual review of secure repository required</p>
                      </div>
                    </div>
                  );
                }
 
                return (
-                 <div className="space-y-3">
-                   <div className="rounded-2xl overflow-hidden border border-primary/20 bg-black/40">
-                     <div className="p-3 border-b border-white/10 flex items-center justify-between bg-primary/5">
-                       <div className="flex items-center gap-2">
-                         <ShieldCheck className="w-4 h-4 text-primary" />
+                 <div className="space-y-4">
+                   <div className="rounded-[2rem] overflow-hidden border border-white/5 bg-black/40 shadow-2xl transition-all hover:border-primary/20">
+                     <div className="p-4 border-b border-white/5 flex items-center justify-between bg-white/[0.02]">
+                       <div className="flex flex-col">
+                         <span className="text-[8px] text-muted-foreground uppercase font-black tracking-widest opacity-40">Intelligence Source</span>
                          <span className="text-[10px] font-black text-primary uppercase">Verification Document</span>
                        </div>
                        <a
                          href={proofUrl}
                          target="_blank"
                          rel="noreferrer"
-                         className="inline-flex items-center gap-1.5 text-[9px] font-black uppercase text-primary hover:text-primary/80"
+                         className="px-4 py-2 bg-primary/10 hover:bg-primary text-primary hover:text-black rounded-xl text-[9px] font-black uppercase tracking-widest transition-all flex items-center gap-2 border border-primary/20"
                        >
-                         Open <ExternalLink className="w-3 h-3" />
+                         Full View <ExternalLink className="w-3 h-3" />
                        </a>
                      </div>
-                     <div className="min-h-[220px] bg-black/40 flex items-center justify-center">
+                     <div className="relative min-h-[350px] bg-black/60 flex items-center justify-center overflow-hidden">
                        {isImage ? (
-                         <img src={proofUrl} alt="Verification document" className="w-full max-h-[320px] object-contain" />
+                         <img 
+                           src={proofUrl} 
+                           alt="Verification document" 
+                           className="w-full max-h-[500px] object-contain p-4 transition-all hover:scale-105" 
+                           onError={(e) => {
+                             (e.target as HTMLImageElement).parentElement!.innerHTML = `
+                               <div class="flex flex-col items-center gap-3 py-16">
+                                 <p class="text-[10px] font-black text-white/40 uppercase tracking-widest">Image Load Failed</p>
+                                 <a href="${proofUrl}" target="_blank" rel="noreferrer" class="px-6 py-2 bg-primary text-black text-[9px] font-black uppercase tracking-widest rounded-xl">Open Original</a>
+                               </div>
+                             `;
+                           }}
+                         />
                        ) : (
                          <iframe
                            key={proofUrl}
                            src={previewUrl}
                            title="Verification Document Preview"
-                           className="w-full h-[320px] border-0 bg-white"
+                           className="w-full h-[450px] border-0 bg-white rounded-b-[1.5rem]"
+                           onLoad={(e) => {
+                             (e.target as HTMLIFrameElement).style.backgroundColor = 'white';
+                           }}
                          />
                        )}
+                       <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/80 to-transparent pointer-events-none" />
                      </div>
                    </div>
                  </div>

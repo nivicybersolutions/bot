@@ -424,6 +424,7 @@ const Login = () => {
       if (step === 2 && role === 'student' && !ncsId) return toast.error("NCS ID Required.");
       if (step === 2 && password.length < 6) return toast.error("6+ characters required passcode.");
       if (step === 2 && !hasAcceptedTerms) return toast.error("Please accept the Terms & Conditions and Refund Policy to proceed.");
+      if (step === 3 && idProof && idProof.size > 5 * 1024 * 1024) return toast.error("File too large. Maximum size is 5MB.");
       setStep(prev => prev + 1);
     };
 
@@ -455,14 +456,14 @@ const Login = () => {
                 {!isOtpMode ? (
                   <form ref={loginFormRef} onSubmit={handleLoginSubmit} className="space-y-6">
                     <div className="space-y-2">
-                      <label htmlFor="login-email" className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Email Matrix</label>
+                      <label htmlFor="login-email" className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Email</label>
                       <div className="relative group">
                         <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
                         <input id="login-email" name="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="mail@mainframe.intel" className="w-full bg-black/60 rounded-2xl pl-12 pr-4 py-4 text-xs text-white placeholder:text-muted-foreground/30 outline-none border border-white/5 focus:border-primary/40 transition-all font-mono" required autoComplete="email" />
                       </div>
                     </div>
                     <div className="space-y-2">
-                      <label htmlFor="login-password" className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Access Passcode</label>
+                      <label htmlFor="login-password" className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Password</label>
                       <div className="relative group">
                         <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
                         <input id="login-password" name="password" type={showPassword ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" className="w-full bg-black/60 rounded-2xl pl-12 pr-12 py-4 text-xs text-white placeholder:text-muted-foreground/30 outline-none border border-white/5 focus:border-primary/40 transition-all font-mono" required autoComplete="current-password" />
@@ -492,7 +493,7 @@ const Login = () => {
                 ) : (
                   <form onSubmit={handleOtpSubmit} className="space-y-6">
                     <div className="space-y-2">
-                      <label htmlFor="otp-input" className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Verification Vector</label>
+                      <label htmlFor="otp-input" className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Verification Code</label>
                       <div className="relative group">
                         <Shield className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-primary animate-pulse" />
                         <input id="otp-input" disabled={!!lockoutTime} name="otp" type="text" maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder={lockoutTime ? lockoutCountdown : "0 0 0 0 0 0"} className="w-full bg-black/60 rounded-2xl pl-12 pr-4 py-4 text-center text-xl font-black text-primary tracking-[0.5em] placeholder:text-muted-foreground/20 outline-none border border-primary/20 focus:border-primary/50 transition-all font-mono disabled:opacity-50" required autoFocus />
@@ -561,7 +562,7 @@ const Login = () => {
                   </button>
                   <div className="w-1 h-1 rounded-full bg-white/10" />
                   <button onClick={() => setMode("forgot")} className="text-[9px] font-black text-white/40 hover:text-white transition-colors uppercase tracking-[0.2em]" >
-                    Forgot Passcode
+                    Forgot Password
                   </button>
                 </div>
               </motion.div>
@@ -569,7 +570,7 @@ const Login = () => {
               <motion.div key="forgot" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-6" >
                 <form onSubmit={handleForgotPassword} className="space-y-5">
                   <div className="space-y-2">
-                    <label className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Identity Matrix (Email)</label>
+                    <label className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Identity (Email)</label>
                     <div className="relative group">
                       <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
                       <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="mail@mainframe.intel" className="w-full bg-black/60 rounded-2xl pl-12 pr-4 py-4 text-xs text-white placeholder:text-muted-foreground/30 outline-none border border-white/5 focus:border-primary/40 transition-all font-mono" required />
@@ -587,14 +588,14 @@ const Login = () => {
               <motion.div key="reset" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-6" >
                 <form onSubmit={handleUpdatePassword} className="space-y-5">
                   <div className="space-y-2">
-                    <label className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">New Access Passcode</label>
+                    <label className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">New Password</label>
                     <div className="relative group">
                       <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
                       <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" className="w-full bg-black/60 rounded-2xl pl-12 pr-4 py-4 text-xs text-white placeholder:text-muted-foreground/30 outline-none border border-white/5 focus:border-primary/40 transition-all font-mono" required />
                     </div>
                   </div>
                   <motion.button whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }} type="submit" disabled={stepLoading} className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] flex items-center justify-center gap-3 shadow-[0_0_30px_rgba(182,230,206,0.2)] disabled:opacity-50" >
-                    {stepLoading ? <RefreshCcw className="w-4 h-4 animate-spin" /> : "Update Passcode"}
+                    {stepLoading ? <RefreshCcw className="w-4 h-4 animate-spin" /> : "Update Password"}
                   </motion.button>
                 </form>
               </motion.div>
@@ -616,7 +617,7 @@ const Login = () => {
                        </div>
                     </div>
                     <div className="space-y-2">
-                       <label htmlFor="reg-email" className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Email Matrix</label>
+                       <label htmlFor="reg-email" className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Email</label>
                        <div className="relative group">
                          <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
                          <input id="reg-email" name="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="mail@node.intel" className="w-full bg-black/60 rounded-2xl pl-12 pr-4 py-4 text-xs text-white placeholder:text-muted-foreground/30 outline-none border border-white/5 focus:border-primary/40 transition-all font-mono" required />
@@ -711,7 +712,7 @@ const Login = () => {
                         </label>
                       </div>
 
-                         <label className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Security Passcode</label>
+                         <label className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Security Password</label>
                         <div className="relative group">
                           <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
                           <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" className="w-full bg-black/60 rounded-2xl pl-12 pr-4 py-4 text-xs text-white outline-none border border-white/5 focus:border-primary/40 transition-all font-mono" required />
@@ -723,18 +724,38 @@ const Login = () => {
                 {step === 3 && (
                   <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} className="space-y-4" >
                     <label className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Identification Dossier</label>
-                    <div className={`w-full bg-black/60 rounded-2xl border-2 border-dashed transition-all flex flex-col items-center justify-center p-8 gap-3 relative ${idProof ? "border-primary/40 bg-primary/5" : "border-white/5 hover:border-white/10"}`}>
-                       <Upload className={`w-8 h-8 ${idProof ? "text-primary" : "text-muted-foreground"}`} />
-                       <p className="text-[9px] font-black text-muted-foreground uppercase tracking-widest text-center">
-                         {idProof ? idProof.name : "Upload Government ID"}
-                       </p>
+                    <div className={`w-full bg-black/60 rounded-2xl border-2 border-dashed transition-all flex flex-col items-center justify-center p-8 gap-3 relative ${idProof ? (idProof.size > 5 * 1024 * 1024 ? "border-red-500/40 bg-red-500/5" : "border-primary/40 bg-primary/5") : "border-white/5 hover:border-white/10"}`}>
+                       <Upload className={`w-8 h-8 ${idProof ? (idProof.size > 5 * 1024 * 1024 ? "text-red-500" : "text-primary") : "text-muted-foreground"}`} />
+                       <div className="text-center space-y-1">
+                         <p className={`text-[9px] font-black uppercase tracking-widest ${idProof?.size && idProof.size > 5 * 1024 * 1024 ? "text-red-500" : "text-muted-foreground"}`}>
+                           {idProof ? idProof.name : "Upload Government ID"}
+                         </p>
+                         {idProof && (
+                           <p className={`text-[8px] font-bold uppercase tracking-tighter ${idProof.size > 5 * 1024 * 1024 ? "text-red-400" : "text-white/40"}`}>
+                             SIZE: {(idProof.size / (1024 * 1024)).toFixed(2)} MB 
+                             {idProof.size > 5 * 1024 * 1024 && " — EXCEEDS LIMIT"}
+                           </p>
+                         )}
+                       </div>
                        <input 
                          type="file" 
-                         onChange={(e) => setIdProof(e.target.files?.[0] || null)} 
+                         accept=".pdf,.jpg,.jpeg,.png"
+                         onChange={(e) => {
+                           const file = e.target.files?.[0] || null;
+                           if (file && file.size > 5 * 1024 * 1024) {
+                             toast.error("File exceeds 5MB security limit.");
+                           }
+                           setIdProof(file);
+                         }} 
                          className="absolute inset-0 opacity-0 cursor-pointer" 
                          title="" 
                        />
                     </div>
+                    {idProof && idProof.size > 5 * 1024 * 1024 && (
+                      <div className="p-2 bg-red-500/10 border border-red-500/20 rounded-xl text-center">
+                        <p className="text-[8px] text-red-500 font-black uppercase tracking-widest">Payload Violation: File too large</p>
+                      </div>
+                    )}
                     <p className="text-[8px] text-white/20 uppercase tracking-[0.2em] text-center">MAX SIZE: 5MB | PDF, JPG, PNG</p>
                    </motion.div>
                 )}

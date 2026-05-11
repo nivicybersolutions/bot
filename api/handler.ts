@@ -933,33 +933,16 @@ async function handleResolveVerificationDoc(req: VercelRequest, res: VercelRespo
 
   const { email, userId } = req.body || {};
   const normalizedEmail = String(email || '').trim().toLowerCase();
-  if (!normalizedEmail) return res.status(400).json({ error: 'Missing email' });
+  if (!normalizedEmail || !userId) return res.status(400).json({ error: 'Missing email or userId' });
 
   try {
-    // If profile already has proof metadata, return it directly.
-    const { data: existingProfile, error: profileReadErr } = await supabaseAdmin
-      .from('profiles')
-      .select('id, id_proof_url, id_proof_drive_id')
-      .eq('id', userId)
-      .maybeSingle();
-    if (profileReadErr) {
-      console.warn('[RESOLVE_VERIFICATION_DOC] profile read warning:', profileReadErr.message);
-    }
-    if (existingProfile?.id_proof_url) {
-      return res.status(200).json({
-        success: true,
-        link: existingProfile.id_proof_url,
-        fileId: existingProfile.id_proof_drive_id || null,
-        source: 'profile'
-      });
-    }
-
     const googleCredsRaw = process.env.GOOGLE_SERVICE_ACCOUNT_KEY;
     const clientId = process.env.GOOGLE_CLIENT_ID;
     const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
     const refreshToken = process.env.GOOGLE_REFRESH_TOKEN;
     const folderId = process.env.GOOGLE_DRIVE_FOLDER_ID;
     const hasGoogleAuth = !!(googleCredsRaw || (clientId && clientSecret && refreshToken));
+
     if (!hasGoogleAuth) {
       return res.status(200).json({ success: false, error: 'GOOGLE_DRIVE_NOT_CONFIGURED' });
     }
@@ -980,6 +963,8 @@ async function handleResolveVerificationDoc(req: VercelRequest, res: VercelRespo
     }
 
     const drive = google.drive({ version: 'v3', auth });
+    
+    // 🔍 PHASE 1: SEARCH FOR ACTIVE FILE
     const emailPrefix = normalizedEmail.split('@')[0];
     const escapedPrefix = emailPrefix.replace(/'/g, "\\'");
     const folderFilter = folderId ? ` and '${folderId}' in parents` : '';
@@ -988,51 +973,42 @@ async function handleResolveVerificationDoc(req: VercelRequest, res: VercelRespo
     const driveList = await drive.files.list({
       q,
       orderBy: 'createdTime desc',
-      pageSize: 25,
+      pageSize: 5,
       fields: 'files(id, name, webViewLink, createdTime)'
     });
 
     const files = driveList.data.files || [];
     const bestMatch = files[0];
+
+    // 🕵️ PHASE 2: SYNC WITH DATABASE
     if (!bestMatch?.id) {
-      return res.status(200).json({ success: false, error: 'NO_DRIVE_FILE_MATCH' });
+      console.log(`[RESOLVE_SYNC] No active file found for ${normalizedEmail}. Purging stale metadata...`);
+      // If no file found in Drive, we MUST clear the stale metadata in the database
+      await supabaseAdmin
+        .from('profiles')
+        .update({ id_proof_url: null, id_proof_drive_id: null })
+        .eq('id', userId);
+      
+      return res.status(200).json({ success: false, error: 'NO_DRIVE_FILE_MATCH', cleared: true });
     }
 
     const resolvedLink = bestMatch.webViewLink || `https://drive.google.com/file/d/${bestMatch.id}/view`;
-    const { data: updatedProfiles, error: profileUpdateErr } = await supabaseAdmin
+    
+    // Update profile with the verified link (in case it changed or was recovered)
+    await supabaseAdmin
       .from('profiles')
       .update({ id_proof_url: resolvedLink, id_proof_drive_id: bestMatch.id })
-      .eq('id', userId)
-      .select('id');
-
-    if (profileUpdateErr) {
-      console.error('[RESOLVE_VERIFICATION_DOC] profile update failed:', profileUpdateErr.message);
-      return res.status(200).json({
-        success: true,
-        link: resolvedLink,
-        fileId: bestMatch.id,
-        dbWarning: profileUpdateErr.message
-      });
-    }
-
-    if (!updatedProfiles || updatedProfiles.length === 0) {
-      return res.status(200).json({
-        success: true,
-        link: resolvedLink,
-        fileId: bestMatch.id,
-        dbWarning: 'Profile row not found for the provided userId.'
-      });
-    }
+      .eq('id', userId);
 
     return res.status(200).json({
       success: true,
       link: resolvedLink,
       fileId: bestMatch.id,
-      source: 'drive_recovery'
+      source: 'drive_sync_verified'
     });
   } catch (err: any) {
     console.error('[RESOLVE_VERIFICATION_DOC] Terminal error:', err?.message || err);
-    return res.status(500).json({ error: err?.message || 'Recovery failed' });
+    return res.status(500).json({ error: err?.message || 'Verification sync failed' });
   }
 }
 
