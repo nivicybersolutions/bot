@@ -451,6 +451,15 @@ async function handleApproveUser(req: VercelRequest, res: VercelResponse) {
 
     console.log(`[APPROVE] Identity resolved to UUID: ${userId}. Mapping profile...`);
 
+    const levelMap: Record<string, number> = { L1: 1, L2: 2, L3: 3 };
+    let resolvedLevel = (pData.level != null && !Number.isNaN(Number(pData.level)))
+      ? Math.min(3, Math.max(1, parseInt(String(pData.level), 10)))
+      : 1;
+    if (pData.role === 'digital_forensic') resolvedLevel = 3;
+    else if (pData.department && String(pData.department).match(/^L[1-3]$/i)) {
+      resolvedLevel = levelMap[String(pData.department).toUpperCase()] || resolvedLevel;
+    }
+
     // 3. Upsert Profile
     const { error: profErr } = await supabaseAdmin.from('profiles').upsert({
       id: userId,
@@ -458,7 +467,7 @@ async function handleApproveUser(req: VercelRequest, res: VercelResponse) {
       email: pData.email,
       phone: pData.phone || '',
       role: pData.role || 'student',
-      level: pData.level || 1,
+      level: resolvedLevel,
       status: 'active',
       ncs_id: pData.ncs_id || null,
       id_proof_url: pData.id_proof_url || null,
@@ -538,6 +547,24 @@ async function handleCreateUser(req: VercelRequest, res: VercelResponse) {
   const { email, password, full_name, phone, role, ncs_id, id_proof_url, id_proof_drive_id, level, department, referral_code_used } = req.body;
   if (!email || !password) return res.status(400).json({ error: 'Missing email or password' });
 
+  const resolvedLevel = Number.isFinite(Number(level)) ? Math.min(3, Math.max(1, parseInt(String(level), 10))) : 1;
+  const clearanceLabel = department && /^L[1-3]$/i.test(String(department))
+    ? String(department).toUpperCase()
+    : `L${resolvedLevel}`;
+
+  console.log('[CREATE_USER] Incoming registration', {
+    email,
+    hasPassword: !!password,
+    full_name,
+    phone: phone ? '[set]' : null,
+    role: role || 'student',
+    resolvedLevel,
+    clearanceLabel,
+    hasIdProofUrl: !!id_proof_url,
+    hasIdProofDriveId: !!id_proof_drive_id,
+    referral_code_used: referral_code_used || null
+  });
+
   try {
     // 1. Identify Requester: Is this an Admin creating a user?
     const authHeader = req.headers.authorization;
@@ -594,7 +621,7 @@ async function handleCreateUser(req: VercelRequest, res: VercelResponse) {
         role: role || 'digital_forensic', 
         level: level || (role === 'digital_forensic' ? 3 : 1), 
         status: 'active', 
-        credits: role === 'digital_forensic' ? 1000000 : 100,
+        credits: 0,
         ncs_id: ncs_id || null, 
         id_proof_url: id_proof_url || null, 
         id_proof_drive_id: id_proof_drive_id || null,
@@ -621,25 +648,49 @@ async function handleCreateUser(req: VercelRequest, res: VercelResponse) {
     }
 
     // 3. Logic: Regular Self-Registration goes to Pending queue
-    const { data: pData, error: pError } = await supabase.from('pending_registrations').insert({
-      email, password, full_name, phone, role: role || 'student', level: level || 1,
-      ncs_id: ncs_id || null, id_proof_url: id_proof_url || null, id_proof_drive_id: id_proof_drive_id || null,
-      department: department || 'GLOBAL HUB',
-      referral_code_used: referral_code_used || null
-    }).select().single();
+    const pendingFull = {
+      email,
+      password,
+      full_name,
+      phone,
+      role: role || 'student',
+      level: resolvedLevel,
+      ncs_id: ncs_id || null,
+      id_proof_url: id_proof_url || null,
+      id_proof_drive_id: id_proof_drive_id || null,
+      referral_code_used: referral_code_used || null,
+      department: clearanceLabel
+    };
+
+    let { data: pData, error: pError } = await supabase.from('pending_registrations').insert(pendingFull).select().single();
+
+    if (pError && /department/i.test(pError.message) && /schema cache|column/i.test(pError.message)) {
+      console.warn('[CREATE_USER] Retrying insert without department:', pError.message);
+      const { department: _d, ...noDept } = pendingFull;
+      const retry = await supabase.from('pending_registrations').insert(noDept).select().single();
+      pData = retry.data;
+      pError = retry.error;
+    }
 
     if (pError) {
       if (pError.message?.includes('column "level"')) {
+        console.warn('[CREATE_USER] Retrying minimal insert (no level column):', pError.message);
         const { data: fallbackData, error: fallbackErr } = await supabase.from('pending_registrations').insert({
-          email, password, full_name, phone, role: role || 'student', ncs_id: ncs_id || null, id_proof_url: id_proof_url || null
+          email, password, full_name, phone, role: role || 'student', ncs_id: ncs_id || null, id_proof_url: id_proof_url || null,
+          id_proof_drive_id: id_proof_drive_id || null, referral_code_used: referral_code_used || null
         }).select().single();
-        if (fallbackErr) throw fallbackErr;
+        if (fallbackErr) {
+          console.error('[CREATE_USER] Minimal insert failed:', fallbackErr);
+          throw fallbackErr;
+        }
         return res.status(200).json({ success: true, user: { id: fallbackData?.id, email } });
       }
+      console.error('[CREATE_USER] pending_registrations insert failed:', pError);
       throw pError;
     }
     return res.status(200).json({ success: true, user: { id: pData?.id, email } });
   } catch (err: any) {
+    console.error('[CREATE_USER] Terminal error:', err?.message || err, err);
     return res.status(500).json({ error: err.message });
   }
 }
@@ -785,16 +836,18 @@ async function handleSystemLogs(req: VercelRequest, res: VercelResponse) {
 }
 
 async function handleUploadVerification(req: VercelRequest, res: VercelResponse) {
-  const supabase = getSupabaseAdmin();
+  const supabaseAdmin = getSupabaseAdmin();
   const googleCredsRaw = process.env.GOOGLE_SERVICE_ACCOUNT_KEY;
   const folderId = process.env.GOOGLE_DRIVE_FOLDER_ID;
-  if (!supabase || !googleCredsRaw) return res.status(500).json({ error: 'Missing env vars' });
+  const clientId = process.env.GOOGLE_CLIENT_ID;
+  const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+  const refreshToken = process.env.GOOGLE_REFRESH_TOKEN;
+  const hasGoogleAuth = !!(googleCredsRaw || (clientId && clientSecret && refreshToken));
+  if (!supabaseAdmin || !hasGoogleAuth) return res.status(500).json({ error: 'Missing env vars' });
   const { file, email, docType } = req.body;
+  console.log('[UPLOAD_VERIFICATION] Request', { email: email || null, docType: docType || null, hasFile: !!file });
   try {
     let auth;
-    const clientId = process.env.GOOGLE_CLIENT_ID;
-    const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
-    const refreshToken = process.env.GOOGLE_REFRESH_TOKEN;
     if (clientId && clientSecret && refreshToken) {
       const oauth2Client = new google.auth.OAuth2(clientId, clientSecret);
       oauth2Client.setCredentials({ refresh_token: refreshToken });
@@ -809,11 +862,21 @@ async function handleUploadVerification(req: VercelRequest, res: VercelResponse)
     const bufferStream = new Readable(); bufferStream.push(buffer); bufferStream.push(null);
     const driveRes = await drive.files.create({ requestBody: { name: `${email.split('@')[0]}-${docType || 'ID'}-${Date.now()}`, parents: [folderId || ''] }, media: { mimeType: 'application/octet-stream', body: bufferStream }, fields: 'id, webViewLink' });
     await drive.permissions.create({ fileId: driveRes.data.id!, requestBody: { role: 'reader', type: 'anyone' } });
-    const supabase = getSupabaseAdmin();
-    if (!supabase) throw new Error("Supabase connection failure");
-    await supabase.from('pending_registrations').update({ id_proof_url: driveRes.data.webViewLink, id_proof_drive_id: driveRes.data.id }).eq('email', email);
-    return res.status(200).json({ success: true, link: driveRes.data.webViewLink });
-  } catch (err: any) { return res.status(500).json({ error: err.message }); }
+    const { error: pendingDocErr } = await supabaseAdmin.from('pending_registrations').update({ id_proof_url: driveRes.data.webViewLink, id_proof_drive_id: driveRes.data.id }).eq('email', email);
+    if (pendingDocErr) {
+      console.error('[UPLOAD_VERIFICATION] pending_registrations update failed (Drive file created; finalize payload should include link/fileId):', pendingDocErr.message);
+      return res.status(200).json({
+        success: true,
+        link: driveRes.data.webViewLink,
+        fileId: driveRes.data.id,
+        dbWarning: pendingDocErr.message
+      });
+    }
+    return res.status(200).json({ success: true, link: driveRes.data.webViewLink, fileId: driveRes.data.id });
+  } catch (err: any) {
+    console.error('[UPLOAD_VERIFICATION] Terminal error:', err?.message || err);
+    return res.status(500).json({ error: err.message });
+  }
 }
 
 async function handleUnbindingApproved(req: VercelRequest, res: VercelResponse) {

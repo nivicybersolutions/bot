@@ -150,13 +150,18 @@ async function getOrCreateUser(email, password, full_name, role) {
 // Endpoint to create or REPAIR a user securely via admin API
 app.post('/api/admin/create-user', async (req, res) => {
   try {
-    const { email, password, full_name, phone, role, level, department, id_proof_url, id_proof_drive_id, referral_code_used } = req.body;
+    const { email, password, full_name, phone, role, level, department, ncs_id, id_proof_url, id_proof_drive_id, referral_code_used } = req.body;
 
     if (!email || !full_name) {
       return res.status(400).json({ error: 'Missing required credentials' });
     }
 
-    console.log(`[SERVER] Handshake: ${email} | Role: ${role || 'student'}`);
+    const resolvedLevel = Number.isFinite(Number(level)) ? Math.min(3, Math.max(1, parseInt(level, 10))) : 1;
+    const clearanceLabel = department && /^L[1-3]$/i.test(String(department))
+      ? String(department).toUpperCase()
+      : `L${resolvedLevel}`;
+
+    console.log(`[SERVER] Handshake: ${email} | Role: ${role || 'student'} | Level: ${resolvedLevel} | clearanceLabel: ${clearanceLabel}`);
 
     // 🛡️ QUEUE LOGIC: All public registrations MUST go to the pending queue.
     // Only internal Master Admin actions (not public registration) should bypass this.
@@ -164,21 +169,44 @@ app.post('/api/admin/create-user', async (req, res) => {
     
     if (!isInternalAdminAction) {
       console.log(`[SERVER] Routing to Approval Queue: ${email}`);
-      // Use upsert to handle retries gracefully
-      const { error: pendingError } = await supabaseAdmin.from('pending_registrations').upsert({
+      // pending_registrations: use numeric `level` as source of truth (matches Login.tsx).
+      // `department` is optional in DB; include only when column exists (migration), via minimal payload first.
+      const pendingPayload = {
         full_name,
         email,
         phone: phone || '',
         password,
         role: role || 'student',
-        department: department || 'L1',
-        id_proof_url,
-        id_proof_drive_id,
-        referral_code_used
-      }, { onConflict: 'email' });
+        level: resolvedLevel,
+        ncs_id: ncs_id || null,
+        id_proof_url: id_proof_url || null,
+        id_proof_drive_id: id_proof_drive_id || null,
+        referral_code_used: referral_code_used || null,
+        department: clearanceLabel
+      };
+      console.log(`[SERVER] Pending upsert payload keys: ${Object.keys(pendingPayload).join(', ')} (password redacted)`);
+
+      let { error: pendingError } = await supabaseAdmin.from('pending_registrations').upsert(
+        pendingPayload,
+        { onConflict: 'email' }
+      );
+
+      if (pendingError && /department/i.test(pendingError.message) && /schema cache|column/i.test(pendingError.message)) {
+        console.warn('[SERVER] Retrying pending upsert without department column:', pendingError.message);
+        const { department: _d, ...withoutDept } = pendingPayload;
+        const retry = await supabaseAdmin.from('pending_registrations').upsert(withoutDept, { onConflict: 'email' });
+        pendingError = retry.error;
+      }
+
+      if (pendingError && /level/i.test(pendingError.message) && /schema cache|column/i.test(pendingError.message)) {
+        console.warn('[SERVER] Retrying pending upsert without level column:', pendingError.message);
+        const { level: _l, department: _d2, ...minimal } = pendingPayload;
+        const retry2 = await supabaseAdmin.from('pending_registrations').upsert(minimal, { onConflict: 'email' });
+        pendingError = retry2.error;
+      }
 
       if (pendingError) {
-        console.error('[SERVER] Pending Upsert Fault:', pendingError.message);
+        console.error('[SERVER] Pending Upsert Fault:', pendingError.message, pendingError);
         return res.status(500).json({ error: `Queue Update Failed: ${pendingError.message}` });
       }
 
@@ -208,7 +236,7 @@ app.post('/api/admin/create-user', async (req, res) => {
       role: role || 'student',
       level: enforcedLevel,
       status: 'active',
-      credits: 1000000
+      credits: 0
     }, { onConflict: 'id' });
 
     if (profileError) {
@@ -342,11 +370,15 @@ app.post('/api/admin/approve-user', async (req, res) => {
 
     if (pErr || !pending) return res.status(404).json({ error: 'Pending identity not found' });
 
-    // 2. Map Role/Level (Harden against "Level 1" defaults)
+    // 2. Map Role/Level — prefer numeric `level` from queue; fall back to legacy L1–L3 `department` string
     const levelMap = { 'L1': 1, 'L2': 2, 'L3': 3 };
-    let targetLevel = 1;
-    if (pending.role === 'digital_forensic' || (pending.department && pending.department.match(/^L[1-3]$/))) {
-       targetLevel = levelMap[pending.department] || 3;
+    let targetLevel = (pending.level != null && !Number.isNaN(Number(pending.level)))
+      ? Math.min(3, Math.max(1, parseInt(pending.level, 10)))
+      : 1;
+    if (pending.role === 'digital_forensic') {
+      targetLevel = 3;
+    } else if (pending.department && String(pending.department).match(/^L[1-3]$/i)) {
+      targetLevel = levelMap[String(pending.department).toUpperCase()] || targetLevel;
     }
 
     // 3. Create Auth Account
@@ -383,20 +415,22 @@ app.post('/api/admin/approve-user', async (req, res) => {
       role: pending.role || 'student',
       level: targetLevel,
       status: 'active',
-      credits: (pending.role === 'digital_forensic' || (pending.department && pending.department.match(/^L[1-3]$/))) ? 1000000 : 0
+      credits: 0
     }, { onConflict: 'id' });
 
 
     if (profErr) throw profErr;
 
     // 5. If Admin role, synchronize Admins table
-    if (pending.role === 'digital_forensic' || (pending.department && pending.department.match(/^L[1-3]$/))) {
+    if (pending.role === 'digital_forensic' || (pending.department && String(pending.department).match(/^L[1-3]$/i))) {
       await supabaseAdmin.from('admins').upsert({
         id: userId,
         full_name: pending.full_name,
         email: pending.email,
         phone: pending.phone || '',
-        department: pending.department || 'L3'
+        department: (pending.department && String(pending.department).match(/^L[1-3]$/i))
+          ? String(pending.department).toUpperCase()
+          : `L${targetLevel}`
       }, { onConflict: 'id' });
     }
 
@@ -948,12 +982,22 @@ app.post('/api/admin/upload-verification', async (req, res) => {
       console.warn('[UPLOAD] Public read permission failed (non-fatal):', permErr.message);
     }
 
-    await supabaseAdmin.from('pending_registrations').update({ 
+    const { error: pendingDocErr } = await supabaseAdmin.from('pending_registrations').update({ 
       id_proof_url: driveRes.data.webViewLink,
       id_proof_drive_id: driveRes.data.id 
     }).eq('email', email);
 
-    return res.status(200).json({ success: true, link: driveRes.data.webViewLink });
+    if (pendingDocErr) {
+      console.error('[UPLOAD] pending_registrations update failed (Drive file created; client should pass link/fileId to create-user):', pendingDocErr.message);
+      return res.status(200).json({
+        success: true,
+        link: driveRes.data.webViewLink,
+        fileId: driveRes.data.id,
+        dbWarning: pendingDocErr.message
+      });
+    }
+
+    return res.status(200).json({ success: true, link: driveRes.data.webViewLink, fileId: driveRes.data.id });
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }
