@@ -881,16 +881,45 @@ async function handleUploadVerification(req: VercelRequest, res: VercelResponse)
     const bufferStream = new Readable(); bufferStream.push(buffer); bufferStream.push(null);
     const driveRes = await drive.files.create({ requestBody: { name: `${email.split('@')[0]}-${docType || 'ID'}-${Date.now()}`, parents: [folderId || ''] }, media: { mimeType: 'application/octet-stream', body: bufferStream }, fields: 'id, webViewLink' });
     await drive.permissions.create({ fileId: driveRes.data.id!, requestBody: { role: 'reader', type: 'anyone' } });
-    const { error: pendingDocErr } = await supabaseAdmin.from('pending_registrations').update({ id_proof_url: driveRes.data.webViewLink, id_proof_drive_id: driveRes.data.id }).eq('email', email);
+    const { data: pendingRows, error: pendingDocErr } = await supabaseAdmin
+      .from('pending_registrations')
+      .update({ id_proof_url: driveRes.data.webViewLink, id_proof_drive_id: driveRes.data.id })
+      .ilike('email', String(email || '').trim())
+      .select('id');
+
     if (pendingDocErr) {
-      console.error('[UPLOAD_VERIFICATION] pending_registrations update failed (Drive file created; finalize payload should include link/fileId):', pendingDocErr.message);
-      return res.status(200).json({
-        success: true,
-        link: driveRes.data.webViewLink,
-        fileId: driveRes.data.id,
-        dbWarning: pendingDocErr.message
-      });
+      console.error('[UPLOAD_VERIFICATION] pending_registrations update failed:', pendingDocErr.message);
     }
+
+    // Recovery path: if the user is already approved, there may be no pending row.
+    // Persist proof metadata directly to profiles to avoid "No Verification Metadata".
+    if (!pendingRows || pendingRows.length === 0) {
+      const { data: profileRows, error: profileDocErr } = await supabaseAdmin
+        .from('profiles')
+        .update({ id_proof_url: driveRes.data.webViewLink, id_proof_drive_id: driveRes.data.id })
+        .ilike('email', String(email || '').trim())
+        .select('id');
+
+      if (profileDocErr) {
+        console.error('[UPLOAD_VERIFICATION] profiles fallback update failed:', profileDocErr.message);
+        return res.status(200).json({
+          success: true,
+          link: driveRes.data.webViewLink,
+          fileId: driveRes.data.id,
+          dbWarning: profileDocErr.message
+        });
+      }
+
+      if (!profileRows || profileRows.length === 0) {
+        return res.status(200).json({
+          success: true,
+          link: driveRes.data.webViewLink,
+          fileId: driveRes.data.id,
+          dbWarning: 'No pending or profile row matched the provided email.'
+        });
+      }
+    }
+
     return res.status(200).json({ success: true, link: driveRes.data.webViewLink, fileId: driveRes.data.id });
   } catch (err: any) {
     console.error('[UPLOAD_VERIFICATION] Terminal error:', err?.message || err);
