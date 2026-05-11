@@ -321,25 +321,46 @@ const UserDossier = () => {
 
           <div className="pt-4">
              <label className="text-[9px] font-black text-muted-foreground uppercase tracking-widest block mb-4">Identity Verification</label>
-             {user.id_proof_url ? (
-               <a 
-                 href={user.id_proof_url} 
-                 target="_blank" 
-                 rel="noreferrer" 
-                 className="flex items-center justify-between p-4 bg-primary/5 hover:bg-primary/10 rounded-2xl border border-primary/20 transition-all group/link"
-               >
-                 <div className="flex items-center gap-3">
-                   <ShieldCheck className="w-4 h-4 text-primary" />
-                   <span className="text-[10px] font-black text-primary uppercase">Proof Metadata Logged</span>
-                 </div>
-                 <ArrowLeft className="w-4 h-4 text-primary rotate-180 group-hover/link:translate-x-1 transition-transform" />
-               </a>
-             ) : (
-               <div className="flex items-center gap-3 p-4 bg-destructive/5 rounded-2xl border border-destructive/20 opacity-60">
-                 <ShieldAlert className="w-4 h-4 text-destructive" />
-                 <span className="text-[10px] font-black text-destructive uppercase">No Verification Metadata</span>
-               </div>
-             )}
+             {(() => {
+               const proofUrl = user.id_proof_url || '';
+               const hasVerificationMetadata = !!(proofUrl || user.id_proof_drive_id);
+               const hasOpenableUrl = !!proofUrl && !proofUrl.startsWith('MANUAL_REVIEW_REQUIRED:');
+
+               if (!hasVerificationMetadata) {
+                 return (
+                   <div className="flex items-center gap-3 p-4 bg-destructive/5 rounded-2xl border border-destructive/20 opacity-60">
+                     <ShieldAlert className="w-4 h-4 text-destructive" />
+                     <span className="text-[10px] font-black text-destructive uppercase">No Verification Metadata</span>
+                   </div>
+                 );
+               }
+
+               if (!hasOpenableUrl) {
+                 return (
+                   <div className="flex items-center justify-between p-4 bg-primary/5 rounded-2xl border border-primary/20">
+                     <div className="flex items-center gap-3">
+                       <ShieldCheck className="w-4 h-4 text-primary" />
+                       <span className="text-[10px] font-black text-primary uppercase">Proof Metadata Logged (Manual Review)</span>
+                     </div>
+                   </div>
+                 );
+               }
+
+               return (
+                 <a
+                   href={proofUrl}
+                   target="_blank"
+                   rel="noreferrer"
+                   className="flex items-center justify-between p-4 bg-primary/5 hover:bg-primary/10 rounded-2xl border border-primary/20 transition-all group/link"
+                 >
+                   <div className="flex items-center gap-3">
+                     <ShieldCheck className="w-4 h-4 text-primary" />
+                     <span className="text-[10px] font-black text-primary uppercase">Proof Metadata Logged</span>
+                   </div>
+                   <ArrowLeft className="w-4 h-4 text-primary rotate-180 group-hover/link:translate-x-1 transition-transform" />
+                 </a>
+               );
+             })()}
           </div>
         </div>
 

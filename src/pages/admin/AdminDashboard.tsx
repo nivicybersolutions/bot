@@ -716,7 +716,7 @@ const AdminDashboard = () => {
                          <label className="text-[9px] font-black text-muted-foreground uppercase tracking-widest flex items-center gap-2">
                             <Database className="w-3 h-3" /> Identity Proof Handshake
                          </label>
-                         {selectedUser.id_proof_url ? (
+                         {selectedUser.id_proof_url && !selectedUser.id_proof_url.startsWith('MANUAL_REVIEW_REQUIRED:') ? (
                             <div className="rounded-3xl overflow-hidden border border-white/10 bg-black/40 p-1">
                                <div className="relative rounded-2xl overflow-hidden bg-secondary/20 transition-all">
                                   {(() => {
@@ -776,6 +776,12 @@ const AdminDashboard = () => {
                                     );
                                   })()}
                                </div>
+                            </div>
+                         ) : selectedUser.id_proof_url || selectedUser.id_proof_drive_id ? (
+                            <div className="aspect-video bg-primary/5 border border-primary/20 rounded-3xl flex flex-col items-center justify-center gap-3 px-6 text-center">
+                               <Shield className="w-8 h-8 text-primary/70" />
+                               <p className="text-[10px] font-black text-primary uppercase tracking-widest">Proof Metadata Logged</p>
+                               <p className="text-[8px] text-primary/70 uppercase tracking-tight">Manual document review required (Drive sync unavailable)</p>
                             </div>
                          ) : (
                             <div className="aspect-video bg-black/40 border-2 border-dashed border-white/10 rounded-3xl flex flex-col items-center justify-center gap-3 group hover:border-primary/20 transition-all">

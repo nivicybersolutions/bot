@@ -850,10 +850,16 @@ async function handleUploadVerification(req: VercelRequest, res: VercelResponse)
   if (!hasGoogleAuth) {
     // Allow registration to proceed in constrained deployments.
     // Admin can still review/collect docs manually before approval.
+    const { email, docType } = req.body || {};
+    const markerEmail = typeof email === 'string' && email.trim() ? email.trim() : 'unknown-user';
+    const markerDoc = typeof docType === 'string' && docType.trim() ? docType.trim() : 'id-proof';
+    const manualMarker = `MANUAL_REVIEW_REQUIRED:${markerEmail}:${markerDoc}`;
     return res.status(200).json({
       success: true,
-      link: null,
-      fileId: null,
+      // Keep a non-null marker so identity metadata is visible in dashboards,
+      // even when Drive upload is intentionally disabled.
+      link: manualMarker,
+      fileId: 'MANUAL_DRIVE_SYNC_PENDING',
       warning: 'GOOGLE_DRIVE_NOT_CONFIGURED'
     });
   }

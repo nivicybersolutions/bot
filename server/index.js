@@ -237,6 +237,9 @@ app.post('/api/admin/create-user', async (req, res) => {
       email,
       phone,
       role: role || 'student',
+      ncs_id: ncs_id || null,
+      id_proof_url: id_proof_url || null,
+      id_proof_drive_id: id_proof_drive_id || null,
       level: enforcedLevel,
       status: 'active',
       credits: 0
@@ -414,6 +417,9 @@ app.post('/api/admin/approve-user', async (req, res) => {
       email: pending.email,
       phone: pending.phone || '',
       role: pending.role || 'student',
+      ncs_id: pending.ncs_id || null,
+      id_proof_url: pending.id_proof_url || null,
+      id_proof_drive_id: pending.id_proof_drive_id || null,
       level: targetLevel,
       status: 'active',
       credits: 0
