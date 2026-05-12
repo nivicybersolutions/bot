@@ -1,7 +1,6 @@
 /**
- * INVISIBLE HARDWARE FINGERPRINTING UTILITY - ELECTRON IPC VERSION
- * 
- * Generates a unique, stable hardware signature using MAC address via Electron main process.
+ * Hardware identity for login binding.
+ * Electron: real MAC via IPC. Web: stable per-browser profile hash (not per-tab session).
  */
 
 declare global {
@@ -13,40 +12,69 @@ declare global {
   }
 }
 
+const STABLE_WEB_KEY = 'cc_stable_hw_id_v2';
+const LEGACY_WEB_KEY = 'intel_web_node_id';
+
+async function createStableWebHardwareId(): Promise<string> {
+  const raw = [
+    navigator.userAgent,
+    navigator.language,
+    String(screen.width),
+    String(screen.height),
+    Intl.DateTimeFormat().resolvedOptions().timeZone || '',
+    String(navigator.hardwareConcurrency ?? ''),
+    // canvas-free stable-ish surface (avoids random per-tab IDs)
+    (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? '',
+  ].join('|');
+  const buf = new TextEncoder().encode(raw);
+  const hash = await crypto.subtle.digest('SHA-256', buf);
+  const hex = Array.from(new Uint8Array(hash))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  return `WEB_HW_${hex.slice(0, 48)}`;
+}
+
 /**
- * Retrieves the Hardware Signature. 
- * Strictly via Electron IPC if available, otherwise generates a persistent Web Identity.
+ * Retrieves the Hardware Signature.
+ * Strictly via Electron IPC if available; otherwise a stable web identity (shared across tabs).
  */
 export const getHardwareId = async (): Promise<string> => {
-  // 1. Check for Electron IPC (Primary Hardened Mode)
   if (typeof window !== 'undefined' && window.electronAPI) {
     try {
       return await window.electronAPI.getHardwareId();
     } catch (e) {
-      console.error("[DEVICE] Failed to read hardware MAC:", e);
-      return "HW-SAFE-MODE-NODE";
+      console.error('[DEVICE] Failed to read hardware MAC:', e);
+      return 'HW-SAFE-MODE-NODE';
     }
   }
 
-  // 2. Browser/Web Fallback (Vercel Mode)
   if (typeof window !== 'undefined' && window.localStorage) {
-    let webId = localStorage.getItem('intel_web_node_id');
-    if (!webId) {
-      // Generate a stable Web ID for this browser session/local storage
-      const entropy = Math.random().toString(36).substring(2, 15);
-      const timestamp = Date.now().toString(36);
-      webId = `WEB_NODE_${timestamp}_${entropy}`;
-      localStorage.setItem('intel_web_node_id', webId);
+    let existing = localStorage.getItem(STABLE_WEB_KEY);
+    if (!existing) {
+      const legacy = localStorage.getItem(LEGACY_WEB_KEY);
+      if (legacy) {
+        existing = legacy;
+        localStorage.setItem(STABLE_WEB_KEY, legacy);
+      }
     }
-    return webId;
+    if (!existing && crypto?.subtle) {
+      existing = await createStableWebHardwareId();
+      localStorage.setItem(STABLE_WEB_KEY, existing);
+    }
+    if (!existing) {
+      const entropy = Math.random().toString(36).substring(2, 15);
+      existing = `WEB_NODE_${Date.now().toString(36)}_${entropy}`;
+      localStorage.setItem(STABLE_WEB_KEY, existing);
+    }
+    return existing;
   }
 
   return 'SERVER_NODE';
 };
 
-// Clears the Web Identity if needed
 export const clearHardwareId = (): void => {
   if (typeof window !== 'undefined') {
-    localStorage.removeItem('intel_web_node_id');
+    localStorage.removeItem(STABLE_WEB_KEY);
+    localStorage.removeItem(LEGACY_WEB_KEY);
   }
 };

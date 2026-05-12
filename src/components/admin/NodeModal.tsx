@@ -433,19 +433,9 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
                     <option value="key">Legacy (Key Append)</option>
                   </select>
                 </div>
-                <div className="space-y-2">
-                  <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Execution Credits Cost</label>
-                  <div className="relative">
-                    <Database className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-white/20" />
-                    <Input 
-                      type="number"
-                      value={formData.credit_cost} 
-                      onChange={e => updateField('credit_cost', parseInt(e.target.value) || 0)}
-                      className="bg-[#0a0a0a] border-white/5 h-11 pl-12 text-xs rounded-xl focus:ring-1 focus:ring-primary/50 transition-all text-primary" 
-                      placeholder="20" 
-                    />
-                  </div>
-                </div>
+                <p className="text-[9px] text-muted-foreground uppercase tracking-widest col-span-2">
+                  Query credits are defined per sub-module in <span className="text-primary font-black">Intelligence Architecture</span> (Add Modules). API nodes do not store a separate price.
+                </p>
               </div>
             </form>
 

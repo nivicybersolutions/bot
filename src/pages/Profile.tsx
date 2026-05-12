@@ -4,11 +4,15 @@ import { User, Mail, Phone, Shield, MonitorSmartphone, Lock, Edit2, Check, X, Re
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
 import avatar from "@/assets/avatar.png";
+import { motion, AnimatePresence } from "framer-motion";
 
 const Profile = () => {
 
-  const { user, profile, updateProfile } = useAuth();
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const { user, profile, refreshProfile } = useAuth();
+  const [phoneDialogOpen, setPhoneDialogOpen] = useState(false);
+  const [newPhoneDigits, setNewPhoneDigits] = useState("");
+  const [phoneReason, setPhoneReason] = useState("");
+  const [phoneSubmitting, setPhoneSubmitting] = useState(false);
 
 
   // --- REFERRAL PROGRAM STATE ---
@@ -169,7 +173,50 @@ const Profile = () => {
     e.preventDefault();
   };
 
-  const submitUpdateRequest = async () => {
+  const submitPhoneChangeRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!profile?.id) return;
+    const digits = newPhoneDigits.replace(/\D/g, "");
+    const core = digits.length > 10 && digits.startsWith("91") ? digits.slice(-10) : digits.slice(-10);
+    if (core.length !== 10) {
+      toast.error("Enter a valid 10-digit mobile number.");
+      return;
+    }
+    const reason = phoneReason.trim();
+    if (reason.length < 8) {
+      toast.error("Please enter a clear reason for this change (at least 8 characters).");
+      return;
+    }
+    setPhoneSubmitting(true);
+    try {
+      const { data: existing } = await supabase
+        .from("phone_change_requests")
+        .select("id")
+        .eq("user_id", profile.id)
+        .eq("status", "pending")
+        .maybeSingle();
+      if (existing) {
+        toast.error("A phone change request is already pending review.");
+        return;
+      }
+      const requested_phone = `91${core}`;
+      const { error } = await supabase.from("phone_change_requests").insert({
+        user_id: profile.id,
+        current_phone: profile.phone || (user?.phone as string) || null,
+        requested_phone,
+        reason,
+      });
+      if (error) throw error;
+      toast.success("Request sent. Admin will review it in Subject Approval Queue.");
+      setPhoneDialogOpen(false);
+      setNewPhoneDigits("");
+      setPhoneReason("");
+      await refreshProfile();
+    } catch (err: any) {
+      toast.error(err.message || "Could not submit request.");
+    } finally {
+      setPhoneSubmitting(false);
+    }
   };
 
 
@@ -244,13 +291,37 @@ const Profile = () => {
                   <f.icon className="w-3 h-3 text-primary/50 group-hover:text-primary transition-colors" />
                   <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">{f.label}</span>
                 </div>
-                
+
+                {f.key === "phone" ? (
+                  <div className="flex flex-col gap-2">
+                    <div className="flex items-center justify-between bg-white/5 rounded-2xl px-4 py-3 border border-white/5 group-hover:border-white/10 transition-all gap-3">
+                      <span className={`text-xs ${(!f.value && f.key === "phone") ? "text-white/90" : !f.value ? "text-destructive/70 font-bold" : "text-white/90"}`}>
+                        {f.value || (f.key === "phone" ? user?.phone : null) || "REQUIRED FIELD MISSING"}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNewPhoneDigits("");
+                          setPhoneReason("");
+                          setPhoneDialogOpen(true);
+                        }}
+                        className="text-[9px] font-black uppercase tracking-widest text-primary hover:text-primary/80 border border-primary/30 rounded-xl px-3 py-1.5 flex-shrink-0 transition-colors"
+                      >
+                        Request update
+                      </button>
+                    </div>
+                    <p className="text-[8px] text-muted-foreground uppercase tracking-widest px-1">
+                      Updates require admin approval (Subject Approval Queue).
+                    </p>
+                  </div>
+                ) : (
                   <div className="flex items-center justify-between bg-white/5 rounded-2xl px-4 py-3 border border-white/5 group-hover:border-white/10 transition-all">
-                    <span className={`text-xs ${(!f.value && f.key === 'phone') ? 'text-white/90' : !f.value ? 'text-destructive/70 font-bold' : 'text-white/90'}`}>
-                      {f.value || (f.key === 'phone' ? user?.phone : null) || "REQUIRED FIELD MISSING"}
+                    <span className={`text-xs ${!f.value ? "text-destructive/70 font-bold" : "text-white/90"}`}>
+                      {f.value || (f.key === "phone" ? user?.phone : null) || "REQUIRED FIELD MISSING"}
                     </span>
                     {!f.editable && <Lock className="w-3 h-3 text-white/10" />}
                   </div>
+                )}
               </div>
             ))}
           </div>
@@ -360,6 +431,74 @@ const Profile = () => {
           )}
         </div>
       </div>
+
+      <AnimatePresence>
+        {phoneDialogOpen && (
+          <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
+            <motion.button
+              type="button"
+              aria-label="Close"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 bg-black/80 backdrop-blur-md border-0 cursor-pointer"
+              onClick={() => !phoneSubmitting && setPhoneDialogOpen(false)}
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.96 }}
+              className="relative z-10 w-full max-w-md rounded-[2rem] border border-white/10 bg-[#0a0a0a] p-8 shadow-2xl"
+            >
+              <div className="flex items-center justify-between mb-6">
+                <h3 className="text-sm font-black uppercase tracking-widest text-white flex items-center gap-2">
+                  <Phone className="w-4 h-4 text-primary" /> Phone update request
+                </h3>
+                <button
+                  type="button"
+                  disabled={phoneSubmitting}
+                  onClick={() => setPhoneDialogOpen(false)}
+                  className="p-2 rounded-xl hover:bg-white/5 text-muted-foreground"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <form onSubmit={submitPhoneChangeRequest} className="space-y-4">
+                <p className="text-[10px] text-muted-foreground leading-relaxed">
+                  Enter the new 10-digit mobile number. An administrator must approve the change before it replaces your registered phone.
+                </p>
+                <input
+                  type="tel"
+                  inputMode="numeric"
+                  autoComplete="tel"
+                  value={newPhoneDigits}
+                  onChange={(e) => setNewPhoneDigits(e.target.value)}
+                  placeholder="9876543210"
+                  className="w-full bg-black/50 border border-white/10 rounded-2xl px-4 py-3 text-sm font-mono text-white outline-none focus:border-primary/40"
+                />
+                <label className="text-[9px] font-black uppercase tracking-widest text-muted-foreground block">
+                  Reason for update
+                </label>
+                <textarea
+                  value={phoneReason}
+                  onChange={(e) => setPhoneReason(e.target.value)}
+                  placeholder="e.g. Old SIM lost / new work number / typo at registration…"
+                  rows={3}
+                  className="w-full bg-black/50 border border-white/10 rounded-2xl px-4 py-3 text-xs text-white placeholder:text-muted-foreground/40 outline-none focus:border-primary/40 resize-y min-h-[80px]"
+                />
+                <button
+                  type="submit"
+                  disabled={phoneSubmitting}
+                  className="w-full py-4 rounded-2xl bg-primary text-black text-[10px] font-black uppercase tracking-widest flex items-center justify-center gap-2 disabled:opacity-50"
+                >
+                  {phoneSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+                  Submit for approval
+                </button>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
     </div>
   );

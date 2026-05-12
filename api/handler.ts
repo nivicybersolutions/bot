@@ -260,6 +260,22 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
       .single();
 
     if (error || !node) return res.status(404).json({ error: 'Node not found' });
+    let executionCredits = Number(node.credit_cost) || 0;
+    try {
+      const { data: modRows } = await supabase.from('modules').select('id, label');
+      const mod = modRows?.find((m: { label?: string }) => String(m.label || '').toUpperCase() === String(node.module || '').toUpperCase());
+      if (mod?.id) {
+        const { data: sm } = await supabase
+          .from('sub_modules')
+          .select('cost')
+          .eq('module_id', mod.id)
+          .eq('name', String(node.action || '').trim())
+          .maybeSingle();
+        if (sm && typeof sm.cost === 'number') executionCredits = sm.cost;
+      }
+    } catch {
+      /* keep node.credit_cost fallback */
+    }
     const keywords = node.no_data_keywords || ['not found', 'no data', 'no result'];
     
     const method = node.method || 'GET';
@@ -394,14 +410,14 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
         }
       }
 
-      if (shouldChargeCredits && userId && node.credit_cost > 0) {
-        const { error: deductError } = await supabase.rpc('deduct_credits', { p_user_id: userId, p_amount: node.credit_cost });
+      if (shouldChargeCredits && userId && executionCredits > 0) {
+        const { error: deductError } = await supabase.rpc('deduct_credits', { p_user_id: userId, p_amount: executionCredits });
         if (deductError) return res.status(402).json({ error: 'Insufficient credits or deduction failed. Request aborted.' });
       }
 
       await supabase.from('search_history').insert({
         user_id: userId, module: node.module, action: node.action, query: input,
-        case_id: caseId || null, cost: shouldChargeCredits ? (node.credit_cost || 0) : 0,
+        case_id: caseId || null, cost: shouldChargeCredits ? (executionCredits || 0) : 0,
         status: 'success', node_id: nodeId, latency: latency,
         result_summary: {
           preview: JSON.stringify(finalData).substring(0, 300),
@@ -410,7 +426,7 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
         mac_address: deviceId || 'UNKNOWN', ip_address: req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '0.0.0.0'
       });
 
-      return res.status(200).json({ data: finalData, latency, nodeName: node.name, creditsCharged: shouldChargeCredits ? node.credit_cost : 0 });
+      return res.status(200).json({ data: finalData, latency, nodeName: node.name, creditsCharged: shouldChargeCredits ? executionCredits : 0 });
     } catch (apiErr: any) {
       latency = Date.now() - startTime;
       console.error(`[PROXY_FETCH_FAULT] Terminal error contacting ${node.name}:`, {
@@ -561,7 +577,8 @@ async function handleApproveUser(req: VercelRequest, res: VercelResponse) {
                 node_name: 'Referral System',
                 reason: `Referral reward: +50 credits awarded to referrer for inviting ${pData.full_name}`,
                 message: `${pData.full_name} joined using referral code ${pData.referral_code_used}`,
-                read: false
+                read: false,
+                user_id: referrer.id
               }).then(({ error }: { error: any }) => { if (error) console.warn('[APPROVE] Notification insert failed:', error); });
             } else {
               console.warn(`[APPROVE] Referral reward skipped:`, reward.error || rewardResult);
@@ -769,11 +786,14 @@ async function handleDeleteUser(req: VercelRequest, res: VercelResponse) {
       { name: 'referrals', col: 'referrer_user_id' },
       { name: 'referrals', col: 'referred_user_id' },
       { name: 'unbinding_requests', col: 'user_id' },
+      { name: 'phone_change_requests', col: 'user_id' },
       { name: 'admins', col: 'id' }
     ];
-    for (const table of potentialTables) {
-      try { await supabaseAdmin.from(table.name).delete().eq(table.col, userId); } catch (e) {}
-    }
+    await Promise.all(
+      potentialTables.map((table) =>
+        supabaseAdmin.from(table.name).delete().eq(table.col, userId).then(() => {}).catch(() => {})
+      )
+    );
     const { error: profErr } = await supabaseAdmin.from('profiles').delete().eq('id', userId);
     if (profErr) throw profErr;
     const { error: authErr } = await supabaseAdmin.auth.admin.deleteUser(userId);
@@ -1259,7 +1279,8 @@ async function handlePreLoginCheck(req: VercelRequest, res: VercelResponse) {
     // IDENTITY UPGRADE LOGIC:
     // If the record is the old generic 'SERVER_NODE' and we have a new 'WEB_NODE' pattern, allow the upgrade.
     const isLegacyNode = deviceRecord.mac_address === 'SERVER_NODE';
-    const isNewWebNode = String(deviceIdInput).startsWith('WEB_NODE_');
+    const isNewWebNode =
+      String(deviceIdInput).startsWith('WEB_NODE_') || String(deviceIdInput).startsWith('WEB_HW_');
 
     if (isLegacyNode && isNewWebNode) {
       await supabase.from('devices').update({ mac_address: deviceIdInput }).eq('id', deviceRecord.id);
@@ -1267,6 +1288,15 @@ async function handlePreLoginCheck(req: VercelRequest, res: VercelResponse) {
     }
 
     if (deviceRecord.mac_address !== deviceIdInput) {
+      const isStoredWeb =
+        String(deviceRecord.mac_address).startsWith('WEB_NODE_') ||
+        String(deviceRecord.mac_address).startsWith('WEB_HW_');
+      const isIncomingWeb =
+        String(deviceIdInput).startsWith('WEB_NODE_') || String(deviceIdInput).startsWith('WEB_HW_');
+      if (isStoredWeb && isIncomingWeb) {
+        await supabase.from('devices').update({ mac_address: deviceIdInput }).eq('id', deviceRecord.id);
+        return res.status(200).json({ success: true, message: 'Web hardware fingerprint upgraded' });
+      }
       return res.status(401).json({ 
         error: "NODE_MISMATCH", 
         message: "HARDWARE_VIOLATION: Access attempted from an unregistered node.",
