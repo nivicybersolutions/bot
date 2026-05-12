@@ -93,6 +93,17 @@ const supabaseAdmin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
   }
 });
 
+/** Dashboard admin session: Bearer must map to a row in `admins`. */
+async function getAdminFromAuthHeader(req) {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
+  const token = authHeader.split(' ')[1];
+  const { data: { user }, error } = await supabaseAdmin.auth.getUser(token);
+  if (error || !user) return null;
+  const { data } = await supabaseAdmin.from('admins').select('id').eq('id', user.id).maybeSingle();
+  return data || null;
+}
+
 // SMTP Fallback Configuration (Safety Net)
 export const smtpTransport = nodemailer.createTransport({
   host: 'smtp.hostinger.com',
@@ -166,10 +177,10 @@ app.post('/api/admin/create-user', async (req, res) => {
 
     console.log(`[SERVER] Handshake: ${email} | Role: ${role || 'student'} | Level: ${resolvedLevel} | clearanceLabel: ${clearanceLabel}`);
 
-    // 🛡️ QUEUE LOGIC: All public registrations MUST go to the pending queue.
-    // Only internal Master Admin actions (not public registration) should bypass this.
-    const isInternalAdminAction = req.body.isAdminAction === true;
-    
+    // Public registration (no admin session) → pending queue. Verified admin Bearer → direct create (matches Vercel handler).
+    const adminCaller = await getAdminFromAuthHeader(req);
+    const isInternalAdminAction = !!adminCaller;
+
     if (!isInternalAdminAction) {
       console.log(`[SERVER] Routing to Approval Queue: ${email}`);
       // pending_registrations: use numeric `level` as source of truth (matches Login.tsx).
@@ -227,8 +238,12 @@ app.post('/api/admin/create-user', async (req, res) => {
     }
 
     const levelMap = { 'L1': 1, 'L2': 2, 'L3': 3 };
-    let enforcedLevel = level || 1;
-    if (department && levelMap[department]) enforcedLevel = levelMap[department];
+    let enforcedLevel = Number.isFinite(Number(level)) ? Math.min(3, Math.max(1, parseInt(String(level), 10))) : 1;
+    if (department && levelMap[String(department).toUpperCase()]) {
+      enforcedLevel = levelMap[String(department).toUpperCase()];
+    }
+
+    const grantAdminRow = req.body.isAdminAction === true;
 
     // 2. Sync Profiles Table
     const { error: profileError } = await supabaseAdmin.from('profiles').upsert({
@@ -242,7 +257,9 @@ app.post('/api/admin/create-user', async (req, res) => {
       id_proof_drive_id: id_proof_drive_id || null,
       level: enforcedLevel,
       status: 'active',
-      credits: 0
+      credits: 0,
+      is_admin: grantAdminRow,
+      department: department || `L${enforcedLevel}`
     }, { onConflict: 'id' });
 
     if (profileError) {
@@ -250,18 +267,22 @@ app.post('/api/admin/create-user', async (req, res) => {
       return res.status(500).json({ error: `Profile Propagation Failed: ${profileError.message}` });
     }
 
-    // 3. Sync Admins Table
-    const { error: adminError } = await supabaseAdmin.from('admins').upsert({
-      id: userId,
-      full_name,
-      email,
-      phone,
-      department: department || 'ADMIN'
-    }, { onConflict: 'id' });
+    // 3. Sync Admins Table only when creating a dashboard admin identity
+    if (grantAdminRow) {
+      const { error: adminError } = await supabaseAdmin.from('admins').upsert({
+        id: userId,
+        full_name,
+        email,
+        phone,
+        department: (department && /^L[1-3]$/i.test(String(department)))
+          ? String(department).toUpperCase()
+          : `L${enforcedLevel}`
+      }, { onConflict: 'id' });
 
-    if (adminError) {
-      console.warn('[SERVER] Admins Table Sync Fault:', adminError.message);
-      return res.status(500).json({ error: `Admin Authority Sync Failed: ${adminError.message}` });
+      if (adminError) {
+        console.warn('[SERVER] Admins Table Sync Fault:', adminError.message);
+        return res.status(500).json({ error: `Admin Authority Sync Failed: ${adminError.message}` });
+      }
     }
 
     console.log(`[SERVER] Protocol Synchronized: ${email}`);
@@ -280,27 +301,29 @@ app.post('/api/admin/create-user', async (req, res) => {
 app.post('/api/referral/validate', async (req, res) => {
   try {
     const { code } = req.body;
-    if (!code) return res.status(400).json({ error: 'Code required' });
+    if (!code) return res.status(400).json({ error: 'Code required', valid: false });
 
-    console.log(`[REFERRAL] Validating: ${code}`);
+    const normalized = String(code).trim().toUpperCase();
+    console.log(`[REFERRAL] Validating: ${normalized}`);
 
-    const { data, error } = await supabaseAdmin
+    // Use limit(1) instead of maybeSingle(): duplicate referral_code rows would make maybeSingle() error with 406.
+    const { data: rows, error } = await supabaseAdmin
       .from('profiles')
       .select('full_name')
-      .eq('referral_code', code.toUpperCase())
+      .eq('referral_code', normalized)
       .eq('status', 'active')
-      .maybeSingle();
+      .limit(1);
 
     if (error) throw error;
-    
-    if (data) {
-      return res.status(200).json({ valid: true, referrer_name: data.full_name });
-    } else {
-      return res.status(200).json({ valid: false, error: 'Code not found' });
+
+    const row = rows?.[0];
+    if (row) {
+      return res.status(200).json({ valid: true, referrer_name: row.full_name });
     }
+    return res.status(200).json({ valid: false, message: 'Referral code not found.' });
   } catch (err) {
     console.error('[REFERRAL] Validation Fault:', err.message);
-    return res.status(500).json({ error: err.message });
+    return res.status(500).json({ valid: false, error: err.message });
   }
 });
 
@@ -385,6 +408,8 @@ app.post('/api/admin/approve-user', async (req, res) => {
       targetLevel = levelMap[String(pending.department).toUpperCase()] || targetLevel;
     }
 
+    if (pending.role === 'digital_forensic') targetLevel = 3;
+
     // 3. Create Auth Account
     const { data: authData, error: authErr } = await supabaseAdmin.auth.admin.createUser({
       email: pending.email,
@@ -428,8 +453,65 @@ app.post('/api/admin/approve-user', async (req, res) => {
 
     if (profErr) throw profErr;
 
-    // 5. Do not auto-grant admin access from user registration approvals.
-    // Admin rows are created only by explicit admin-creation flows.
+    try {
+      const { data: refCode, error: refCodeErr } = await supabaseAdmin.rpc('generate_referral_code', { p_user_id: userId });
+      if (refCodeErr) console.error('[SERVER] Referral code generation failed:', refCodeErr);
+      else if (refCode) console.log('[SERVER] Referral code generated:', refCode);
+    } catch (rcErr) {
+      console.warn('[SERVER] Referral code gen skipped:', rcErr.message);
+    }
+
+    if (pending.referral_code_used) {
+      try {
+        const codeNorm = String(pending.referral_code_used).trim().toUpperCase();
+        const { data: referrer } = await supabaseAdmin
+          .from('profiles')
+          .select('id')
+          .eq('referral_code', codeNorm)
+          .eq('status', 'active')
+          .maybeSingle();
+
+        if (referrer && referrer.id !== userId) {
+          const { data: rewardResult, error: rewardErr } = await supabaseAdmin.rpc('process_referral_reward', {
+            p_referrer_id: referrer.id,
+            p_referred_id: userId,
+            p_referral_code: codeNorm,
+            p_referrer_reward: 50,
+            p_referred_reward: 25
+          });
+
+          if (rewardErr) {
+            console.error('[SERVER] Referral reward processing failed:', rewardErr);
+          } else {
+            let reward = rewardResult;
+            if (typeof rewardResult === 'string') {
+              try {
+                reward = JSON.parse(rewardResult);
+              } catch {
+                reward = {};
+              }
+            }
+            if (reward && reward.success === true) {
+              console.log('[SERVER] Referral rewards distributed: Referrer +50, Referred +25');
+              const { error: notifErr } = await supabaseAdmin.from('admin_notifications').insert({
+                type: 'referral_reward',
+                node_name: 'Referral System',
+                reason: `Referral reward: +50 credits awarded to referrer for inviting ${pending.full_name}`,
+                message: `${pending.full_name} joined using referral code ${pending.referral_code_used}`,
+                read: false
+              });
+              if (notifErr) console.warn('[SERVER] Notification insert failed:', notifErr);
+            } else {
+              console.warn('[SERVER] Referral reward skipped:', (reward && reward.error) || rewardResult);
+            }
+          }
+        } else {
+          console.warn('[SERVER] Referral code invalid or self-referral:', pending.referral_code_used);
+        }
+      } catch (refErr) {
+        console.error('[SERVER] Non-critical referral processing error:', refErr.message);
+      }
+    }
 
     // 6. Cleanup Pending Entry
     await supabaseAdmin.from('pending_registrations').delete().eq('id', pendingId);
@@ -453,7 +535,6 @@ app.post('/api/admin/reject-user', async (req, res) => {
   }
 });
 
-// Endpoint to permanently PURGE a user (Auth + Profile)
 app.post('/api/admin/delete-user', async (req, res) => {
   try {
     const { userId } = req.body;
@@ -461,28 +542,37 @@ app.post('/api/admin/delete-user', async (req, res) => {
 
     console.log(`[SERVER] Initializing Global Purge for: ${userId}`);
 
-    // 1. Clear dependent data first (Foreign Keys)
-    // Table dependencies: search_history, payments, credit_transactions, audit_logs, referrals
-    await Promise.all([
-      supabaseAdmin.from('credit_transactions').delete().eq('user_id', userId),
-      supabaseAdmin.from('payments').delete().eq('user_id', userId),
-      supabaseAdmin.from('search_history').delete().eq('user_id', userId),
-      supabaseAdmin.from('audit_logs').delete().eq('user_id', userId),
-      supabaseAdmin.from('referrals').delete().or(`referrer_user_id.eq.${userId},referred_user_id.eq.${userId}`),
-      supabaseAdmin.from('devices').delete().eq('user_id', userId),
-      supabaseAdmin.from('unbinding_requests').delete().eq('user_id', userId)
-    ]);
+    // Best-effort dependency cleanup (aligns with Vercel handler + finance tables). Missing tables are ignored.
+    const potentialTables = [
+      { name: 'credit_transactions', col: 'user_id' },
+      { name: 'payments', col: 'user_id' },
+      { name: 'search_history', col: 'user_id' },
+      { name: 'devices', col: 'user_id' },
+      { name: 'mac_bindings', col: 'user_id' },
+      { name: 'audit_logs', col: 'user_id' },
+      { name: 'search_logs', col: 'user_id' },
+      { name: 'admin_notifications', col: 'user_id' },
+      { name: 'referrals', col: 'referrer_user_id' },
+      { name: 'referrals', col: 'referred_user_id' },
+      { name: 'unbinding_requests', col: 'user_id' },
+      { name: 'admins', col: 'id' }
+    ];
+    for (const { name, col } of potentialTables) {
+      const { error } = await supabaseAdmin.from(name).delete().eq(col, userId);
+      if (error && !/does not exist|schema cache|relation/i.test(String(error.message))) {
+        console.warn(`[SERVER] Purge notice ${name}:`, error.message);
+      }
+    }
 
-    // 2. Clear primary application tables
-    await supabaseAdmin.from('admins').delete().eq('id', userId);
-    await supabaseAdmin.from('profiles').delete().eq('id', userId);
+    const { error: profErr } = await supabaseAdmin.from('profiles').delete().eq('id', userId);
+    if (profErr) {
+      console.error('[SERVER] Profile delete fault:', profErr.message);
+      return res.status(500).json({ error: `Purge Failed: ${profErr.message}` });
+    }
 
-    // 3. Delete from Auth (Admin API)
-    // We do this last because profiles/admins have FKs to auth.users
     const { error: authError } = await supabaseAdmin.auth.admin.deleteUser(userId);
-    if (authError) {
+    if (authError && !/not found|already been deleted/i.test(String(authError.message).toLowerCase())) {
       console.warn('[SERVER] Auth deleteUser notice:', authError.message);
-      // Even if auth delete fails (e.g. user already gone), we consider the app-level purge a success if profiles are gone
     }
 
     console.log(`[SERVER] Purge Complete: ${userId}`);
@@ -892,6 +982,97 @@ app.get('/api/admin/list-admins', async (req, res) => {
   }
 });
 
+// ─── ADMIN PROTOCOL: REFERRAL INTELLIGENCE (matches api/handler handleAdminReferrals) ─────
+app.get('/api/admin/referrals', async (req, res) => {
+  try {
+    const adminCaller = await getAdminFromAuthHeader(req);
+    if (!adminCaller) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+
+    const { data: referrals, error } = await supabaseAdmin
+      .from('referrals')
+      .select('*')
+      .order('created_at', { ascending: false });
+
+    if (error) throw error;
+
+    const userIds = [...new Set([
+      ...(referrals || []).map((r) => r.referrer_user_id),
+      ...(referrals || []).map((r) => r.referred_user_id)
+    ].filter(Boolean))];
+
+    const profileMap = {};
+    if (userIds.length > 0) {
+      const { data: profiles } = await supabaseAdmin
+        .from('profiles')
+        .select('id, full_name, email')
+        .in('id', userIds);
+      (profiles || []).forEach((p) => { profileMap[p.id] = p; });
+    }
+
+    const enrichedReferrals = (referrals || []).map((r) => ({
+      ...r,
+      referrer_name: profileMap[r.referrer_user_id]?.full_name || 'Unknown',
+      referrer_email: profileMap[r.referrer_user_id]?.email || '',
+      referred_name: profileMap[r.referred_user_id]?.full_name || 'Unknown',
+      referred_email: profileMap[r.referred_user_id]?.email || ''
+    }));
+
+    const totalReferrals = enrichedReferrals.length;
+    const totalRewardsDistributed = enrichedReferrals.reduce(
+      (acc, r) => acc + (r.reward_given_to_referrer || 0) + (r.reward_given_to_referred_user || 0),
+      0
+    );
+
+    const referrerCounts = {};
+    enrichedReferrals.forEach((r) => {
+      const rid = r.referrer_user_id;
+      if (!referrerCounts[rid]) {
+        referrerCounts[rid] = {
+          name: r.referrer_name,
+          email: r.referrer_email,
+          count: 0,
+          credits: 0
+        };
+      }
+      referrerCounts[rid].count += 1;
+      referrerCounts[rid].credits += r.reward_given_to_referrer || 0;
+    });
+    const topReferrers = Object.entries(referrerCounts)
+      .map(([id, data]) => ({ id, ...data }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 10);
+
+    const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const recentByReferrer = {};
+    enrichedReferrals.forEach((r) => {
+      if (r.created_at >= oneDayAgo) {
+        recentByReferrer[r.referrer_user_id] = (recentByReferrer[r.referrer_user_id] || 0) + 1;
+      }
+    });
+    const suspicious = Object.entries(recentByReferrer)
+      .filter(([, count]) => count > 5)
+      .map(([id, count]) => ({
+        user_id: id,
+        name: profileMap[id]?.full_name || 'Unknown',
+        email: profileMap[id]?.email || '',
+        referrals_in_24h: count
+      }));
+
+    return res.status(200).json({
+      total_referrals: totalReferrals,
+      total_rewards_distributed: totalRewardsDistributed,
+      top_referrers: topReferrers,
+      suspicious_activity: suspicious,
+      referral_logs: enrichedReferrals
+    });
+  } catch (err) {
+    console.error('[SERVER] Referral admin stats error:', err.message);
+    return res.status(500).json({ error: err.message });
+  }
+});
+
 // ─── ADMIN PROTOCOL: UPLOAD VERIFICATION (GOOGLE DRIVE) ──────
 app.post('/api/admin/upload-verification', async (req, res) => {
   try {
@@ -948,6 +1129,16 @@ app.post('/api/admin/upload-verification', async (req, res) => {
          return res.status(500).json({ error: `Service account authorization failed: ${authParseError.message}` });
        }
     } else {
+       // Local/dev: allow registration to complete without Drive (production must configure OAuth or service account).
+       if (process.env.NODE_ENV !== 'production') {
+         console.warn('[UPLOAD] No Google credentials — using dev upload bypass.');
+         return res.status(200).json({
+           success: true,
+           link: 'DEV_UPLOAD_BYPASS',
+           fileId: 'DEV_UPLOAD_BYPASS',
+           message: 'Development bypass: set GOOGLE_* credentials or SKIP_DRIVE_UPLOAD=true for real uploads.'
+         });
+       }
        return res.status(500).json({ error: 'DRIVE_AUTH_FAULT: No Google credentials configured.' });
     }
     
@@ -1172,36 +1363,118 @@ app.get('/api/admin/system-logs', async (req, res) => {
 
 // ─── AUTH PROTOCOL: PRE-LOGIN HARDWARE CHECK ──────────────────────
 app.post('/api/auth/pre-login-check', async (req, res) => {
+  const emailInput = String(req.body.email || '').trim();
+  const deviceIdInput = req.body.deviceId;
+
+  if (!emailInput) {
+    return res.status(400).json({ error: 'Email required', message: 'Email required' });
+  }
+
   try {
-    const { email, deviceId } = req.body;
-    
-    const { data: adminRecord } = await supabaseAdmin.from('admins').select('id').eq('email', email).maybeSingle();
-    if (adminRecord) return res.status(200).json({ success: true, message: 'Admin Handshake Authorized' });
+    const [{ data: profileRows, error: pErr }, { data: adminRows, error: aErr }] = await Promise.all([
+      supabaseAdmin.from('profiles').select('id, is_admin, status, full_name').ilike('email', emailInput),
+      supabaseAdmin.from('admins').select('id, full_name').ilike('email', emailInput)
+    ]);
 
-    const { data: profile, error: pError } = await supabaseAdmin.from('profiles').select('id, status').eq('email', email).maybeSingle();
-    if (pError) throw new Error(`PROTOCOL_FAULT: ${pError.message}`);
-    if (!profile) throw new Error("IDENT_NOT_FOUND");
-    if (profile.status === 'blocked') throw new Error("IDENTITY_SUSPENDED");
-
-    const { data: deviceRecord } = await supabaseAdmin.from('devices').select('*').eq('user_id', profile.id).maybeSingle();
-    
-    if (!deviceRecord) {
-       await supabaseAdmin.from('devices').insert({
-          user_id: profile.id,
-          mac_address: deviceId,
-          device_name: 'Primary Node',
-          status: 'active'
-       });
-       return res.status(200).json({ success: true, message: 'Hardware Verified (New Node Bound)' });
-    } else if (deviceRecord.status === 'blocked') {
-       throw new Error("HARDWARE_BLOCKED");
-    } else if (deviceRecord.mac_address !== deviceId) {
-       throw new Error("NODE_MISMATCH");
-    } else {
-       return res.status(200).json({ success: true, message: 'Hardware Verified' });
+    if (pErr || aErr) {
+      console.error('[SERVER] Pre-login DB error:', pErr || aErr);
+      return res.status(500).json({
+        error: 'DB_HANDSHAKE_FAILED',
+        message: (pErr || aErr).message || 'Database query failed'
+      });
     }
+
+    const profileData = profileRows?.[0];
+    const adminData = adminRows?.[0];
+
+    if (!profileData && !adminData) {
+      const { data: pending } = await supabaseAdmin
+        .from('pending_registrations')
+        .select('id')
+        .ilike('email', emailInput)
+        .maybeSingle();
+
+      if (pending) {
+        return res.status(403).json({
+          error: 'IDENTITY_PENDING_APPROVAL',
+          message: 'Identity Verification Required. Central Command is reviewing your credentials.'
+        });
+      }
+
+      return res.status(404).json({
+        error: 'IDENT_NOT_FOUND',
+        message: 'Identity not recognized. Please ensure you have completed registration.'
+      });
+    }
+
+    if (adminData || profileData?.is_admin) {
+      return res.status(200).json({ success: true });
+    }
+
+    if (profileData.status !== 'active') {
+      return res.status(403).json({
+        error: 'IDENTITY_INACTIVE',
+        message: `Access Denied: Your account status is '${profileData.status}'. Contact admin.`
+      });
+    }
+
+    const targetId = profileData.id;
+    if (!targetId) {
+      return res.status(500).json({ error: 'CRITICAL_MAPPING_FAILURE', message: 'Profile mapping failed' });
+    }
+
+    if (!deviceIdInput || String(deviceIdInput).trim() === '') {
+      return res.status(400).json({
+        error: 'DEVICE_REQUIRED',
+        message: 'Hardware identity is required for this account.'
+      });
+    }
+
+    const { data: deviceRecord, error: devError } = await supabaseAdmin
+      .from('devices')
+      .select('*')
+      .eq('user_id', targetId)
+      .maybeSingle();
+
+    if (devError) throw devError;
+
+    if (!deviceRecord) {
+      await supabaseAdmin.from('devices').insert({
+        user_id: targetId,
+        mac_address: deviceIdInput,
+        device_name: 'Primary Node',
+        status: 'active'
+      });
+      return res.status(200).json({ success: true, message: 'Hardware Verified (New Node Bound)' });
+    }
+
+    if (deviceRecord.status === 'blocked') {
+      return res.status(403).json({
+        error: 'HARDWARE_BLOCKED',
+        message: 'This node has been blacklisted for security violations.'
+      });
+    }
+
+    const isLegacyNode = deviceRecord.mac_address === 'SERVER_NODE';
+    const isNewWebNode = String(deviceIdInput).startsWith('WEB_NODE_');
+    if (isLegacyNode && isNewWebNode) {
+      await supabaseAdmin.from('devices').update({ mac_address: deviceIdInput }).eq('id', deviceRecord.id);
+      return res.status(200).json({ success: true, message: 'Web Identity Upgraded' });
+    }
+
+    if (deviceRecord.mac_address !== deviceIdInput) {
+      return res.status(401).json({
+        error: 'NODE_MISMATCH',
+        message: 'HARDWARE_VIOLATION: Access attempted from an unregistered node.',
+        registered_node: deviceRecord.mac_address,
+        current_node: deviceIdInput
+      });
+    }
+
+    return res.status(200).json({ success: true });
   } catch (err) {
-    return res.status(400).json({ error: err.message });
+    console.error('[SERVER] Pre-login check error:', err.message);
+    return res.status(500).json({ error: 'SYSTEM_FAULT', message: err.message });
   }
 });
 
@@ -1358,7 +1631,7 @@ app.post('/api/admin/unbinding/approved', async (req, res) => {
     const { requestId, userId } = req.body;
     // 🛡️ HARDENED PURGE: Delete from devices and clear hardware_uid
     await supabaseAdmin.from('devices').delete().eq('user_id', userId);
-    await supabaseAdmin.from('profiles').update({ hardware_uid: null }).eq('id', userId);
+    await supabaseAdmin.from('profiles').update({ failed_otp_attempts: 0, hardware_uid: null }).eq('id', userId);
     await supabaseAdmin.from('unbinding_requests').update({ status: 'approved', resolved_at: new Date().toISOString() }).eq('id', requestId);
     return res.status(200).json({ success: true });
   } catch (err) {

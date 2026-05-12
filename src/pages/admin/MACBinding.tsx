@@ -121,7 +121,7 @@ const MACBinding = () => {
       title: "SIGNAL_REVOCATION",
       message: `Unbind hardware for identity: ${targetName}?`,
       onConfirm: async () => {
-        const toastId = toast.loading("Revoking Node Access...");
+        const toastId = toast.loading("Unbinding node access...");
         try {
           const res = await fetch('/api/admin/unbind-direct', {
             method: 'POST',
@@ -131,7 +131,7 @@ const MACBinding = () => {
           const data = await res.json();
           if (data.error) throw new Error(data.error);
 
-          toast.success(`NODE REVOKED: ${targetName} is now unbound.`, { id: toastId });
+          toast.success(`DEVICE UNBOUND: ${targetName} may sign in again to bind a new node.`, { id: toastId });
           refreshAll();
         } catch (err: any) {
           toast.error(`REVOCATION FAILED: ${err.message}`, { id: toastId });
@@ -287,28 +287,28 @@ const MACBinding = () => {
                initial={{ opacity: 0, scale: 0.98 }}
                animate={{ opacity: 1, scale: 1 }}
                transition={{ delay: i * 0.03 }}
-               className="bg-[#0c0c0c]/40 border border-white/5 rounded-3xl p-6 flex flex-col md:flex-row items-center justify-between gap-6 group hover:border-indigo-500/20 transition-all"
+               className="bg-[#0c0c0c]/40 border border-white/5 rounded-3xl p-5 md:p-6 grid grid-cols-1 md:grid-cols-[minmax(0,220px)_minmax(0,1fr)_auto] gap-5 md:gap-8 items-center group hover:border-indigo-500/20 transition-all"
              >
-                <div className="flex items-center gap-5">
-                   <div className="w-12 h-12 rounded-2xl bg-white/[0.02] border border-white/5 flex items-center justify-center group-hover:bg-indigo-500/5 transition-all">
+                <div className="flex items-center gap-4 min-w-0">
+                   <div className="w-12 h-12 shrink-0 rounded-2xl bg-white/[0.02] border border-white/5 flex items-center justify-center group-hover:bg-indigo-500/5 transition-all">
                       <User className="w-5 h-5 text-zinc-500 group-hover:text-indigo-400" />
                    </div>
-                   <div>
-                      <h4 className="text-sm font-black text-white uppercase tracking-tight">{bind.profiles?.full_name}</h4>
-                      <p className="text-[9px] text-indigo-400 font-black uppercase tracking-widest mt-0.5">{bind.profiles?.role}</p>
+                   <div className="min-w-0 text-left">
+                      <h4 className="text-sm font-black text-white uppercase tracking-tight truncate">{bind.profiles?.full_name}</h4>
+                      <p className="text-[9px] text-indigo-400 font-black uppercase tracking-widest mt-0.5 truncate">{bind.profiles?.role}</p>
                    </div>
                 </div>
 
-                <div className="flex flex-col items-center md:items-start gap-1 p-4 bg-indigo-500/[0.03] rounded-2xl border border-indigo-500/10 flex-1">
-                   <span className="text-[8px] font-black text-indigo-400 uppercase tracking-[0.3em]">Hardware Hash</span>
-                   <code className="text-xs font-mono text-zinc-300 font-bold tracking-tighter">{bind.mac_address}</code>
+                <div className="flex flex-col gap-1.5 p-4 bg-indigo-500/[0.03] rounded-2xl border border-indigo-500/10 min-w-0 md:justify-self-stretch">
+                   <span className="text-[8px] font-black text-indigo-400 uppercase tracking-[0.3em] shrink-0">Hardware Hash</span>
+                   <code className="text-[11px] sm:text-xs font-mono text-zinc-300 font-bold tracking-tight break-all leading-relaxed">{bind.mac_address}</code>
                 </div>
 
                 <button 
                   onClick={() => handleManualUnbind(bind.user_id, bind.profiles?.full_name)}
-                  className="h-12 px-6 rounded-2xl bg-white/5 hover:bg-rose-500/10 text-zinc-500 hover:text-rose-500 border border-white/5 hover:border-rose-500/20 text-[10px] font-black uppercase tracking-widest transition-all flex items-center gap-2 group/btn"
+                  className="h-12 px-5 md:px-6 rounded-2xl bg-white/5 hover:bg-rose-500/10 text-zinc-500 hover:text-rose-500 border border-white/5 hover:border-rose-500/20 text-[10px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-2 group/btn shrink-0 justify-self-stretch md:justify-self-end"
                 >
-                   <Link2Off size={14} className="group-hover/btn:rotate-12 transition-transform" /> Revoke Device
+                   <Link2Off size={14} className="group-hover/btn:rotate-12 transition-transform shrink-0" /> Unbind Device
                 </button>
              </motion.div>
            ))}
@@ -347,7 +347,7 @@ const MACBinding = () => {
                       onClick={confirmConfig.onConfirm}
                       className="h-14 w-full rounded-2xl bg-rose-500 text-white text-[11px] font-black uppercase tracking-[0.2em] hover:bg-rose-600 transition-all shadow-[0_0_30px_rgba(244,63,94,0.3)]"
                     >
-                       Confirm Revocation
+                       Confirm Unbind
                     </button>
                     <button 
                       onClick={() => setConfirmConfig(prev => ({ ...prev, isOpen: false }))}

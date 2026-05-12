@@ -2,6 +2,7 @@ import { createContext, useContext, useState, useEffect, ReactNode, useRef } fro
 import { supabase, purgeAuthStorage } from "@/lib/supabase";
 import { User, Session } from "@supabase/supabase-js";
 import { useNavigate } from "react-router-dom";
+import { getHardwareId } from "@/lib/device";
 
 export type UserRole = "student" | "law_enforcement" | "digital_forensic";
 export type UserLevel = 1 | 2 | 3;
@@ -274,6 +275,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (profileData.status === 'blocked') {
         console.warn("[AUTH] Identifier is blocked.");
         throw new Error('IDENT_BLOCKED');
+      }
+
+      // Hardware binding gate: all non-admin subjects must pass server-side device check before password step.
+      const deviceId = await getHardwareId();
+      const preRes = await fetch("/api/auth/pre-login-check", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: profileData.email, deviceId })
+      });
+      let preBody: { error?: string; message?: string } = {};
+      try {
+        preBody = await preRes.json();
+      } catch {
+        preBody = {};
+      }
+      if (!preRes.ok) {
+        const detail = preBody.message || preBody.error || `Hardware verification failed (${preRes.status})`;
+        console.warn("[AUTH] Pre-login hardware gate failed:", preRes.status, detail);
+        throw new Error(typeof detail === "string" ? detail : "NODE_IDENTITY_FAULT");
       }
 
       setAuthStep('credentials');

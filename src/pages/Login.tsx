@@ -65,6 +65,7 @@ const Login = () => {
 
   // Add a ref to prevent OTP being dispatched more than once per 60 seconds
   const otpCooldownRef = useRef<number>(0);
+  const registerSubmitLock = useRef(false);
 
   useEffect(() => {
     getHardwareId().then(setNodeId);
@@ -89,6 +90,11 @@ const Login = () => {
       if (stored) setReferralCode(stored);
     }
   }, [lastRefreshed]);
+
+  // Entering registration always starts at step 1 (avoids empty UI if step was 0 from BACK on step 1).
+  useEffect(() => {
+    if (mode === "register") setStep(1);
+  }, [mode]);
 
   // THE ONLY navigation useEffect in this file
   useEffect(() => {
@@ -266,9 +272,15 @@ const Login = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ code: code.trim().toUpperCase() })
       });
-      const data = await res.json();
+      const raw = await res.text();
+      let data: { valid?: boolean; referrer_name?: string; error?: string } = {};
+      try {
+        data = raw.trim() ? (JSON.parse(raw) as typeof data) : {};
+      } catch {
+        data = {};
+      }
       if (res.ok) {
-        setReferralValidation({ valid: data.valid, referrer_name: data.referrer_name, checked: true });
+        setReferralValidation({ valid: !!data.valid, referrer_name: data.referrer_name, checked: true });
       } else {
         setReferralValidation({ valid: false, checked: true });
       }
@@ -280,7 +292,8 @@ const Login = () => {
   };
 
   const handleRegisterSubmit = async () => {
-    // Managed by AuthContext
+    if (registerSubmitLock.current) return;
+    registerSubmitLock.current = true;
 
     const toastId = toast.loading("Transmitting registration...");
     try {
@@ -295,7 +308,16 @@ const Login = () => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ code: finalReferralCode })
         });
-        const vData = await vRes.json();
+        const vRaw = await vRes.text();
+        let vData: { valid?: boolean; error?: string } = {};
+        try {
+          vData = vRaw.trim() ? (JSON.parse(vRaw) as typeof vData) : {};
+        } catch {
+          vData = {};
+        }
+        if (!vRes.ok) {
+          throw new Error(vData.error || `Referral validation failed (HTTP ${vRes.status}). Try again or clear the referral code.`);
+        }
         if (!vData.valid) {
           throw new Error(`Invalid referral code "${finalReferralCode}". Please check and try again.`);
         }
@@ -310,17 +332,23 @@ const Login = () => {
       reader.readAsDataURL(idProof);
       const base64File = await base64Promise;
 
-      // 2. Upload to Drive Proxy
-      const uploadRes = await fetch('/api/admin/upload-verification', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          file: base64File,
-          fileName: idProof.name,
-          email: email,
-          docType: 'ID Proof'
-        })
-      });
+      const postUpload = async (): Promise<Response> =>
+        fetch('/api/admin/upload-verification', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            file: base64File,
+            fileName: idProof.name,
+            email: email,
+            docType: 'ID Proof'
+          })
+        });
+
+      let uploadRes = await postUpload();
+      if ((!uploadRes.ok || uploadRes.status >= 500) && uploadRes.status !== 413) {
+        await new Promise((r) => setTimeout(r, 900));
+        uploadRes = await postUpload();
+      }
 
       // Safe parse: server might return HTML on 413 (Payload Too Large) or other infra errors
       const uploadText = await uploadRes.text();
@@ -372,8 +400,7 @@ const Login = () => {
       console.error("[REGISTER_FAULT]", error);
       toast.error(error?.message || "Protocol Failure", { id: toastId });
     } finally {
-      // Managed by AuthContext
-
+      registerSubmitLock.current = false;
     }
   };
   
@@ -429,7 +456,12 @@ const Login = () => {
     };
 
     const prevStep = () => {
-      setStep(prev => prev - 1);
+      if (step <= 1) {
+        setMode("login");
+        setStep(1);
+        return;
+      }
+      setStep((prev) => prev - 1);
     };
 
   return (
@@ -557,7 +589,7 @@ const Login = () => {
                 )}
 
                 <div className="flex items-center justify-between pt-4">
-                  <button onClick={() => setMode("register")} className="text-[9px] font-black text-white/40 hover:text-white transition-colors uppercase tracking-[0.2em]" >
+                  <button onClick={() => { setStep(1); setMode("register"); }} className="text-[9px] font-black text-white/40 hover:text-white transition-colors uppercase tracking-[0.2em]" >
                     Create New Account
                   </button>
                   <div className="w-1 h-1 rounded-full bg-white/10" />
@@ -788,7 +820,7 @@ const Login = () => {
                 )}
                 
                 {step === 1 && (
-                   <button onClick={() => setMode("login")} className="w-full text-[9px] font-black text-white/40 hover:text-white transition-colors uppercase tracking-[0.2em] pt-4" >Cancel Registration</button>
+                   <button type="button" onClick={() => { setMode("login"); setStep(1); }} className="w-full text-[9px] font-black text-white/40 hover:text-white transition-colors uppercase tracking-[0.2em] pt-4" >Cancel Registration</button>
                 )}
               </motion.div>
             )}

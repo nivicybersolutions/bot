@@ -471,6 +471,7 @@ async function handleApproveUser(req: VercelRequest, res: VercelResponse) {
       role: pData.role || 'student',
       level: resolvedLevel,
       status: 'active',
+      credits: 0,
       ncs_id: pData.ncs_id || null,
       id_proof_url: pData.id_proof_url || null,
       id_proof_drive_id: pData.id_proof_drive_id || null
@@ -494,35 +495,48 @@ async function handleApproveUser(req: VercelRequest, res: VercelResponse) {
     if (pData.referral_code_used) {
       try {
         // Find the referrer by their referral code
+        const codeNorm = String(pData.referral_code_used).trim().toUpperCase();
         const { data: referrer } = await supabaseAdmin
           .from('profiles')
           .select('id')
-          .eq('referral_code', pData.referral_code_used.toUpperCase())
+          .eq('referral_code', codeNorm)
+          .eq('status', 'active')
           .maybeSingle();
 
         if (referrer && referrer.id !== userId) {
           const { data: rewardResult, error: rewardErr } = await supabaseAdmin.rpc('process_referral_reward', {
             p_referrer_id: referrer.id,
             p_referred_id: userId,
-            p_referral_code: pData.referral_code_used.toUpperCase(),
+            p_referral_code: codeNorm,
             p_referrer_reward: 50,
             p_referred_reward: 25
           });
 
           if (rewardErr) {
             console.error(`[APPROVE] Referral reward processing failed:`, rewardErr);
-          } else if (rewardResult?.success) {
-            console.log(`[APPROVE] Referral rewards distributed: Referrer +50, Referred +25`);
-            // Notify referrer
-            await supabaseAdmin.from('admin_notifications').insert({
-              type: 'referral_reward',
-              node_name: 'Referral System',
-              reason: `Referral reward: +50 credits awarded to referrer for inviting ${pData.full_name}`,
-              message: `${pData.full_name} joined using referral code ${pData.referral_code_used}`,
-              read: false
-            }).then(({ error }: { error: any }) => { if (error) console.warn('[APPROVE] Notification insert failed:', error); });
           } else {
-            console.warn(`[APPROVE] Referral reward skipped:`, rewardResult?.error);
+            const reward =
+              typeof rewardResult === 'string'
+                ? (() => {
+                    try {
+                      return JSON.parse(rewardResult) as { success?: boolean; error?: string };
+                    } catch {
+                      return {} as { success?: boolean; error?: string };
+                    }
+                  })()
+                : (rewardResult as { success?: boolean; error?: string } | null) || {};
+            if (reward.success === true) {
+              console.log(`[APPROVE] Referral rewards distributed: Referrer +50, Referred +25`);
+              await supabaseAdmin.from('admin_notifications').insert({
+                type: 'referral_reward',
+                node_name: 'Referral System',
+                reason: `Referral reward: +50 credits awarded to referrer for inviting ${pData.full_name}`,
+                message: `${pData.full_name} joined using referral code ${pData.referral_code_used}`,
+                read: false
+              }).then(({ error }: { error: any }) => { if (error) console.warn('[APPROVE] Notification insert failed:', error); });
+            } else {
+              console.warn(`[APPROVE] Referral reward skipped:`, reward.error || rewardResult);
+            }
           }
         } else {
           console.warn(`[APPROVE] Referral code invalid or self-referral: ${pData.referral_code_used}`);
@@ -706,6 +720,8 @@ async function handleDeleteUser(req: VercelRequest, res: VercelResponse) {
 
   try {
     const potentialTables = [
+      { name: 'credit_transactions', col: 'user_id' },
+      { name: 'payments', col: 'user_id' },
       { name: 'search_history', col: 'user_id' },
       { name: 'devices', col: 'user_id' },
       { name: 'mac_bindings', col: 'user_id' },
@@ -714,6 +730,7 @@ async function handleDeleteUser(req: VercelRequest, res: VercelResponse) {
       { name: 'admin_notifications', col: 'user_id' },
       { name: 'referrals', col: 'referrer_user_id' },
       { name: 'referrals', col: 'referred_user_id' },
+      { name: 'unbinding_requests', col: 'user_id' },
       { name: 'admins', col: 'id' }
     ];
     for (const table of potentialTables) {
@@ -1153,13 +1170,25 @@ async function handlePreLoginCheck(req: VercelRequest, res: VercelResponse) {
     const targetId = profileData?.id;
     if (!targetId) throw new Error("CRITICAL_MAPPING_FAILURE");
 
+    if (!deviceIdInput || String(deviceIdInput).trim() === '') {
+      return res.status(400).json({
+        error: "DEVICE_REQUIRED",
+        message: "Hardware identity is required for this account."
+      });
+    }
+
     const { data: deviceRecord, error: devError } = await supabase.from('devices').select('*').eq('user_id', targetId).maybeSingle();
     
     if (devError) throw devError;
 
     if (!deviceRecord) {
       // First time registration of this hardware
-      await supabase.from('devices').insert({ user_id: profileData.id, mac_address: deviceIdInput, status: 'active' });
+      await supabase.from('devices').insert({
+        user_id: profileData.id,
+        mac_address: deviceIdInput,
+        device_name: 'Primary Node',
+        status: 'active'
+      });
       return res.status(200).json({ success: true });
     } 
     
@@ -1434,12 +1463,16 @@ async function handleValidateReferralCode(req: VercelRequest, res: VercelRespons
   if (!code) return res.status(400).json({ error: 'Missing referral code' });
 
   try {
-    const { data: referrer } = await supabase
+    const { data: referrers, error: refErr } = await supabase
       .from('profiles')
       .select('id, full_name')
       .eq('referral_code', code.toUpperCase().trim())
-      .maybeSingle();
+      .eq('status', 'active')
+      .limit(1);
 
+    if (refErr) throw refErr;
+
+    const referrer = referrers?.[0];
     if (!referrer) {
       return res.status(200).json({ valid: false, message: 'Referral code not found.' });
     }

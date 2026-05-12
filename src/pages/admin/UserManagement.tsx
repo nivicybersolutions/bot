@@ -15,6 +15,27 @@ import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { withFreshSession } from "@/lib/queryClient";
 
+/** Display labels for clearance column (subjects vs admins tab). */
+function formatClearanceLabel(u: { level?: number; department?: string }, isAdminsTab: boolean): string {
+  if (isAdminsTab) {
+    const dept =
+      u.department && /^L[1-3]$/i.test(String(u.department))
+        ? String(u.department).toUpperCase()
+        : Number.isFinite(Number(u.level))
+          ? `L${Math.min(3, Math.max(1, Number(u.level)))}`
+          : "L3";
+    return `Admin + ${dept}`;
+  }
+  const lvl = Math.min(3, Math.max(1, Number(u.level) || 1));
+  const dept =
+    u.department && /^L[1-3]$/i.test(String(u.department))
+      ? String(u.department).toUpperCase()
+      : `L${lvl}`;
+  if (dept === "L1" || lvl === 1) return "L1 — Member";
+  if (dept === "L2" || lvl === 2) return "L2 — Specialist";
+  return "L3 — Forensic";
+}
+
 const UserManagement = () => {
   const lastRefreshed = useAppRefresh();
 
@@ -107,7 +128,8 @@ const UserManagement = () => {
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session?.access_token}` },
         body: JSON.stringify({ userId })
       });
-      if (!response.ok) throw new Error("Purge failed");
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || payload.message || "Purge failed");
       toast.success(`${userName} purged from matrix.`);
       setConfirmModal(null);
       fetchData();
@@ -151,7 +173,7 @@ const UserManagement = () => {
       const response = await fetch('/api/admin/create-user', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session?.access_token}` },
-        body: JSON.stringify({ ...newAdmin, email: newAdmin.email, password: newAdmin.password, full_name: newAdmin.full_name, phone: newAdmin.phone, role: 'digital_forensic', level: selectedLevel })
+        body: JSON.stringify({ ...newAdmin, email: newAdmin.email, password: newAdmin.password, full_name: newAdmin.full_name, phone: newAdmin.phone, role: 'digital_forensic', level: selectedLevel, department: newAdmin.department, isAdminAction: true })
       });
       if (!response.ok) throw new Error("Failed to create admin.");
       toast.success(`Master Authority Established: ${newAdmin.full_name}`);
@@ -247,7 +269,7 @@ const UserManagement = () => {
                         </div>
                     </td>
                     <td className="px-6 py-4 text-[10px] text-primary uppercase font-bold tracking-widest">
-                      {activeTab === 'admins' ? "L3 - Master Admin" : u.level === 3 ? "L3 - Master Admin" : u.level === 2 ? "L2 - Special Officer" : "L1 - Field Agent"}
+                      {formatClearanceLabel(u, activeTab === 'admins')}
                     </td>
                     <td className="px-6 py-4">
                       <span className={`text-[9px] px-2.5 py-1 rounded-full font-black uppercase border ${u.status === "active" ? "bg-success/10 text-success border-success/20" : "bg-warning/10 text-warning border-warning/20"}`}>
@@ -339,7 +361,7 @@ const UserManagement = () => {
                       <p className="text-[10px] text-muted-foreground truncate">{u.email || u.id}</p>
                       <div className="flex flex-wrap items-center gap-2 mt-2">
                         <span className="text-[9px] px-2.5 py-1 rounded-full font-black uppercase border border-primary/20 text-primary bg-primary/5">
-                          {activeTab === 'admins' ? "L3 - Master Admin" : u.level === 3 ? "L3 - Master Admin" : u.level === 2 ? "L2 - Special Officer" : "L1 - Field Agent"}
+                          {formatClearanceLabel(u, activeTab === 'admins')}
                         </span>
                         <span className={`text-[9px] px-2.5 py-1 rounded-full font-black uppercase border ${
                           u.status === "active"
@@ -532,9 +554,9 @@ const UserManagement = () => {
                                         onChange={(e) => setNewUser({...newUser, level: parseInt(e.target.value)})}
                                         className="w-full bg-white/[0.03] border border-white/10 rounded-2xl pl-14 pr-10 py-5 text-[10px] font-black uppercase tracking-widest text-primary outline-none focus:border-primary/40 focus:bg-primary/[0.02] transition-all appearance-none cursor-pointer"
                                      >
-                                        <option value={1} className="bg-[#050505]">Field Agent (L1)</option>
-                                        <option value={2} className="bg-[#050505]">Special Officer (L2)</option>
-                                        <option value={3} className="bg-[#050505]">Master Admin (L3)</option>
+                                        <option value={1} className="bg-[#050505]">Member (L1)</option>
+                                        <option value={2} className="bg-[#050505]">Specialist (L2)</option>
+                                        <option value={3} className="bg-[#050505]">Forensic (L3)</option>
                                      </select>
                                      <div className="absolute right-5 top-1/2 -translate-y-1/2 pointer-events-none">
                                         <ChevronRight className="w-4 h-4 text-muted-foreground rotate-90" />

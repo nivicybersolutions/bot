@@ -2,13 +2,20 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import path from "path";
 
+// Production: no browser sourcemaps (reduces reconstructed src/ tree in DevTools) and strips console/debugger after minify.
+// Note: `vite`/localhost dev intentionally keeps sources and logs for debugging; use `vite preview` after `vite build` to mirror Vercel.
 // https://vitejs.dev/config/
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [
     react()
   ],
+  esbuild: {
+    drop: mode === "production" ? ["console", "debugger"] : [],
+    legalComments: "none",
+  },
   build: {
     chunkSizeWarningLimit: 1000,
+    sourcemap: false,
     rollupOptions: {
       output: {
         manualChunks(id) {
@@ -63,4 +70,4 @@ export default defineConfig({
       "@": path.resolve(__dirname, "./src"),
     },
   },
-});
+}));
