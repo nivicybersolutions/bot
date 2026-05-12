@@ -588,7 +588,7 @@ const SubModuleLaunch = () => {
           <h1 className="text-xl md:text-3xl font-black text-white tracking-tight leading-none uppercase">{resolvedAction}</h1>
           <p className="text-[9px] md:text-[10px] text-muted-foreground font-bold tracking-[0.3em] uppercase opacity-60">Handshake Terminal // {moduleId?.toUpperCase()}</p>
         </div>
-        <div className="flex items-center gap-2 md:gap-3 bg-black/40 border border-white/5 p-2 rounded-2xl backdrop-blur-md shadow-xl w-full md:w-auto justify-around md:justify-start">
+        <div className="flex items-center gap-2 md:gap-3 bg-black/80 border border-white/10 p-2 rounded-2xl backdrop-blur-xl shadow-xl w-full md:w-auto justify-around md:justify-start">
            <div className="px-2 md:px-3 border-r border-white/10">
               <span className="block text-[7px] md:text-[8px] font-black text-muted-foreground uppercase opacity-50">Authorized Credits</span>
               <span className="text-xs md:text-sm font-black text-primary">{userBalance}</span>
@@ -601,7 +601,7 @@ const SubModuleLaunch = () => {
       </div>
 
       {!result ? (
-        <div className="bg-[#0a0a0f] rounded-3xl p-5 md:p-8 border border-white/5 shadow-2xl relative overflow-hidden group">
+        <div className="bg-[#0a0a0f]/95 backdrop-blur-2xl rounded-3xl p-5 md:p-8 border border-white/10 shadow-2xl relative overflow-hidden group">
           <div className="absolute top-0 left-0 w-1 h-full bg-primary/20 group-focus-within:bg-primary transition-all" />
           <form onSubmit={handleLaunch} className="space-y-4 md:space-y-6">
             <div className="space-y-2">
@@ -616,7 +616,7 @@ const SubModuleLaunch = () => {
                   value={query} 
                   onChange={(e) => setQuery(e.target.value)} 
                   placeholder="Insert Phone, ID, Email or Vehicle ID..." 
-                  className="w-full bg-black/60 rounded-2xl pl-12 md:pl-14 pr-5 md:pr-6 py-4 md:py-5 text-base font-medium text-white outline-none border border-white/5 focus:border-primary/40 focus:ring-1 focus:ring-primary/10 transition-all placeholder:text-xs md:placeholder:text-sm" 
+                  className="w-full bg-black/85 rounded-2xl pl-12 md:pl-14 pr-5 md:pr-6 py-4 md:py-5 text-base font-medium text-white outline-none border border-white/10 focus:border-primary/40 focus:ring-1 focus:ring-primary/10 transition-all placeholder:text-xs md:placeholder:text-sm" 
                   autoFocus
                   required 
                 />

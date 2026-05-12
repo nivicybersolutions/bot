@@ -14,6 +14,7 @@ import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { withFreshSession } from "@/lib/queryClient";
+import { getValidSession } from "@/lib/supabase";
 
 /** Display labels for clearance column (subjects vs admins tab). */
 function formatClearanceLabel(u: { level?: number; department?: string; is_admin?: boolean }, isAdminsTab: boolean): string {
@@ -54,11 +55,16 @@ const UserManagement = () => {
   const { data: userData, isLoading, error: queryError, refetch } = useQuery({
     queryKey: ['users-list', activeTab, activeLevel],
     queryFn: () => withFreshSession(async () => {
+      const session = await getValidSession();
       const endpoint = activeTab === 'subjects' 
         ? `/api/admin/list-subjects?level=${activeLevel}`
         : `/api/admin/list-admins`;
 
-      const response = await fetch(endpoint);
+      const response = await fetch(endpoint, {
+        headers: {
+          'Authorization': `Bearer ${session?.access_token}`
+        }
+      });
       if (!response.ok) throw Object.assign(new Error(`HTTP ${response.status}`), { status: response.status });
       return await response.json();
     }),
@@ -224,7 +230,7 @@ const UserManagement = () => {
         </div>
       </div>
 
-      <div className="glass-panel overflow-hidden border border-white/[0.03] shadow-2xl bg-black/20">
+      <div className="glass-panel overflow-hidden border border-white/10 shadow-2xl bg-black/90 backdrop-blur-3xl">
         <div className="hidden md:block overflow-x-auto">
           <table className="w-full">
             <thead>

@@ -272,7 +272,7 @@ export function DashboardLayout() {
   const [isLoading, setIsLoading] = useState(true);
   const [currentTime, setCurrentTime] = useState(new Date());
   const { hasAccess } = useAccessControl();
-  const { profile, isLoading: authLoading } = useAuth();
+  const { profile, authLoading } = useAuth();
 
   const { theme } = useTheme();
   const [unreadCount, setUnreadCount] = useState(0);
@@ -692,12 +692,12 @@ export function DashboardLayout() {
   // Immersive Canvas: Elevated Floating Intelligence
   // Fluid Matrix: Translucent Edge-to-Edge Fluidity
   const layoutClass = isImmersive 
-    ? 'border-none bg-transparent shadow-none' 
+    ? 'border-none bg-black/60 shadow-none backdrop-blur-[60px]' 
     : isMinimal
       ? 'border-none bg-transparent backdrop-blur-none shadow-none'
       : isCompact 
-        ? 'border-primary/20 shadow-[0_0_50px_rgba(var(--primary),0.05)] bg-black/40'
-        : 'border-white/5 bg-card/20';
+        ? 'border-primary/20 shadow-[0_0_50px_rgba(var(--primary),0.05)] bg-black/85 backdrop-blur-[80px]'
+        : 'border-white/5 bg-black/80 backdrop-blur-[80px]';
 
   return (
     <div className={`flex min-h-screen w-full relative overflow-hidden items-center justify-center ${outerPadding}`}>
@@ -804,7 +804,7 @@ export function DashboardLayout() {
                           animate={{ opacity: 1, y: 0 }}
                           exit={{ opacity: 0, y: 8 }}
                           transition={{ duration: 0.18 }}
-                          className="absolute top-[calc(100%+10px)] left-0 right-0 bg-[#070708]/96 backdrop-blur-3xl border border-white/10 rounded-2xl shadow-[0_24px_60px_rgba(0,0,0,0.55)] overflow-hidden z-[999]"
+                          className="absolute top-[calc(100%+10px)] left-0 right-0 bg-[#070708] border border-white/20 rounded-2xl shadow-[0_32px_80px_rgba(0,0,0,0.9)] overflow-hidden z-[999]"
                         >
                           {isRemoteSearching && (
                             <div className="px-3 py-2 border-b border-white/5 bg-primary/[0.06] flex items-center gap-2">
@@ -922,7 +922,7 @@ export function DashboardLayout() {
                         initial={{ opacity: 0, y: 15, scale: 0.95 }}
                         animate={{ opacity: 1, y: 0, scale: 1 }}
                         exit={{ opacity: 0, y: 15, scale: 0.95 }}
-                        className="absolute top-[calc(100%+12px)] right-0 w-80 bg-[#0a0a0a]/95 backdrop-blur-3xl border border-white/10 rounded-[2.5rem] shadow-[0_20px_50px_rgba(0,0,0,0.5)] overflow-hidden z-[1000]"
+                        className="absolute top-[calc(100%+12px)] right-0 w-80 bg-[#0a0a0a] border border-white/20 rounded-[2.5rem] shadow-[0_30px_70px_rgba(0,0,0,0.8)] overflow-hidden z-[1000]"
                       >
                         <div className="p-6 border-b border-white/5 flex items-center justify-between">
                           <div className="flex items-center gap-2">
@@ -999,7 +999,7 @@ export function DashboardLayout() {
             )}
           </header>
 
-          <div className="glass-panel rounded-2xl flex-1 overflow-hidden flex flex-col relative w-full shadow-inner border border-white/5 no-scrollbar">
+          <div className="glass-panel rounded-2xl flex-1 overflow-hidden flex flex-col relative w-full shadow-inner border border-white/10 no-scrollbar bg-black/40">
             <div className="flex-1 px-4 md:px-6 pb-6 pt-4 overflow-y-auto no-scrollbar relative z-10 w-full h-full">
               <motion.div key={location.pathname} initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.25, ease: "easeOut" }} className="h-full w-full">
                 <Outlet />

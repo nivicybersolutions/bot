@@ -1013,6 +1013,9 @@ async function executeNode(node, input) {
 // ─── ADMIN PROTOCOL: LIST SUBJECTS (RLS BYPASS) ─────────────────────
 app.get('/api/admin/list-subjects', async (req, res) => {
   try {
+    const adminCaller = await getAdminFromAuthHeader(req);
+    if (!adminCaller) return res.status(401).json({ error: 'Unauthorized: Admin access required' });
+
     const { level } = req.query;
     let query = supabaseAdmin.from('profiles').select('*').order('created_at', { ascending: false });
     if (level && level !== 'all') {
@@ -1029,6 +1032,9 @@ app.get('/api/admin/list-subjects', async (req, res) => {
 // ─── ADMIN PROTOCOL: LIST ADMINS (SYSTEM NODES) ─────────────────────
 app.get('/api/admin/list-admins', async (req, res) => {
   try {
+    const adminCaller = await getAdminFromAuthHeader(req);
+    if (!adminCaller) return res.status(401).json({ error: 'Unauthorized: Admin access required' });
+
     const { data, error } = await supabaseAdmin.from('admins').select('*').order('created_at', { ascending: false });
     if (error) throw error;
     return res.status(200).json(data || []);
@@ -1340,7 +1346,7 @@ app.post('/api/execute', async (req, res) => {
     let executionCredits = Number(node.credit_cost) || 0;
     try {
       const { data: modules } = await supabaseAdmin.from('modules').select('id, label');
-      const mod = modules?.find((m: { label?: string }) => String(m.label || '').toUpperCase() === String(node.module || '').toUpperCase());
+      const mod = modules?.find((m) => String(m.label || '').toUpperCase() === String(node.module || '').toUpperCase());
       if (mod?.id) {
         const { data: sm } = await supabaseAdmin
           .from('sub_modules')
