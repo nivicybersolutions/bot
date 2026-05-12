@@ -242,9 +242,11 @@ const Login = () => {
       // Fallback: If for some reason the AuthContext navigation doesn't trigger, 
       // we check the state here and force it.
       if (user && profile) {
-        const fallbackRoute = profile.is_admin ? "/admin" : "/dashboard";
-        console.log("[AUTH_TRACE] Login - Manual fallback navigation triggered to:", fallbackRoute);
-        navigate(fallbackRoute, { replace: true });
+        setTimeout(() => {
+          const fallbackRoute = profile.is_admin ? "/admin" : "/dashboard";
+          console.log("[AUTH_TRACE] Login - Manual fallback navigation triggered to:", fallbackRoute);
+          navigate(fallbackRoute, { replace: true });
+        }, 1000);
       }
     } catch (error: any) {
       console.error("[AUTH] OTP Handshake Failure:", error);

@@ -430,13 +430,13 @@ const UserManagement = () => {
 
       <AnimatePresence>
         {isModalOpen && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+          <div className="fixed inset-0 z-[100] grid place-items-center p-4 sm:p-6 overflow-y-auto">
              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setIsModalOpen(false)} className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
              <motion.div 
                initial={{ opacity: 0, scale: 0.9, y: 20 }} 
                animate={{ opacity: 1, scale: 1, y: 0 }} 
                exit={{ opacity: 0, scale: 0.9, y: 20 }} 
-               className="bg-[#050505]/90 backdrop-blur-3xl w-full max-w-xl p-0 rounded-[2.5rem] border border-white/10 relative z-10 overflow-hidden shadow-[0_0_100px_rgba(0,0,0,1)]"
+               className="bg-[#050505]/95 backdrop-blur-3xl w-full max-w-xl p-0 rounded-[2.5rem] border border-white/10 relative z-10 overflow-hidden shadow-[0_0_100px_rgba(0,0,0,1)] my-auto"
              >
                 {/* Decorative scanning line */}
                 <div className="absolute top-0 left-0 w-full h-[2px] bg-gradient-to-r from-transparent via-primary to-transparent animate-[scan_3s_linear_infinite] opacity-50" />

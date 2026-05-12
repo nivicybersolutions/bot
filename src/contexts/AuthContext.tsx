@@ -428,16 +428,42 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       console.log("[AUTH_TRACE] verifyOtp - Syncing final profile for:", userToUse.id);
-      const profileStartTime = performance.now();
-      const { data: finalProfile, error: profileFetchError } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', userToUse.id)
-        .maybeSingle();
-      console.log(`[AUTH_TRACE] verifyOtp - Profile fetch finished in ${Math.round(performance.now() - profileStartTime)}ms`);
+      let finalProfile: DatabaseProfile | null = null;
+      let retryCount = 0;
+      const MAX_RETRIES = 3;
 
-      if (profileFetchError) {
-        console.error("[AUTH_TRACE] verifyOtp - Profile fetch error:", profileFetchError);
+      while (retryCount < MAX_RETRIES) {
+        const profileStartTime = performance.now();
+        try {
+          const { data, error: profileFetchError } = await supabase
+            .from('profiles')
+            .select('*')
+            .eq('id', userToUse.id)
+            .maybeSingle();
+          
+          console.log(`[AUTH_TRACE] verifyOtp - Profile fetch (Attempt ${retryCount + 1}) finished in ${Math.round(performance.now() - profileStartTime)}ms`);
+
+          if (profileFetchError) throw profileFetchError;
+          if (data) {
+            finalProfile = data as DatabaseProfile;
+            break;
+          }
+          
+          // If data is null, the profile might still be creating in the backend
+          console.warn(`[AUTH_TRACE] verifyOtp - Profile not found yet. Retrying in ${500 * (retryCount + 1)}ms...`);
+        } catch (fErr) {
+          console.error(`[AUTH_TRACE] verifyOtp - Profile fetch attempt ${retryCount + 1} failed:`, fErr);
+        }
+        
+        retryCount++;
+        if (retryCount < MAX_RETRIES) {
+          await new Promise(r => setTimeout(r, 500 * retryCount));
+        }
+      }
+
+      if (!finalProfile) {
+        console.error("[AUTH_TRACE] verifyOtp - FAILED to sync profile after retries.");
+        // We will continue but the guards might catch this
       }
 
       // Clean up OTP storage
@@ -445,44 +471,48 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       const targetRoute = finalProfile?.is_admin ? '/admin' : '/dashboard';
       
-      // Set these BEFORE clearing handshakeActive to ensure listener doesn't fight us
-      console.log("[AUTH_TRACE] verifyOtp - Commit: Profile loaded, clearing MFA flags.");
-      setProfile(finalProfile as DatabaseProfile);
+      // --- ATOMIC COMMIT ---
+      console.log("[AUTH_TRACE] verifyOtp - Committing session state...");
+      
+      if (sessionToUse) setSession(sessionToUse);
+      setUser(userToUse);
+      setProfile(finalProfile);
       setPendingMfa(false);
+      
+      // Refs for immediate listener safety
+      authStepRef.current = 'complete';
+      handshakeCompleteRef.current = true;
+      
+      // UI States
       setAuthStep('complete');
       setHandshakeComplete(true);
       
-      // Sync refs immediately for listener safety
-      authStepRef.current = 'complete';
-      handshakeCompleteRef.current = true;
-
-      if (sessionToUse) setSession(sessionToUse);
-      setUser(userToUse);
-      
-      // FINAL RELEASE: We wait until after state commit to release the lock
+      // Release loading locks AFTER state commit
       setAuthLoading(false);
       setStepLoading(false);
 
       console.log("[AUTH_TRACE] verifyOtp - HANDSHAKE COMPLETE. REDIRECTING TO:", targetRoute);
 
-      // Ensure we navigate exactly once
+      // Ensure we navigate exactly once with a safe buffer
       setTimeout(() => {
         navigate(targetRoute, { replace: true });
         
-        // Safety: Keep the lock for a bit longer to allow transition to finish
+        // Safety: Keep the lock for 2 more seconds to allow transition to fully finish
         setTimeout(() => {
           handshakeActive.current = false;
           console.log("[AUTH_TRACE] verifyOtp - Handshake lock RELEASED.");
-        }, 1000);
-      }, 100);
+        }, 2000);
+      }, 500);
       
     } catch (err: any) {
       console.error("[AUTH_TRACE] verifyOtp - Fatal Error:", err);
       setError(err.message ?? 'OTP_VERIFY_FAULT');
       setAuthStep('otp_sent'); // Keep user on OTP screen for retry
       handshakeActive.current = false;
+      setStepLoading(false); // Ensure loading clears on error
     } finally {
-      console.log("[AUTH_TRACE] verifyOtp - finally block execution.");
+      // Logic handled in try/catch for more precision
+    }
       setStepLoading(false);
       setAuthLoading(false);
     }
