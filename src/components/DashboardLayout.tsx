@@ -9,6 +9,7 @@ import { useLocation, Outlet, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
+import type { PostgrestError } from "@supabase/supabase-js";
 import { useAccessControl } from "@/hooks/useAccessControl";
 import { useTheme } from "@/hooks/useTheme";
 import { useAuth } from "@/contexts/AuthContext";
@@ -54,11 +55,41 @@ interface SearchResult {
   preview?: string | null;
 }
 
+/** Client-side search firewall patterns — advisory only; server-side validation is authoritative. */
 const THREAT_PATTERNS = [
   /<script/i, /javascript:/i, /onerror=/i, /onload=/i,
-  /UNION SELECT/i, /DROP TABLE/i, /DELETE FROM/i, /--/i, /;/i,
+  /UNION SELECT/i, /DROP TABLE/i, /DELETE FROM/i,
+  /--\s*(SELECT|DROP|DELETE|INSERT|UPDATE|ALTER|CREATE|EXEC|UNION)/i,
+  /;\s*(SELECT|DROP|DELETE|INSERT|UPDATE|ALTER|CREATE|EXEC|UNION)/i,
   /\/\*/i, /\*\//i, /xp_/i
 ];
+
+interface ProfileSearchRow {
+  id: string;
+  full_name: string | null;
+  email: string | null;
+  role: string | null;
+}
+interface AdminSearchRow {
+  id: string;
+  full_name: string | null;
+  role: string | null;
+}
+interface HistorySearchRow {
+  id: string;
+  query: string;
+  module: string | null;
+  created_at: string;
+  result_summary: { preview?: string } | null;
+  profiles: { full_name?: string | null } | { full_name?: string | null }[] | null;
+}
+interface SubscriptionSearchRow {
+  id: string;
+  amount: number | null;
+  status: string | null;
+  created_at: string;
+  plan_name: string | null;
+}
 
 function isThreatQuery(query: string): boolean {
   return THREAT_PATTERNS.some((pattern) => pattern.test(query));
@@ -525,51 +556,51 @@ export function DashboardLayout() {
 
           if (profile?.is_admin) {
             queries.push(
-              (
-                supabase
-                  .from("profiles")
-                  .select("id, full_name, email, role")
-                  .or(
-                    `full_name.ilike.%${sanitizedFragment}%,email.ilike.%${sanitizedFragment}%`
-                  )
-                  .limit(5) as any
-              ).then(({ data, error }: any) => {
-                if (error) {
-                  console.error("[Search] Profile Query Error:", error);
-                  return [];
-                }
-                return (data || []).map((u: any) => ({
-                  type: "Subject",
-                  name: u.full_name,
-                  subtitle: u.email || u.role,
-                  id: u.id,
-                  path: `/admin/dossier/${u.id}`,
-                  icon: User,
-                }));
-              })
+              supabase
+                .from("profiles")
+                .select("id, full_name, email, role")
+                .or(
+                  `full_name.ilike.%${sanitizedFragment}%,email.ilike.%${sanitizedFragment}%`
+                )
+                .limit(5)
+                .then((res: { data: ProfileSearchRow[] | null; error: PostgrestError | null }) => {
+                  const { data, error } = res;
+                  if (error) {
+                    console.error("[Search] Profile Query Error:", error);
+                    return [];
+                  }
+                  return (data || []).map((u) => ({
+                    type: "Subject",
+                    name: u.full_name,
+                    subtitle: u.email || u.role,
+                    id: u.id,
+                    path: `/admin/dossier/${u.id}`,
+                    icon: User,
+                  }));
+                })
             );
 
             queries.push(
-              (
-                supabase
-                  .from("admins")
-                  .select("id, full_name, role")
-                  .ilike("full_name", `%${sanitizedFragment}%`)
-                  .limit(3) as any
-              ).then(({ data, error }: any) => {
-                if (error) {
-                  console.error("[Search] Admin Query Error:", error);
-                  return [];
-                }
-                return (data || []).map((u: any) => ({
-                  type: "Staff",
-                  name: u.full_name,
-                  subtitle: `Command Personnel • ${u.role}`,
-                  id: u.id,
-                  path: `/admin/dossier/${u.id}`,
-                  icon: Shield,
-                }));
-              })
+              supabase
+                .from("admins")
+                .select("id, full_name, role")
+                .ilike("full_name", `%${sanitizedFragment}%`)
+                .limit(3)
+                .then((res: { data: AdminSearchRow[] | null; error: PostgrestError | null }) => {
+                  const { data, error } = res;
+                  if (error) {
+                    console.error("[Search] Admin Query Error:", error);
+                    return [];
+                  }
+                  return (data || []).map((u) => ({
+                    type: "Staff",
+                    name: u.full_name,
+                    subtitle: `Command Personnel • ${u.role}`,
+                    id: u.id,
+                    path: `/admin/dossier/${u.id}`,
+                    icon: Shield,
+                  }));
+                })
             );
           }
 
@@ -589,9 +620,10 @@ export function DashboardLayout() {
           }
 
           queries.push(
-            (historyQuery as any).then(({ data, error }: any) => {
+            historyQuery.then((res: { data: HistorySearchRow[] | null; error: PostgrestError | null }) => {
+              const { data, error } = res;
               if (error) return [];
-              return (data || []).map((h: any) => {
+              return (data || []).map((h) => {
                 const profileData = Array.isArray(h.profiles)
                   ? h.profiles[0]
                   : h.profiles;
@@ -627,9 +659,10 @@ export function DashboardLayout() {
             }
 
             queries.push(
-              (subsQuery as any).then(({ data, error }: any) => {
+              subsQuery.then((res: { data: SubscriptionSearchRow[] | null; error: PostgrestError | null }) => {
+                const { data, error } = res;
                 if (error) return [];
-                return (data || []).map((s: any) => {
+                return (data || []).map((s) => {
                   const safeStatus = s.status || "UNKNOWN";
                   return {
                     type: "Payment",

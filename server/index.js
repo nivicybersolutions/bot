@@ -27,6 +27,10 @@ if (!redis) {
   console.warn('[SECURITY] Redis not detected. Falling back to non-shared in-memory rate limiting.');
 }
 
+/** Short-lived cache for sub-module execution credits (module label + action → cost). */
+const executionCreditsCache = new Map();
+const EXECUTION_CREDITS_CACHE_TTL_MS = 60_000;
+
 // ─── INFRASTRUCTURE HARDENING ─────────────────────────────────────────
 const ADMIN_API_KEY = process.env.ADMIN_API_KEY;
 if (process.env.NODE_ENV === 'production' && !ADMIN_API_KEY) {
@@ -615,7 +619,15 @@ app.post('/api/admin/delete-user', async (req, res) => {
     ];
     await Promise.all(
       potentialTables.map(({ name, col }) =>
-        supabaseAdmin.from(name).delete().eq(col, userId).then(() => {}).catch(() => {})
+        supabaseAdmin
+          .from(name)
+          .delete()
+          .eq(col, userId)
+          .then(() => undefined)
+          .catch((err) => {
+            console.error('[SERVER] Best-effort purge delete failed:', { table: name, column: col, error: err });
+            return undefined;
+          })
       )
     );
 
@@ -1344,17 +1356,38 @@ app.post('/api/execute', async (req, res) => {
     }
 
     let executionCredits = Number(node.credit_cost) || 0;
+    const moduleLabel = String(node.module || '').trim();
+    const actionName = String(node.action || '').trim();
+    const costCacheKey = `${moduleLabel}|${actionName}`;
+    const nowMs = Date.now();
+    const costCached = executionCreditsCache.get(costCacheKey);
     try {
-      const { data: modules } = await supabaseAdmin.from('modules').select('id, label');
-      const mod = modules?.find((m) => String(m.label || '').toUpperCase() === String(node.module || '').toUpperCase());
-      if (mod?.id) {
-        const { data: sm } = await supabaseAdmin
-          .from('sub_modules')
-          .select('cost')
-          .eq('module_id', mod.id)
-          .eq('name', String(node.action || '').trim())
+      if (costCached && nowMs - costCached.expiresAt < EXECUTION_CREDITS_CACHE_TTL_MS) {
+        executionCredits = costCached.credits;
+      } else if (moduleLabel) {
+        const { data: modRow, error: modErr } = await supabaseAdmin
+          .from('modules')
+          .select('id')
+          .ilike('label', moduleLabel)
           .maybeSingle();
-        if (sm && typeof sm.cost === 'number') executionCredits = sm.cost;
+        if (modErr) {
+          console.error('[EXECUTE] modules lookup failed:', modErr.message || modErr);
+        } else if (modRow?.id) {
+          const { data: sm, error: smErr } = await supabaseAdmin
+            .from('sub_modules')
+            .select('cost')
+            .eq('module_id', modRow.id)
+            .eq('name', actionName)
+            .maybeSingle();
+          if (smErr) {
+            console.error('[EXECUTE] sub_modules lookup failed:', smErr.message || smErr);
+          } else if (sm && typeof sm.cost === 'number') {
+            executionCredits = sm.cost;
+          }
+        }
+        if (!modErr) {
+          executionCreditsCache.set(costCacheKey, { credits: executionCredits, expiresAt: nowMs });
+        }
       }
     } catch (costErr) {
       console.warn('[EXECUTE] Sub-module cost resolve skipped:', costErr && costErr.message);

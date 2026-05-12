@@ -1,6 +1,6 @@
 import { useAppRefresh } from '@/hooks/useAppRefresh';
 import { useState, useEffect } from "react";
-import { Users, Clock, Wallet, Activity, AlertTriangle, CheckCircle, XCircle, Loader2, Database, TrendingUp, BarChart3, Shield, Edit2, Save, X, Eye, Mail, User, Upload, ShieldAlert, Zap, ArrowUpRight, Layers, Search, Phone } from "lucide-react";
+import { Users, Clock, Wallet, Activity, AlertTriangle, CheckCircle, XCircle, Loader2, Database, TrendingUp, BarChart3, Shield, Edit2, Save, X, Eye, Mail, User, Upload, ShieldAlert, Zap, ArrowUpRight, Layers, Search, Phone, MessageSquare } from "lucide-react";
 import { CyberLoader } from "@/components/ui/CyberLoader";
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis, Cell, PieChart, Pie, Legend, ComposedChart, Line, Area, AreaChart } from "recharts";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -8,6 +8,45 @@ import { motion, AnimatePresence } from "framer-motion";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
+import { parsePhoneNumberFromString } from "libphonenumber-js";
+
+/** Pending row from phone_change_requests with optional joined profile (Supabase embed). */
+export interface PhoneChangeRequest {
+  id: string;
+  user_id: string;
+  requested_phone: string;
+  status: string;
+  reason?: string | null;
+  created_at?: string;
+  reviewed_at?: string | null;
+  reviewed_by?: string | null;
+  profiles?: { full_name?: string | null; email?: string | null; phone?: string | null } | null;
+}
+
+function formatPhoneDisplay(raw: string): string {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return "—";
+  try {
+    const withPlus = trimmed.startsWith("+") ? trimmed : `+${trimmed}`;
+    const p = parsePhoneNumberFromString(withPlus);
+    if (p?.isValid()) return p.formatInternational();
+  } catch {
+    /* fall through */
+  }
+  return trimmed;
+}
+
+const CANONICAL_PENDING_PHONE = /^\+?[0-9]{10,15}$/;
+
+/** PostgREST/Supabase when `approve_phone_change` RPC is not deployed yet */
+function isApproveRpcUnavailable(err: { message?: string } | null | undefined): boolean {
+  const msg = String(err?.message ?? "").toLowerCase();
+  return (
+    msg.includes("could not find the function") ||
+    msg.includes("schema cache") ||
+    (msg.includes("function") && msg.includes("does not exist"))
+  );
+}
 
 const initialStats = [
   { label: "Intel Queries", value: "0", icon: Search, change: "Total Volume" },
@@ -76,9 +115,19 @@ const AdminDashboard = () => {
   const [protocolSaturation, setProtocolSaturation] = useState(84);
   const [chartData, setChartData] = useState<any[]>([]);
   const [pendingUsers, setPendingUsers] = useState<any[]>([]);
-  const [phoneChangeQueue, setPhoneChangeQueue] = useState<any[]>([]);
+  const [phoneChangeQueue, setPhoneChangeQueue] = useState<PhoneChangeRequest[]>([]);
+  const [phoneDetailRequest, setPhoneDetailRequest] = useState<PhoneChangeRequest | null>(null);
   const [selectedUser, setSelectedUser] = useState<any | null>(null);
   const { profile } = useAuth();
+
+  useEffect(() => {
+    if (!phoneDetailRequest) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPhoneDetailRequest(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [phoneDetailRequest]);
 
 
   const fetchData = async (isInitial = false) => {
@@ -245,11 +294,19 @@ const AdminDashboard = () => {
 
       const { data: phonePending, error: phonePendingErr } = await supabase
         .from('phone_change_requests')
-        .select('*, profiles(full_name, email, phone)')
+        // Two FKs to profiles (user_id, reviewed_by) — must hint which relationship to embed
+        .select('*, profiles!user_id(full_name, email, phone)')
         .eq('status', 'pending')
         .order('created_at', { ascending: false });
-      if (!phonePendingErr && phonePending) setPhoneChangeQueue(phonePending);
-      else setPhoneChangeQueue([]);
+      if (phonePendingErr) {
+        console.error('[ADMIN] phone_change_requests fetch failed:', phonePendingErr);
+        toast.error(`Phone approval queue failed to load: ${phonePendingErr.message}`);
+        setPhoneChangeQueue([]);
+      } else if (phonePending) {
+        setPhoneChangeQueue(phonePending as PhoneChangeRequest[]);
+      } else {
+        setPhoneChangeQueue([]);
+      }
     } catch (err) {
       console.error("[DIAGNOSTIC] HARD CRASH in fetchData:", err);
     } finally {
@@ -266,32 +323,73 @@ const AdminDashboard = () => {
     fetchData(false);
   }, [lastRefreshed]);
 
-  const handleRejectPhoneChange = async (req: any) => {
+  const handleRejectPhoneChange = async (req: PhoneChangeRequest) => {
     try {
+      if (!profile?.id) {
+        toast.error('Cannot reject: admin profile not loaded.');
+        return;
+      }
       const { error } = await supabase.from('phone_change_requests').update({
         status: 'rejected',
         reviewed_at: new Date().toISOString(),
-        reviewed_by: profile?.id
+        reviewed_by: profile.id
       }).eq('id', req.id);
       if (error) throw error;
       toast.success('Phone change request rejected.');
+      setPhoneDetailRequest(null);
       fetchData(false);
     } catch (e: any) {
       toast.error(e.message || 'Rejection failed');
     }
   };
 
-  const handleApprovePhoneChange = async (req: any) => {
+  const handleApprovePhoneChange = async (req: PhoneChangeRequest) => {
     try {
-      const { error: pErr } = await supabase.from('profiles').update({ phone: req.requested_phone }).eq('id', req.user_id);
-      if (pErr) throw pErr;
-      const { error: uErr } = await supabase.from('phone_change_requests').update({
-        status: 'approved',
-        reviewed_at: new Date().toISOString(),
-        reviewed_by: profile?.id
-      }).eq('id', req.id);
-      if (uErr) throw uErr;
+      if (!profile?.id) {
+        toast.error('Cannot approve: admin profile not loaded.');
+        return;
+      }
+      const normalized = String(req.requested_phone || '').trim().replace(/\s/g, '');
+      if (!CANONICAL_PENDING_PHONE.test(normalized)) {
+        toast.error('Invalid phone format.');
+        return;
+      }
+      const { count: dupCount, error: dupErr } = await supabase
+        .from('profiles')
+        .select('*', { head: true, count: 'exact' })
+        .eq('phone', req.requested_phone)
+        .neq('id', req.user_id);
+      if (dupErr) throw dupErr;
+      if ((dupCount ?? 0) > 0) {
+        toast.error('That phone number is already assigned to another subject.');
+        return;
+      }
+
+      const { error: rpcErr } = await supabase.rpc('approve_phone_change', {
+        p_request_id: req.id,
+        p_target_user_id: req.user_id,
+        p_new_phone: req.requested_phone,
+        p_reviewer_id: profile.id,
+      });
+
+      if (rpcErr) {
+        if (!isApproveRpcUnavailable(rpcErr)) throw rpcErr;
+        // RPC not deployed: same outcome as before migration (two client updates; not one DB transaction)
+        const { error: pErr } = await supabase
+          .from('profiles')
+          .update({ phone: req.requested_phone })
+          .eq('id', req.user_id);
+        if (pErr) throw pErr;
+        const { error: uErr } = await supabase.from('phone_change_requests').update({
+          status: 'approved',
+          reviewed_at: new Date().toISOString(),
+          reviewed_by: profile.id,
+        }).eq('id', req.id);
+        if (uErr) throw uErr;
+      }
+
       toast.success('Phone number approved.');
+      setPhoneDetailRequest(null);
       fetchData(false);
     } catch (e: any) {
       toast.error(e.message || 'Approval failed');
@@ -529,27 +627,45 @@ const AdminDashboard = () => {
                              initial={{ opacity: 0, y: 10 }}
                              animate={{ opacity: 1, y: 0 }}
                              transition={{ delay: index * 0.05 }}
-                             className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-primary/5 rounded-2xl border border-primary/20"
+                             className="flex flex-col sm:flex-row sm:items-stretch justify-between gap-3 p-4 bg-primary/5 rounded-2xl border border-primary/20"
                            >
-                             <div className="flex-1 min-w-0">
+                             <div
+                               role="button"
+                               tabIndex={0}
+                               className="flex-1 min-w-0 rounded-xl -m-1 p-1 text-left cursor-pointer hover:bg-primary/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 transition-colors"
+                               onClick={() => setPhoneDetailRequest(req)}
+                               onKeyDown={(e) => {
+                                 if (e.key === "Enter" || e.key === " ") {
+                                   e.preventDefault();
+                                   setPhoneDetailRequest(req);
+                                 }
+                               }}
+                             >
                                <p className="text-xs font-black text-foreground truncate uppercase tracking-tight">{agent?.full_name || 'Subject'}</p>
                                <p className="text-[10px] text-muted-foreground font-mono mt-1">{agent?.email}</p>
                                <p className="text-[10px] text-primary font-black mt-2">
                                  <span className="opacity-60 text-muted-foreground">CURRENT </span>{agent?.phone || '—'}
                                  <span className="mx-2 text-muted-foreground">→</span>
-                                 <span className="opacity-60 text-muted-foreground">REQUESTED </span>+91 {String(req.requested_phone).replace(/^\+?91/, '')}
+                                 <span className="opacity-60 text-muted-foreground">REQUESTED </span>
+                                 {formatPhoneDisplay(req.requested_phone)}
                                </p>
                                {req.reason ? (
-                                 <p className="text-[9px] text-muted-foreground mt-2 leading-snug border-l border-primary/30 pl-2">
+                                 <p className="text-[9px] text-muted-foreground mt-2 leading-snug border-l border-primary/30 pl-2 line-clamp-2">
                                    <span className="font-black text-primary/80 uppercase tracking-widest">Reason: </span>
                                    {req.reason}
                                  </p>
-                               ) : null}
+                               ) : (
+                                 <p className="text-[8px] text-muted-foreground/60 mt-2 uppercase tracking-widest">No reason text — click to open</p>
+                               )}
+                               <p className="text-[8px] text-primary/70 mt-1.5 font-black uppercase tracking-widest">Click for full details</p>
                              </div>
-                             <div className="flex gap-2 flex-shrink-0">
+                             <div className="flex gap-2 flex-shrink-0 sm:items-center">
                                <button
                                  type="button"
-                                 onClick={() => handleApprovePhoneChange(req)}
+                                 onClick={(e) => {
+                                   e.stopPropagation();
+                                   handleApprovePhoneChange(req);
+                                 }}
                                  className="p-2.5 rounded-xl bg-success/10 text-success hover:bg-success hover:text-black border border-success/20 transition-all"
                                  title="Approve new phone"
                                >
@@ -557,7 +673,10 @@ const AdminDashboard = () => {
                                </button>
                                <button
                                  type="button"
-                                 onClick={() => handleRejectPhoneChange(req)}
+                                 onClick={(e) => {
+                                   e.stopPropagation();
+                                   handleRejectPhoneChange(req);
+                                 }}
                                  className="p-2.5 rounded-xl bg-destructive/10 text-destructive hover:bg-destructive hover:text-white border border-destructive/20 transition-all"
                                  title="Reject request"
                                >
@@ -648,6 +767,120 @@ const AdminDashboard = () => {
                  </div>
                </motion.div>
             </div>
+
+            {/* PHONE CHANGE — REASON DETAIL MODAL */}
+            <AnimatePresence mode="wait">
+              {phoneDetailRequest && (
+                <motion.div
+                  key={phoneDetailRequest.id}
+                  className="fixed inset-0 z-[105] flex items-center justify-center p-4"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                >
+                  <div
+                    className="absolute inset-0 bg-black/80 backdrop-blur-md"
+                    onClick={() => setPhoneDetailRequest(null)}
+                  />
+                  <motion.div
+                    initial={{ opacity: 0, scale: 0.96, y: 12 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.96, y: 12 }}
+                    transition={{ duration: 0.2 }}
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="phone-detail-title"
+                    className="relative z-10 w-full max-w-lg rounded-[2rem] border border-primary/20 bg-[#0a0a0a] p-6 shadow-2xl"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="flex items-start justify-between gap-4 mb-5">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-primary/25 bg-primary/10">
+                          <Phone className="h-5 w-5 text-primary" />
+                        </div>
+                        <div className="min-w-0">
+                          <h2 id="phone-detail-title" className="text-sm font-black uppercase tracking-[0.15em] text-white truncate">
+                            Phone change request
+                          </h2>
+                          <p className="mt-0.5 text-[10px] font-mono text-muted-foreground truncate">
+                            {(phoneDetailRequest.profiles as { email?: string | null } | null)?.email || phoneDetailRequest.user_id.slice(0, 8)}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setPhoneDetailRequest(null)}
+                        className="rounded-xl p-2 text-muted-foreground transition-colors hover:bg-white/5 hover:text-white"
+                        aria-label="Close"
+                      >
+                        <X className="h-5 w-5" />
+                      </button>
+                    </div>
+
+                    <div className="space-y-4 rounded-2xl border border-white/10 bg-black/40 p-4">
+                      <div>
+                        <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground">Subject</p>
+                        <p className="text-sm font-black text-white uppercase tracking-tight">
+                          {(phoneDetailRequest.profiles as { full_name?: string | null } | null)?.full_name || 'Subject'}
+                        </p>
+                      </div>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div>
+                          <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground">Current</p>
+                          <p className="text-xs font-mono text-white/90">
+                            {(phoneDetailRequest.profiles as { phone?: string | null } | null)?.phone || '—'}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground">Requested</p>
+                          <p className="text-xs font-mono text-primary">{formatPhoneDisplay(phoneDetailRequest.requested_phone)}</p>
+                        </div>
+                      </div>
+                      <div>
+                        <div className="mb-2 flex items-center gap-2 text-[9px] font-black uppercase tracking-widest text-primary">
+                          <MessageSquare className="h-3 w-3" />
+                          Reason submitted
+                        </div>
+                        <div className="max-h-[min(40vh,280px)] overflow-y-auto rounded-xl border border-white/10 bg-black/50 p-4 text-sm leading-relaxed text-white/90">
+                          {phoneDetailRequest.reason?.trim()
+                            ? phoneDetailRequest.reason
+                            : <span className="text-muted-foreground italic">No reason was provided.</span>}
+                        </div>
+                      </div>
+                      {phoneDetailRequest.created_at ? (
+                        <p className="text-[9px] font-mono text-muted-foreground/70">
+                          Requested {new Date(phoneDetailRequest.created_at).toLocaleString()}
+                        </p>
+                      ) : null}
+                    </div>
+
+                    <div className="mt-6 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setPhoneDetailRequest(null)}
+                        className="flex-1 min-w-[120px] rounded-xl border border-white/10 py-3 text-[10px] font-black uppercase tracking-widest text-muted-foreground transition-colors hover:bg-white/5 hover:text-white"
+                      >
+                        Close
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleRejectPhoneChange(phoneDetailRequest)}
+                        className="flex-1 min-w-[120px] rounded-xl border border-destructive/30 bg-destructive/10 py-3 text-[10px] font-black uppercase tracking-widest text-destructive transition-colors hover:bg-destructive hover:text-white"
+                      >
+                        Reject
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleApprovePhoneChange(phoneDetailRequest)}
+                        className="flex-1 min-w-[120px] rounded-xl border border-success/30 bg-success/10 py-3 text-[10px] font-black uppercase tracking-widest text-success transition-colors hover:bg-success hover:text-black"
+                      >
+                        Approve
+                      </button>
+                    </div>
+                  </motion.div>
+                </motion.div>
+              )}
+            </AnimatePresence>
 
             {/* DOSSIER REVIEW MODAL */}
             <AnimatePresence>

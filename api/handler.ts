@@ -5,6 +5,10 @@ import crypto from 'crypto';
 import { google } from 'googleapis';
 import Razorpay from 'razorpay';
 
+/** Cache module+action → execution credits for high-frequency proxy requests (TTL short; sub-module rows are authoritative). */
+const executionCreditsCache = new Map<string, { credits: number; expiresAt: number }>();
+const EXECUTION_CREDITS_CACHE_TTL_MS = 60_000;
+
 // --- HELPERS ---
 
 const validateEnv = (res: VercelResponse) => {
@@ -261,20 +265,41 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
 
     if (error || !node) return res.status(404).json({ error: 'Node not found' });
     let executionCredits = Number(node.credit_cost) || 0;
+    const moduleLabel = String(node.module || '').trim();
+    const actionName = String(node.action || '').trim();
+    const cacheKey = `${moduleLabel}|${actionName}`;
+    const nowMs = Date.now();
+    const cached = executionCreditsCache.get(cacheKey);
     try {
-      const { data: modRows } = await supabase.from('modules').select('id, label');
-      const mod = modRows?.find((m: { label?: string }) => String(m.label || '').toUpperCase() === String(node.module || '').toUpperCase());
-      if (mod?.id) {
-        const { data: sm } = await supabase
-          .from('sub_modules')
-          .select('cost')
-          .eq('module_id', mod.id)
-          .eq('name', String(node.action || '').trim())
+      if (cached && nowMs - cached.expiresAt < EXECUTION_CREDITS_CACHE_TTL_MS) {
+        executionCredits = cached.credits;
+      } else if (moduleLabel) {
+        const { data: modRow, error: modErr } = await supabase
+          .from('modules')
+          .select('id')
+          .ilike('label', moduleLabel)
           .maybeSingle();
-        if (sm && typeof sm.cost === 'number') executionCredits = sm.cost;
+        if (modErr) {
+          console.error('[PROXY] modules lookup failed:', { moduleLabel, error: modErr });
+        } else if (modRow?.id) {
+          const { data: sm, error: smErr } = await supabase
+            .from('sub_modules')
+            .select('cost')
+            .eq('module_id', modRow.id)
+            .eq('name', actionName)
+            .maybeSingle();
+          if (smErr) {
+            console.error('[PROXY] sub_modules lookup failed:', { moduleId: modRow.id, actionName, error: smErr });
+          } else if (sm && typeof sm.cost === 'number') {
+            executionCredits = sm.cost;
+          }
+        }
+        if (!modErr) {
+          executionCreditsCache.set(cacheKey, { credits: executionCredits, expiresAt: nowMs });
+        }
       }
-    } catch {
-      /* keep node.credit_cost fallback */
+    } catch (err) {
+      console.error('[PROXY] executionCredits resolve failed; using node.credit_cost fallback:', err);
     }
     const keywords = node.no_data_keywords || ['not found', 'no data', 'no result'];
     
@@ -791,7 +816,19 @@ async function handleDeleteUser(req: VercelRequest, res: VercelResponse) {
     ];
     await Promise.all(
       potentialTables.map((table) =>
-        supabaseAdmin.from(table.name).delete().eq(table.col, userId).then(() => {}).catch(() => {})
+        supabaseAdmin
+          .from(table.name)
+          .delete()
+          .eq(table.col, userId)
+          .then(() => undefined)
+          .catch((err: unknown) => {
+            console.error('[DELETE_USER] Best-effort delete failed:', {
+              table: table.name,
+              column: table.col,
+              error: err,
+            });
+            return undefined;
+          })
       )
     );
     const { error: profErr } = await supabaseAdmin.from('profiles').delete().eq('id', userId);

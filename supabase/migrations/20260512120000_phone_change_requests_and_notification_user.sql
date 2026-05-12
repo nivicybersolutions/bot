@@ -13,8 +13,10 @@ CREATE TABLE IF NOT EXISTS public.phone_change_requests (
   status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
   created_at timestamptz DEFAULT now(),
   reviewed_at timestamptz,
-  reviewed_by uuid REFERENCES public.profiles(id)
+  reviewed_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL
 );
+
+CREATE INDEX IF NOT EXISTS idx_phone_change_requests_user_id ON public.phone_change_requests(user_id);
 
 CREATE INDEX IF NOT EXISTS idx_phone_change_pending ON public.phone_change_requests(status)
   WHERE status = 'pending';

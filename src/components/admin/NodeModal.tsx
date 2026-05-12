@@ -16,7 +16,8 @@ export interface NodeConfig {
   action: string;
   node_type: string;
   auth_type: string;
-  credit_cost: number;
+  /** @deprecated Pricing comes from sub-modules; omitted on save. */
+  credit_cost?: number;
   key_param: string;
   input_param: string;
   headers?: Record<string, string>;
@@ -40,7 +41,6 @@ const DEFAULT_NODE_FORM: NodeConfig = {
   action: "",
   node_type: "proxy",
   auth_type: "bearer",
-  credit_cost: 5,
   key_param: "key",
   input_param: "term"
 };
@@ -98,7 +98,6 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
         if (data.name) updateField('name', data.name);
         if (data.auth_type) updateField('auth_type', data.auth_type);
         if (data.node_type) updateField('node_type', data.node_type);
-        if (data.credit_cost) updateField('credit_cost', data.credit_cost);
         parsed = true;
       } catch (err) {
         console.warn('[NodeModal] Failed to parse pasted JSON:', err);
@@ -207,7 +206,9 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
     setSaving(true);
     setError(null);
     try {
-      await onSave(formData);
+      const { credit_cost: _deprecatedNodeCredit, ...payload } = formData;
+      void _deprecatedNodeCredit;
+      await onSave(payload as NodeConfig);
       onClose();
     } catch (err: unknown) {
       console.error(err);
@@ -434,7 +435,7 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
                   </select>
                 </div>
                 <p className="text-[9px] text-muted-foreground uppercase tracking-widest col-span-2">
-                  Query credits are defined per sub-module in <span className="text-primary font-black">Intelligence Architecture</span> (Add Modules). API nodes do not store a separate price.
+                  Query credits are defined per sub-module in Intelligence Architecture. Node-level credit cost is deprecated and no longer editable.
                 </p>
               </div>
             </form>

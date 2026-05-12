@@ -14,6 +14,14 @@ const Profile = () => {
   const [phoneReason, setPhoneReason] = useState("");
   const [phoneSubmitting, setPhoneSubmitting] = useState(false);
 
+  useEffect(() => {
+    if (!phoneDialogOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !phoneSubmitting) setPhoneDialogOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [phoneDialogOpen, phoneSubmitting]);
 
   // --- REFERRAL PROGRAM STATE ---
   const [referralData, setReferralData] = useState<{
@@ -177,7 +185,7 @@ const Profile = () => {
     e.preventDefault();
     if (!profile?.id) return;
     const digits = newPhoneDigits.replace(/\D/g, "");
-    const core = digits.length > 10 && digits.startsWith("91") ? digits.slice(-10) : digits.slice(-10);
+    const core = digits.slice(-10);
     if (core.length !== 10) {
       toast.error("Enter a valid 10-digit mobile number.");
       return;
@@ -202,7 +210,7 @@ const Profile = () => {
       const requested_phone = `91${core}`;
       const { error } = await supabase.from("phone_change_requests").insert({
         user_id: profile.id,
-        current_phone: profile.phone || (user?.phone as string) || null,
+        current_phone: profile.phone || user?.phone || null,
         requested_phone,
         reason,
       });
@@ -296,7 +304,7 @@ const Profile = () => {
                   <div className="flex flex-col gap-2">
                     <div className="flex items-center justify-between bg-white/5 rounded-2xl px-4 py-3 border border-white/5 group-hover:border-white/10 transition-all gap-3">
                       <span className={`text-xs ${(!f.value && f.key === "phone") ? "text-white/90" : !f.value ? "text-destructive/70 font-bold" : "text-white/90"}`}>
-                        {f.value || (f.key === "phone" ? user?.phone : null) || "REQUIRED FIELD MISSING"}
+                        {f.value || user?.phone || "REQUIRED FIELD MISSING"}
                       </span>
                       <button
                         type="button"
@@ -317,7 +325,7 @@ const Profile = () => {
                 ) : (
                   <div className="flex items-center justify-between bg-white/5 rounded-2xl px-4 py-3 border border-white/5 group-hover:border-white/10 transition-all">
                     <span className={`text-xs ${!f.value ? "text-destructive/70 font-bold" : "text-white/90"}`}>
-                      {f.value || (f.key === "phone" ? user?.phone : null) || "REQUIRED FIELD MISSING"}
+                      {f.value || "REQUIRED FIELD MISSING"}
                     </span>
                     {!f.editable && <Lock className="w-3 h-3 text-white/10" />}
                   </div>
@@ -467,19 +475,25 @@ const Profile = () => {
                 <p className="text-[10px] text-muted-foreground leading-relaxed">
                   Enter the new 10-digit mobile number. An administrator must approve the change before it replaces your registered phone.
                 </p>
+                <label htmlFor="profile-phone-change-input" className="text-[9px] font-black uppercase tracking-widest text-muted-foreground block">
+                  Phone number
+                </label>
                 <input
+                  id="profile-phone-change-input"
                   type="tel"
                   inputMode="numeric"
                   autoComplete="tel"
+                  aria-label="New phone number"
                   value={newPhoneDigits}
                   onChange={(e) => setNewPhoneDigits(e.target.value)}
                   placeholder="9876543210"
                   className="w-full bg-black/50 border border-white/10 rounded-2xl px-4 py-3 text-sm font-mono text-white outline-none focus:border-primary/40"
                 />
-                <label className="text-[9px] font-black uppercase tracking-widest text-muted-foreground block">
+                <label htmlFor="profile-phone-change-reason" className="text-[9px] font-black uppercase tracking-widest text-muted-foreground block">
                   Reason for update
                 </label>
                 <textarea
+                  id="profile-phone-change-reason"
                   value={phoneReason}
                   onChange={(e) => setPhoneReason(e.target.value)}
                   placeholder="e.g. Old SIM lost / new work number / typo at registration…"

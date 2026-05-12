@@ -4,6 +4,9 @@ import { User, Session } from "@supabase/supabase-js";
 import { useNavigate } from "react-router-dom";
 import { getHardwareId } from "@/lib/device";
 
+/** Brief pause after OTP verification so the Supabase session propagates before DB calls (avoids race with listeners). */
+const PROPAGATION_DELAY_MS = 150;
+
 export type UserRole = "student" | "law_enforcement" | "digital_forensic";
 export type UserLevel = 1 | 2 | 3;
 export type UserStatus = "pending" | "active" | "blocked" | "declined";
@@ -40,7 +43,7 @@ interface AuthContextValue {
   error:        string | null;
   idleWarning:  boolean;
   login:        (identifier: string, password: string) => Promise<void>;
-  verifyOtp:    (code: string) => Promise<string>;
+  verifyOtp:    (code: string) => Promise<void>;
   logout:       () => Promise<void>;
   abortHandshake: () => Promise<void>;
   // Keep these for existing app compatibility
@@ -356,7 +359,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   // --- OTP Verification ---
-  const verifyOtp = async (code: string): Promise<string> => {
+  const verifyOtp = async (code: string): Promise<void> => {
     setError(null);
     setStepLoading(true);
     setAuthStep('otp_verify');
@@ -401,14 +404,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       
       // SAFETY DELAY: Wait for auth session to propagate across all internal listeners
       // to avoid race conditions with the next database requests.
-      await new Promise(r => setTimeout(r, 150));
+      await new Promise(r => setTimeout(r, PROPAGATION_DELAY_MS));
 
       let sessionToUse = verifyData.session;
       if (!sessionToUse) {
         const { data: sessionWrap } = await supabase.auth.getSession();
         sessionToUse = sessionWrap.session ?? null;
       }
-      const userToUse = sessionToUse?.user ?? (verifyData as { user?: User }).user ?? user;
+      let userToUse: User | null = sessionToUse?.user ?? null;
+      if (!userToUse && verifyData && typeof verifyData === 'object' && 'user' in verifyData && verifyData.user) {
+        userToUse = verifyData.user;
+      }
+      if (!userToUse) userToUse = user;
 
       if (!userToUse) {
         console.error("[AUTH_TRACE] verifyOtp - Identity lost after verification.");
@@ -498,22 +505,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       console.log("[AUTH_TRACE] verifyOtp - HANDSHAKE COMPLETE. REDIRECTING TO:", targetRoute);
 
       navigate(targetRoute, { replace: true });
-      requestAnimationFrame(() => {
+      queueMicrotask(() => {
         handshakeActive.current = false;
         console.log("[AUTH_TRACE] verifyOtp - Handshake lock RELEASED.");
       });
-
-      return targetRoute;
-      // Ensure we navigate exactly once with a safe buffer
-      setTimeout(() => {
-        navigate(targetRoute, { replace: true });
-        
-        // Safety: Keep the lock for 2 more seconds to allow transition to fully finish
-        setTimeout(() => {
-          handshakeActive.current = false;
-          console.log("[AUTH_TRACE] verifyOtp - Handshake lock RELEASED.");
-        }, 2000);
-      }, 500);
       
     } catch (err: any) {
       console.error("[AUTH_TRACE] verifyOtp - Fatal Error:", err);
@@ -607,7 +602,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clearTimeout(warnTimer);
       clearTimeout(logoutTimer);
       setIdleWarning(false);
-      warnTimer   = setTimeout(() => setIdleWarning(true),          14 * 60 * 1000);
+      warnTimer   = setTimeout(() => setIdleWarning(true),          13 * 60 * 1000);
       logoutTimer = setTimeout(() => {
         logout().catch(console.error).finally(() => {
           navigate('/login', { state: { reason: 'idle_timeout' } });
