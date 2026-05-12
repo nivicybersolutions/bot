@@ -511,8 +511,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       handshakeActive.current = false;
       setStepLoading(false); // Ensure loading clears on error
     } finally {
-      // Logic handled in try/catch for more precision
-    }
       setStepLoading(false);
       setAuthLoading(false);
     }
