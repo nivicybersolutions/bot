@@ -292,6 +292,9 @@ const AuditLogs = () => {
             <label className="text-[8px] font-black uppercase tracking-[0.25em] text-muted-foreground flex items-center gap-2 mb-2">
               <SlidersHorizontal className="w-3 h-3 text-indigo-400" /> Advanced matrix search
             </label>
+            <span id="audit-search-help-desc" className="sr-only">
+              {SEARCH_HELP}
+            </span>
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
               <input
@@ -300,7 +303,7 @@ const AuditLogs = () => {
                 onChange={(e) => setAuditSearch(e.target.value)}
                 placeholder="Protocol, unit, IP, MAC, status, date…"
                 className={`w-full bg-black/40 border border-white/10 rounded-xl pl-10 py-2.5 text-[11px] font-mono text-white placeholder:text-muted-foreground/40 outline-none focus:border-indigo-500/40 focus:ring-1 focus:ring-indigo-500/20 ${auditSearch ? "pr-[4.5rem]" : "pr-10"}`}
-                aria-describedby="audit-search-help"
+                aria-describedby="audit-search-help-desc"
               />
               <button
                 type="button"

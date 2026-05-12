@@ -27,9 +27,23 @@ if (!redis) {
   console.warn('[SECURITY] Redis not detected. Falling back to non-shared in-memory rate limiting.');
 }
 
-/** Short-lived cache for sub-module execution credits (module label + action → cost). */
+/** Short-lived cache for sub-module execution credits (module label + action → cost). Values: { credits, createdAt }. */
 const executionCreditsCache = new Map();
 const EXECUTION_CREDITS_CACHE_TTL_MS = 60_000;
+
+function pruneExecutionCreditsCache() {
+  const now = Date.now();
+  for (const [key, entry] of executionCreditsCache.entries()) {
+    if (now - entry.createdAt >= EXECUTION_CREDITS_CACHE_TTL_MS) {
+      executionCreditsCache.delete(key);
+    }
+  }
+}
+
+const executionCreditsCacheCleanupInterval = setInterval(
+  () => pruneExecutionCreditsCache(),
+  Math.max(15_000, Math.floor(EXECUTION_CREDITS_CACHE_TTL_MS / 2))
+);
 
 // ─── INFRASTRUCTURE HARDENING ─────────────────────────────────────────
 const ADMIN_API_KEY = process.env.ADMIN_API_KEY;
@@ -623,9 +637,22 @@ app.post('/api/admin/delete-user', async (req, res) => {
           .from(name)
           .delete()
           .eq(col, userId)
-          .then(() => undefined)
+          .then((result) => {
+            if (result.error) {
+              console.error('[SERVER] Best-effort purge delete failed:', {
+                table: name,
+                column: col,
+                error: result.error,
+              });
+            }
+            return undefined;
+          })
           .catch((err) => {
-            console.error('[SERVER] Best-effort purge delete failed:', { table: name, column: col, error: err });
+            console.error('[SERVER] Best-effort purge delete failed:', {
+              table: name,
+              column: col,
+              errorMessage: err && err.message ? err.message : String(err),
+            });
             return undefined;
           })
       )
@@ -1362,7 +1389,7 @@ app.post('/api/execute', async (req, res) => {
     const nowMs = Date.now();
     const costCached = executionCreditsCache.get(costCacheKey);
     try {
-      if (costCached && nowMs - costCached.expiresAt < EXECUTION_CREDITS_CACHE_TTL_MS) {
+      if (costCached && nowMs - costCached.createdAt < EXECUTION_CREDITS_CACHE_TTL_MS) {
         executionCredits = costCached.credits;
       } else if (moduleLabel) {
         const { data: modRow, error: modErr } = await supabaseAdmin
@@ -1372,12 +1399,12 @@ app.post('/api/execute', async (req, res) => {
           .maybeSingle();
         if (modErr) {
           console.error('[EXECUTE] modules lookup failed:', modErr.message || modErr);
-        } else if (modRow?.id) {
+        } else if (modRow?.id && actionName) {
           const { data: sm, error: smErr } = await supabaseAdmin
             .from('sub_modules')
             .select('cost')
             .eq('module_id', modRow.id)
-            .eq('name', actionName)
+            .ilike('name', actionName)
             .maybeSingle();
           if (smErr) {
             console.error('[EXECUTE] sub_modules lookup failed:', smErr.message || smErr);
@@ -1386,7 +1413,7 @@ app.post('/api/execute', async (req, res) => {
           }
         }
         if (!modErr) {
-          executionCreditsCache.set(costCacheKey, { credits: executionCredits, expiresAt: nowMs });
+          executionCreditsCache.set(costCacheKey, { credits: executionCredits, createdAt: nowMs });
         }
       }
     } catch (costErr) {
@@ -1642,6 +1669,8 @@ const cleanupIntervalId = setInterval(() => {
 // GRACEFUL SHUTDOWN HANDLER
 const shutdown = async (signal) => {
   console.log(`[SYSTEM] Received ${signal}. Terminating handshake listeners...`);
+  clearInterval(cleanupIntervalId);
+  clearInterval(executionCreditsCacheCleanupInterval);
   if (redis) {
     await redis.quit();
     console.log('[SYSTEM] Redis connection terminated.');

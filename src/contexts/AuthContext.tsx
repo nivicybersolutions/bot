@@ -473,14 +473,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       if (!finalProfile) {
-        console.error("[AUTH_TRACE] verifyOtp - FAILED to sync profile after retries.");
-        // We will continue but the guards might catch this
+        console.error("[AUTH_TRACE] verifyOtp - FAILED to sync profile after retries. Forcing re-authentication.");
+        handshakeActive.current = false;
+        sessionStorage.removeItem('cc_otp_email');
+        setError("Could not load your profile after verification. Please sign in again.");
+        setAuthStep("idle");
+        setHandshakeComplete(false);
+        handshakeCompleteRef.current = false;
+        authStepRef.current = "idle";
+        setPendingMfa(false);
+        await supabase.auth.signOut();
+        purgeAuthStorage();
+        setSession(null);
+        setUser(null);
+        setProfile(null);
+        setAuthLoading(false);
+        setStepLoading(false);
+        navigate("/login", { replace: true, state: { reason: "profile_sync_failed" } });
+        return;
       }
 
       // Clean up OTP storage
       sessionStorage.removeItem('cc_otp_email');
 
-      const targetRoute = finalProfile?.is_admin ? '/admin' : '/dashboard';
+      const targetRoute = finalProfile.is_admin ? "/admin" : "/dashboard";
       
       // --- ATOMIC COMMIT ---
       console.log("[AUTH_TRACE] verifyOtp - Committing session state...");
@@ -516,7 +532,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setAuthStep('otp_sent'); // Keep user on OTP screen for retry
       handshakeActive.current = false;
       throw err;
-      setStepLoading(false); // Ensure loading clears on error
     } finally {
       setStepLoading(false);
       setAuthLoading(false);

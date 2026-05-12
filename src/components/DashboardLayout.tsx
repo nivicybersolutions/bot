@@ -552,7 +552,7 @@ export function DashboardLayout() {
     const tick = window.setTimeout(() => {
       const run = async () => {
         try {
-          const queries: Promise<SearchResult[]>[] = [];
+          const queries: PromiseLike<SearchResult[]>[] = [];
 
           if (profile?.is_admin) {
             queries.push(
@@ -571,8 +571,8 @@ export function DashboardLayout() {
                   }
                   return (data || []).map((u) => ({
                     type: "Subject",
-                    name: u.full_name,
-                    subtitle: u.email || u.role,
+                    name: u.full_name ?? u.email ?? "Unknown subject",
+                    subtitle: u.email || u.role || "",
                     id: u.id,
                     path: `/admin/dossier/${u.id}`,
                     icon: User,
@@ -594,8 +594,8 @@ export function DashboardLayout() {
                   }
                   return (data || []).map((u) => ({
                     type: "Staff",
-                    name: u.full_name,
-                    subtitle: `Command Personnel • ${u.role}`,
+                    name: u.full_name ?? "Unknown staff",
+                    subtitle: `Command Personnel • ${u.role ?? ""}`,
                     id: u.id,
                     path: `/admin/dossier/${u.id}`,
                     icon: Shield,

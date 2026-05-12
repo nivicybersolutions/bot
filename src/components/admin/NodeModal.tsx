@@ -206,9 +206,8 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
     setSaving(true);
     setError(null);
     try {
-      const { credit_cost: _deprecatedNodeCredit, ...payload } = formData;
-      void _deprecatedNodeCredit;
-      await onSave(payload as NodeConfig);
+      const { credit_cost: _, ...payload } = formData;
+      await onSave(payload);
       onClose();
     } catch (err: unknown) {
       console.error(err);

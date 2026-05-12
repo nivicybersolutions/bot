@@ -6,8 +6,15 @@ import { google } from 'googleapis';
 import Razorpay from 'razorpay';
 
 /** Cache module+action → execution credits for high-frequency proxy requests (TTL short; sub-module rows are authoritative). */
-const executionCreditsCache = new Map<string, { credits: number; expiresAt: number }>();
+const executionCreditsCache = new Map<string, { credits: number; createdAt: number }>();
 const EXECUTION_CREDITS_CACHE_TTL_MS = 60_000;
+
+function getErrorMessage(err: unknown): string {
+  if (err instanceof Error && err.message) return err.message;
+  if (typeof err === 'object' && err !== null && 'message' in err && String((err as { message?: unknown }).message))
+    return String((err as { message?: unknown }).message);
+  return String(err);
+}
 
 // --- HELPERS ---
 
@@ -271,7 +278,7 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
     const nowMs = Date.now();
     const cached = executionCreditsCache.get(cacheKey);
     try {
-      if (cached && nowMs - cached.expiresAt < EXECUTION_CREDITS_CACHE_TTL_MS) {
+      if (cached && nowMs - cached.createdAt < EXECUTION_CREDITS_CACHE_TTL_MS) {
         executionCredits = cached.credits;
       } else if (moduleLabel) {
         const { data: modRow, error: modErr } = await supabase
@@ -281,12 +288,12 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
           .maybeSingle();
         if (modErr) {
           console.error('[PROXY] modules lookup failed:', { moduleLabel, error: modErr });
-        } else if (modRow?.id) {
+        } else if (modRow?.id && actionName) {
           const { data: sm, error: smErr } = await supabase
             .from('sub_modules')
             .select('cost')
             .eq('module_id', modRow.id)
-            .eq('name', actionName)
+            .ilike('name', actionName)
             .maybeSingle();
           if (smErr) {
             console.error('[PROXY] sub_modules lookup failed:', { moduleId: modRow.id, actionName, error: smErr });
@@ -295,7 +302,7 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
           }
         }
         if (!modErr) {
-          executionCreditsCache.set(cacheKey, { credits: executionCredits, expiresAt: nowMs });
+          executionCreditsCache.set(cacheKey, { credits: executionCredits, createdAt: nowMs });
         }
       }
     } catch (err) {
@@ -815,21 +822,24 @@ async function handleDeleteUser(req: VercelRequest, res: VercelResponse) {
       { name: 'admins', col: 'id' }
     ];
     await Promise.all(
-      potentialTables.map((table) =>
-        supabaseAdmin
-          .from(table.name)
-          .delete()
-          .eq(table.col, userId)
-          .then(() => undefined)
-          .catch((err: unknown) => {
+      potentialTables.map(async (table) => {
+        try {
+          const { error } = await supabaseAdmin.from(table.name).delete().eq(table.col, userId);
+          if (error) {
             console.error('[DELETE_USER] Best-effort delete failed:', {
               table: table.name,
               column: table.col,
-              error: err,
+              errorMessage: error.message || String(error),
             });
-            return undefined;
-          })
-      )
+          }
+        } catch (err: unknown) {
+          console.error('[DELETE_USER] Best-effort delete failed:', {
+            table: table.name,
+            column: table.col,
+            errorMessage: getErrorMessage(err),
+          });
+        }
+      })
     );
     const { error: profErr } = await supabaseAdmin.from('profiles').delete().eq('id', userId);
     if (profErr) throw profErr;
@@ -1002,7 +1012,12 @@ async function handleUploadVerification(req: VercelRequest, res: VercelResponse)
       auth = oauth2Client;
     } else {
       const creds = safeAuthParse(googleCredsRaw);
-      auth = new google.auth.JWT({ email: creds.client_email, key: creds.private_key.replace(/\\n/g, '\n'), scopes: ['https://www.googleapis.com/auth/drive.file'] });
+      const email = creds?.client_email != null ? String(creds.client_email) : '';
+      const pk = creds?.private_key != null ? String(creds.private_key).replace(/\\n/g, '\n') : '';
+      if (!email || !pk) {
+        return res.status(500).json({ error: 'Invalid GOOGLE_SERVICE_ACCOUNT_KEY (missing client_email or private_key).' });
+      }
+      auth = new google.auth.JWT({ email, key: pk, scopes: ['https://www.googleapis.com/auth/drive.file'] });
       await auth.authorize();
     }
     const drive = google.drive({ version: 'v3', auth });
@@ -1088,9 +1103,14 @@ async function handleResolveVerificationDoc(req: VercelRequest, res: VercelRespo
       auth = oauth2Client;
     } else {
       const creds = safeAuthParse(googleCredsRaw);
+      const email = creds?.client_email != null ? String(creds.client_email) : '';
+      const pk = creds?.private_key != null ? String(creds.private_key).replace(/\\n/g, '\n') : '';
+      if (!email || !pk) {
+        return res.status(500).json({ success: false, error: 'INVALID_GOOGLE_SERVICE_ACCOUNT_KEY' });
+      }
       auth = new google.auth.JWT({
-        email: creds.client_email,
-        key: creds.private_key.replace(/\\n/g, '\n'),
+        email,
+        key: pk,
         scopes: ['https://www.googleapis.com/auth/drive.readonly']
       });
       await auth.authorize();

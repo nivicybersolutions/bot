@@ -10,12 +10,14 @@ import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 import { parsePhoneNumberFromString } from "libphonenumber-js";
 
+export type PhoneChangeRequestStatus = "pending" | "approved" | "rejected";
+
 /** Pending row from phone_change_requests with optional joined profile (Supabase embed). */
 export interface PhoneChangeRequest {
   id: string;
   user_id: string;
   requested_phone: string;
-  status: string;
+  status: PhoneChangeRequestStatus;
   reason?: string | null;
   created_at?: string;
   reviewed_at?: string | null;
@@ -117,6 +119,7 @@ const AdminDashboard = () => {
   const [pendingUsers, setPendingUsers] = useState<any[]>([]);
   const [phoneChangeQueue, setPhoneChangeQueue] = useState<PhoneChangeRequest[]>([]);
   const [phoneDetailRequest, setPhoneDetailRequest] = useState<PhoneChangeRequest | null>(null);
+  const [phoneRejectProcessing, setPhoneRejectProcessing] = useState(false);
   const [selectedUser, setSelectedUser] = useState<any | null>(null);
   const { profile } = useAuth();
 
@@ -324,11 +327,13 @@ const AdminDashboard = () => {
   }, [lastRefreshed]);
 
   const handleRejectPhoneChange = async (req: PhoneChangeRequest) => {
+    if (phoneRejectProcessing) return;
     try {
       if (!profile?.id) {
         toast.error('Cannot reject: admin profile not loaded.');
         return;
       }
+      setPhoneRejectProcessing(true);
       const { error } = await supabase.from('phone_change_requests').update({
         status: 'rejected',
         reviewed_at: new Date().toISOString(),
@@ -340,6 +345,8 @@ const AdminDashboard = () => {
       fetchData(false);
     } catch (e: any) {
       toast.error(e.message || 'Rejection failed');
+    } finally {
+      setPhoneRejectProcessing(false);
     }
   };
 
@@ -357,7 +364,7 @@ const AdminDashboard = () => {
       const { count: dupCount, error: dupErr } = await supabase
         .from('profiles')
         .select('*', { head: true, count: 'exact' })
-        .eq('phone', req.requested_phone)
+        .eq('phone', normalized)
         .neq('id', req.user_id);
       if (dupErr) throw dupErr;
       if ((dupCount ?? 0) > 0) {
@@ -368,24 +375,42 @@ const AdminDashboard = () => {
       const { error: rpcErr } = await supabase.rpc('approve_phone_change', {
         p_request_id: req.id,
         p_target_user_id: req.user_id,
-        p_new_phone: req.requested_phone,
         p_reviewer_id: profile.id,
       });
 
       if (rpcErr) {
         if (!isApproveRpcUnavailable(rpcErr)) throw rpcErr;
-        // RPC not deployed: same outcome as before migration (two client updates; not one DB transaction)
+        const { data: prevRow } = await supabase
+          .from('profiles')
+          .select('phone')
+          .eq('id', req.user_id)
+          .maybeSingle();
+        const previousPhone = prevRow?.phone ?? null;
+
         const { error: pErr } = await supabase
           .from('profiles')
-          .update({ phone: req.requested_phone })
+          .update({ phone: normalized })
           .eq('id', req.user_id);
         if (pErr) throw pErr;
-        const { error: uErr } = await supabase.from('phone_change_requests').update({
-          status: 'approved',
-          reviewed_at: new Date().toISOString(),
-          reviewed_by: profile.id,
-        }).eq('id', req.id);
-        if (uErr) throw uErr;
+
+        try {
+          const { error: uErr } = await supabase.from('phone_change_requests').update({
+            status: 'approved',
+            reviewed_at: new Date().toISOString(),
+            reviewed_by: profile.id,
+          }).eq('id', req.id);
+          if (uErr) throw uErr;
+        } catch (secondErr: unknown) {
+          console.error('[ADMIN] phone_change_requests approve failed after profile update; attempting rollback:', secondErr);
+          const { error: rollbackErr } = await supabase
+            .from('profiles')
+            .update({ phone: previousPhone })
+            .eq('id', req.user_id);
+          if (rollbackErr) {
+            console.error('[ADMIN] profile phone rollback failed:', rollbackErr);
+          }
+          throw secondErr;
+        }
       }
 
       toast.success('Phone number approved.');
@@ -673,14 +698,19 @@ const AdminDashboard = () => {
                                </button>
                                <button
                                  type="button"
+                                 disabled={phoneRejectProcessing}
                                  onClick={(e) => {
                                    e.stopPropagation();
                                    handleRejectPhoneChange(req);
                                  }}
-                                 className="p-2.5 rounded-xl bg-destructive/10 text-destructive hover:bg-destructive hover:text-white border border-destructive/20 transition-all"
+                                 className="p-2.5 rounded-xl bg-destructive/10 text-destructive hover:bg-destructive hover:text-white border border-destructive/20 transition-all disabled:opacity-40 disabled:pointer-events-none"
                                  title="Reject request"
                                >
-                                 <XCircle className="w-4 h-4" />
+                                 {phoneRejectProcessing ? (
+                                   <Loader2 className="w-4 h-4 animate-spin" />
+                                 ) : (
+                                   <XCircle className="w-4 h-4" />
+                                 )}
                                </button>
                              </div>
                            </motion.div>
@@ -864,10 +894,17 @@ const AdminDashboard = () => {
                       </button>
                       <button
                         type="button"
+                        disabled={phoneRejectProcessing}
                         onClick={() => handleRejectPhoneChange(phoneDetailRequest)}
-                        className="flex-1 min-w-[120px] rounded-xl border border-destructive/30 bg-destructive/10 py-3 text-[10px] font-black uppercase tracking-widest text-destructive transition-colors hover:bg-destructive hover:text-white"
+                        className="flex-1 min-w-[120px] rounded-xl border border-destructive/30 bg-destructive/10 py-3 text-[10px] font-black uppercase tracking-widest text-destructive transition-colors hover:bg-destructive hover:text-white disabled:opacity-40 disabled:pointer-events-none"
                       >
-                        Reject
+                        {phoneRejectProcessing ? (
+                          <span className="inline-flex items-center justify-center gap-2">
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" /> Rejecting…
+                          </span>
+                        ) : (
+                          'Reject'
+                        )}
                       </button>
                       <button
                         type="button"
