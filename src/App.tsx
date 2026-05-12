@@ -120,24 +120,23 @@ const ProtectedGuard = ({ children }: { children: React.ReactNode }) => {
     );
   }
   
-  if (!user || !profile || pendingMfa || authStep !== 'complete' || !handshakeComplete) {
-    console.log("[AUTH_TRACE] ProtectedGuard - Access Denied. Redirecting to login.", {
-      hasUser: !!user,
-      hasProfile: !!profile,
-      pendingMfa,
-      authStep,
-      handshakeComplete
-    });
-    return <Navigate to="/login" replace />;
+  // Gate 4: Security Verification
+  if (!user || !profile || !handshakeComplete || authStep !== 'complete') {
+    // If we reach here and something is missing, but auth is not loading, it's a patient wait
+    return (
+      <div className="min-h-screen bg-[#050505] flex items-center justify-center">
+        <GlobalBackground />
+        <CyberLoader label="Finalizing Security Handshake..." />
+      </div>
+    );
   }
   
   console.log("[AUTH_TRACE] ProtectedGuard - Access Authorized.");
-  
   return <>{children}</>;
-};
+}
 
 const AppContent = () => {
-  const { authLoading, stepLoading } = useAuth();
+  const { authLoading, stepLoading, authStep } = useAuth();
   const [introFinished, setIntroFinished] = useState(false);
   const [isAppVisible, setIsAppVisible] = useState(false);
 
@@ -145,12 +144,12 @@ const AppContent = () => {
   const { handshakeComplete, user } = useAuth();
   useEffect(() => {
     // Emergency Visibility: If intro is finished AND (auth is ready OR we already have a validated handshake)
-    if (introFinished && (!authLoading && !stepLoading || (user && handshakeComplete))) {
+    if (introFinished && (!authLoading || (user && (handshakeComplete || authStep === 'complete')))) {
       // Small delay to allow the 100% progress to be seen before fading
       const timer = setTimeout(() => setIsAppVisible(true), 500);
       return () => clearTimeout(timer);
     }
-  }, [introFinished, authLoading, stepLoading, handshakeComplete, user]);
+  }, [introFinished, authLoading, stepLoading, handshakeComplete, user, authStep]);
 
   return (
     <div className={isAppVisible ? "opacity-100 transition-opacity duration-1000" : "opacity-0 invisible h-0 overflow-hidden"}>
