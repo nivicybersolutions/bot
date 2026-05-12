@@ -89,19 +89,17 @@ const UserDossier = () => {
         throw pError;
       }
 
-      const ADMIN_DEFAULT_CREDITS = 1000000;
       let finalProfile: UserProfile | null = null;
       if (adminData) {
          finalProfile = {
-           id: adminData.id,
-           full_name: adminData.full_name || "Admin",
-           email: adminData.email || "",
-           phone: adminData.phone || "",
-           role: "Master Admin",
-           level: 3,
-           status: "active",
-           created_at: adminData.created_at ?? null,
-           credits: ADMIN_DEFAULT_CREDITS
+            id: adminData.id,
+            full_name: adminData.full_name || profileData?.full_name || 'System Admin',
+            email: adminData.email || profileData?.email || '',
+            phone: profileData?.phone || '',
+            role: profileData?.role || 'digital_forensic',
+            level: profileData?.level || 3,
+            status: profileData?.status || 'active',
+            credits: profileData?.credits ?? 0
          };
       } else if (profileData) {
          finalProfile = profileData as UserProfile;

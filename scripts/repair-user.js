@@ -60,7 +60,7 @@ async function repair() {
     role: role || 'digital_forensic',
     level: parseInt(level) || 3,
     status: 'active',
-    credits: 1000000
+    credits: 0
   }, { onConflict: 'id' });
 
   if (pError) console.error('   ❌ Profile Error:', pError.message);

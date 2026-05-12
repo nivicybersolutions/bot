@@ -57,7 +57,26 @@ function detectInputType(input) {
 
 
 const app = express();
-app.use(cors());
+app.disable('x-powered-by');
+const configuredOrigins = String(process.env.ALLOWED_ORIGINS || '')
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
+const isAllowedBrowserOrigin = (origin) => {
+  if (!origin) return true;
+  if (origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:')) return true;
+  if (origin.endsWith('.vercel.app')) return true;
+  return configuredOrigins.includes(origin);
+};
+app.use(cors({
+  origin: (origin, callback) => {
+    if (process.env.NODE_ENV !== 'production') return callback(null, true);
+    return callback(null, isAllowedBrowserOrigin(origin));
+  },
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Admin-Key'],
+  credentials: false,
+}));
 // ⚠️ Body limit set to 15MB to accommodate base64-encoded ID proof documents
 // (A 5MB file becomes ~7MB in base64; 15MB gives safe headroom for all allowed types)
 app.use(express.json({ limit: '15mb' }));
@@ -72,6 +91,15 @@ app.use((req, res, next) => {
 
 // Content Security Policy for Production
 app.use((req, res, next) => {
+  // API responses should not be cached by intermediaries.
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), usb=()');
+  if (process.env.NODE_ENV === 'production') {
+    res.setHeader('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload');
+  }
   res.setHeader(
     'Content-Security-Policy',
     "default-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: https://*.supabase.co; font-src 'self' data: https://fonts.gstatic.com"
@@ -102,6 +130,32 @@ async function getAdminFromAuthHeader(req) {
   if (error || !user) return null;
   const { data } = await supabaseAdmin.from('admins').select('id').eq('id', user.id).maybeSingle();
   return data || null;
+}
+
+function matchesUploadSignature(fileBuffer, contentType) {
+  if (!Buffer.isBuffer(fileBuffer) || fileBuffer.length < 4) return false;
+  const b = fileBuffer;
+  if (contentType === 'application/pdf') {
+    return b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46; // %PDF
+  }
+  if (contentType === 'image/png') {
+    return b.length >= 8 &&
+      b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 &&
+      b[4] === 0x0d && b[5] === 0x0a && b[6] === 0x1a && b[7] === 0x0a;
+  }
+  if (contentType === 'image/jpeg') {
+    return b[0] === 0xff && b[1] === 0xd8;
+  }
+  if (contentType === 'image/gif') {
+    return b.length >= 6 && b.toString('ascii', 0, 6).startsWith('GIF8');
+  }
+  if (contentType === 'image/webp') {
+    return b.length >= 12 && b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP';
+  }
+  if (contentType === 'image/bmp') {
+    return b[0] === 0x42 && b[1] === 0x4d;
+  }
+  return false;
 }
 
 // SMTP Fallback Configuration (Safety Net)
@@ -1078,6 +1132,9 @@ app.post('/api/admin/upload-verification', async (req, res) => {
   try {
     const { file, fileName, email, docType } = req.body;
     if (!file || !email) return res.status(400).json({ error: 'Missing file or email' });
+    if (typeof file !== 'string' || !file.startsWith('data:')) {
+      return res.status(400).json({ error: 'Malformed upload payload' });
+    }
 
     // Accept common image/document MIME types (browsers may report image/jpg or image/jpeg)
     const match = file.match(/^data:(image\/(?:jpeg|jpg|png|gif|webp|bmp)|application\/(?:pdf|octet-stream));base64,(.+)$/i);
@@ -1091,6 +1148,9 @@ app.post('/api/admin/upload-verification', async (req, res) => {
 
     const fileBuffer = Buffer.from(payload, 'base64');
     if (fileBuffer.length > 5 * 1024 * 1024) return res.status(400).json({ error: 'File size exceeds 5MB limit' });
+    if (!matchesUploadSignature(fileBuffer, contentType)) {
+      return res.status(400).json({ error: 'File signature mismatch. Please upload a valid JPG, PNG, GIF, WEBP, BMP, or PDF.' });
+    }
 
     // OAuth 2.0 / Service Account Logic
     let auth;
@@ -1161,9 +1221,11 @@ app.post('/api/admin/upload-verification', async (req, res) => {
         }
       }
 
+      const safeEmailPrefix = String(email).split('@')[0].replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 60) || 'user';
+      const safeDocType = String(docType || 'ID').replace(/[^a-zA-Z0-9._ -]/g, '').slice(0, 24) || 'ID';
       const driveRes = await drive.files.create({
         requestBody: {
-          name: `${email.split('@')[0]}-${docType || 'ID'}-${Date.now()}`,
+          name: `${safeEmailPrefix}-${safeDocType}-${Date.now()}`,
           parents: [process.env.GOOGLE_DRIVE_FOLDER_ID || ''],
         },
         media: { mimeType: contentType || 'application/octet-stream', body: bufferStream },

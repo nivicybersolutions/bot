@@ -16,23 +16,20 @@ import { useQuery } from "@tanstack/react-query";
 import { withFreshSession } from "@/lib/queryClient";
 
 /** Display labels for clearance column (subjects vs admins tab). */
-function formatClearanceLabel(u: { level?: number; department?: string }, isAdminsTab: boolean): string {
-  if (isAdminsTab) {
+function formatClearanceLabel(u: { level?: number; department?: string; is_admin?: boolean }, isAdminsTab: boolean): string {
+  if (isAdminsTab || u.is_admin) {
     const dept =
       u.department && /^L[1-3]$/i.test(String(u.department))
         ? String(u.department).toUpperCase()
         : Number.isFinite(Number(u.level))
           ? `L${Math.min(3, Math.max(1, Number(u.level)))}`
           : "L3";
+    if (dept === "L3") return "Admin + L3 (Master)";
     return `Admin + ${dept}`;
   }
   const lvl = Math.min(3, Math.max(1, Number(u.level) || 1));
-  const dept =
-    u.department && /^L[1-3]$/i.test(String(u.department))
-      ? String(u.department).toUpperCase()
-      : `L${lvl}`;
-  if (dept === "L1" || lvl === 1) return "L1 — Member";
-  if (dept === "L2" || lvl === 2) return "L2 — Specialist";
+  if (lvl === 1) return "L1 — Member";
+  if (lvl === 2) return "L2 — Specialist";
   return "L3 — Forensic";
 }
 
@@ -51,7 +48,7 @@ const UserManagement = () => {
   
   // FORM STATES
   const [newUser, setNewUser] = useState({ full_name: "", email: "", phone: "", password: "", role: "student", level: 3, department: "Intelligence Wing" });
-  const [newAdmin, setNewAdmin] = useState({ full_name: "", email: "", phone: "", password: "", department: "L3" });
+  const [newAdmin, setNewAdmin] = useState({ full_name: "", email: "", phone: "", password: "", department: "L3", level: 3 });
 
   const { data: userData, isLoading, error: queryError, refetch } = useQuery({
     queryKey: ['users-list', activeTab, activeLevel],
@@ -73,28 +70,21 @@ const UserManagement = () => {
 
   const handleUpdateLevel = async (user: any, newLevel: number) => {
     try {
-      if (newLevel === 3) {
-        const { error } = await supabase.from('admins').insert([{ 
-          id: user.id, 
-          full_name: user.full_name,
-          email: user.email,
-          phone: user.phone || null,
-          department: 'L3'
-        }]);
-        if (error && error.code !== '23505') throw error;
+      const newRole = newLevel === 3 ? 'digital_forensic' : 'student';
+      
+      const { error: profErr } = await supabase.from('profiles').update({ 
+        role: newRole, 
+        level: newLevel 
+      }).eq('id', user.id);
+      
+      if (profErr) throw profErr;
 
-        await supabase.from('profiles').update({ role: 'digital_forensic', level: 3, is_admin: true }).eq('id', user.id);
-        toast.success(`${user.full_name} promoted to Master Admin (L3).`);
-      } else {
-        await supabase.from('admins').delete().eq('id', user.id);
-        await supabase.from('profiles').update({ 
-          role: 'student', 
-          level: newLevel, 
-          is_admin: false 
-        }).eq('id', user.id);
-
-        toast.success(`${user.full_name} set to Level ${newLevel}.`);
+      // If user is already an admin, update their level label in the admins table as well
+      if (user.is_admin) {
+        await supabase.from('admins').update({ department: `L${newLevel}` }).eq('id', user.id);
       }
+
+      toast.success(`${user.full_name} updated to Level ${newLevel}.`);
       fetchData();
     } catch (err: any) {
       toast.error(err.message || "Failed to update clearance level.");
@@ -176,9 +166,9 @@ const UserManagement = () => {
         body: JSON.stringify({ ...newAdmin, email: newAdmin.email, password: newAdmin.password, full_name: newAdmin.full_name, phone: newAdmin.phone, role: 'digital_forensic', level: selectedLevel, department: newAdmin.department, isAdminAction: true })
       });
       if (!response.ok) throw new Error("Failed to create admin.");
-      toast.success(`Master Authority Established: ${newAdmin.full_name}`);
+      toast.success(`Authority Established: ${newAdmin.full_name} (${newAdmin.department})`);
       setIsModalOpen(false);
-      setNewAdmin({ full_name: "", email: "", phone: "", password: "", department: "L3" });
+      setNewAdmin({ full_name: "", email: "", phone: "", password: "", department: "L3", level: 3 });
       fetchData();
     } catch (err: any) {
       toast.error(err.message || "Authority grant failed.");
@@ -227,7 +217,7 @@ const UserManagement = () => {
                 )}
               </div>
               <button onClick={() => setIsModalOpen(true)} className={`px-4 py-2 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all shadow-lg whitespace-nowrap ${activeTab === 'subjects' ? 'bg-primary text-black' : 'bg-destructive text-white animate-pulse'}`}>
-                 {activeTab === 'subjects' ? '+ New Full Access Entry' : '+ Grant Master Authority'}
+                 {activeTab === 'subjects' ? '+ NEW USER ENTRY' : '+ AUTHORITY GRANT'}
               </button>
           </div>
         </div>
@@ -543,8 +533,7 @@ const UserManagement = () => {
                                   />
                                </div>
                             </div>
-                            
-                            {activeTab === 'subjects' && (
+                                     {activeTab === 'subjects' ? (
                                <div className="relative group">
                                   <label className="absolute -top-2.5 left-5 px-2 bg-[#0a0a0a] text-[9px] font-black text-muted-foreground uppercase tracking-widest z-10 group-focus-within:text-primary transition-colors">Clearance Level</label>
                                   <div className="relative">
@@ -557,6 +546,29 @@ const UserManagement = () => {
                                         <option value={1} className="bg-[#050505]">Member (L1)</option>
                                         <option value={2} className="bg-[#050505]">Specialist (L2)</option>
                                         <option value={3} className="bg-[#050505]">Forensic (L3)</option>
+                                     </select>
+                                     <div className="absolute right-5 top-1/2 -translate-y-1/2 pointer-events-none">
+                                        <ChevronRight className="w-4 h-4 text-muted-foreground rotate-90" />
+                                     </div>
+                                  </div>
+                               </div>
+                            ) : (
+                               <div className="relative group">
+                                  <label className="absolute -top-2.5 left-5 px-2 bg-[#0a0a0a] text-[9px] font-black text-muted-foreground uppercase tracking-widest z-10 group-focus-within:text-primary transition-colors">Admin Clearance</label>
+                                  <div className="relative">
+                                     <ShieldCheck className="absolute left-5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-destructive transition-colors" />
+                                     <select
+                                        value={newAdmin.department}
+                                        onChange={(e) => {
+                                          const dept = e.target.value;
+                                          const lvl = dept === 'L1' ? 1 : dept === 'L2' ? 2 : 3;
+                                          setNewAdmin({...newAdmin, department: dept, level: lvl});
+                                        }}
+                                        className="w-full bg-white/[0.03] border border-white/10 rounded-2xl pl-14 pr-10 py-5 text-[10px] font-black uppercase tracking-widest text-destructive outline-none focus:border-destructive/40 focus:bg-destructive/[0.02] transition-all appearance-none cursor-pointer"
+                                     >
+                                        <option value="L1" className="bg-[#050505]">Admin + L1</option>
+                                        <option value="L2" className="bg-[#050505]">Admin + L2</option>
+                                        <option value="L3" className="bg-[#050505]">Admin + L3 (Master)</option>
                                      </select>
                                      <div className="absolute right-5 top-1/2 -translate-y-1/2 pointer-events-none">
                                         <ChevronRight className="w-4 h-4 text-muted-foreground rotate-90" />

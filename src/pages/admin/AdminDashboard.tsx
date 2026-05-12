@@ -79,42 +79,6 @@ const AdminDashboard = () => {
   const [selectedUser, setSelectedUser] = useState<any | null>(null);
   const { profile, updateProfile } = useAuth();
 
-  // Admin profile editing state
-  const [isEditingProfile, setIsEditingProfile] = useState(false);
-  const [isSavingProfile, setIsSavingProfile] = useState(false);
-  const [editedName, setEditedName] = useState("");
-  const [editedDepartment, setEditedDepartment] = useState("");
-  const [editedPhone, setEditedPhone] = useState("");
-
-  const handleEditProfile = () => {
-    setEditedName(profile?.full_name || "");
-    setEditedDepartment((profile as any)?.department || "Intelligence Wing");
-    setEditedPhone(profile?.phone || "");
-    setIsEditingProfile(true);
-  };
-
-  const handleSaveProfile = async () => {
-    try {
-      setIsSavingProfile(true);
-      const { error } = await supabase
-        .from('admins')
-        .update({
-          full_name: editedName,
-          department: editedDepartment,
-          phone: editedPhone,
-        })
-        .eq('id', profile?.id);
-      if (error) throw error;
-      // Update the AuthContext profile so name refreshes in sidebar
-      await updateProfile({ full_name: editedName, phone: editedPhone });
-      toast.success("Admin Profile Updated in Supabase.");
-      setIsEditingProfile(false);
-    } catch (err: any) {
-      toast.error(err.message || "Failed to update profile.");
-    } finally {
-      setIsSavingProfile(false);
-    }
-  };
 
   const fetchData = async (isInitial = false) => {
     try {
@@ -368,34 +332,6 @@ const AdminDashboard = () => {
                   <div className="w-12 h-12 md:w-14 md:h-14 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center flex-shrink-0">
                     <Shield className="w-6 h-6 md:w-7 md:h-7 text-primary" />
                   </div>
-                  {isEditingProfile ? (
-                    <div className="flex flex-col gap-3 w-full sm:w-auto">
-                      <input
-                        value={editedName}
-                        onChange={e => setEditedName(e.target.value)}
-                        className="bg-secondary/40 border border-border rounded-xl px-4 py-2 text-sm font-bold text-foreground outline-none focus:border-primary transition-all w-full"
-                        placeholder="Full Name"
-                      />
-                      <div className="flex flex-col xs:flex-row gap-2">
-                        <select
-                          value={editedDepartment}
-                          onChange={e => setEditedDepartment(e.target.value)}
-                          className="bg-secondary/40 border border-border rounded-xl px-3 py-2 text-[10px] font-bold font-mono text-foreground outline-none focus:border-primary transition-all flex-1"
-                        >
-                          <option value="Cyber Cell">Cyber Cell</option>
-                          <option value="Intelligence Wing">Intelligence Wing</option>
-                          <option value="Forensic Dept">Forensic Dept</option>
-                          <option value="Elite Force">Elite Force</option>
-                        </select>
-                        <input
-                          value={editedPhone}
-                          onChange={e => setEditedPhone(e.target.value)}
-                          className="bg-secondary/40 border border-border rounded-xl px-3 py-2 text-[10px] font-mono text-foreground outline-none focus:border-primary transition-all flex-1"
-                          placeholder="+91 XXXXX XXXXX"
-                        />
-                      </div>
-                    </div>
-                  ) : (
                     <div className="space-y-2">
                       <p className="text-sm md:text-base font-black text-foreground uppercase tracking-widest leading-none">{profile?.full_name || "Master Admin"}</p>
                       <div className="flex flex-wrap items-center gap-2 md:gap-4">
@@ -406,34 +342,6 @@ const AdminDashboard = () => {
                         </div>
                       </div>
                     </div>
-                  )}
-                </div>
-                <div className="flex items-center gap-2 md:gap-3 w-full sm:w-auto justify-end sm:justify-start">
-                  {isEditingProfile ? (
-                    <>
-                      <button
-                        onClick={handleSaveProfile}
-                        disabled={isSavingProfile}
-                        className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 md:px-6 py-2.5 md:py-3 rounded-xl md:rounded-2xl bg-success/10 text-success border border-success/20 text-[9px] md:text-[10px] font-black uppercase tracking-widest hover:bg-success hover:text-black transition-all shadow-lg shadow-success/5"
-                      >
-                        {isSavingProfile ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                        Save Identity
-                      </button>
-                      <button
-                        onClick={() => setIsEditingProfile(false)}
-                        className="p-2.5 md:p-3 rounded-xl md:rounded-2xl bg-secondary/40 text-muted-foreground hover:text-foreground border border-border transition-all"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    </>
-                  ) : (
-                    <button
-                      onClick={handleEditProfile}
-                      className="w-full sm:w-auto flex items-center justify-center gap-2 px-4 md:px-5 py-2.5 md:py-3 rounded-xl md:rounded-2xl bg-secondary/40 text-muted-foreground border border-border text-[9px] md:text-[10px] font-black uppercase tracking-[0.15em] hover:text-foreground hover:border-primary/40 transition-all active:scale-95"
-                    >
-                      <Edit2 className="w-3 h-3 md:w-3.5 md:h-3.5" /> Edit Profile
-                    </button>
-                  )}
                 </div>
               </div>
             </motion.div>

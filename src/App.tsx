@@ -142,13 +142,15 @@ const AppContent = () => {
   const [isAppVisible, setIsAppVisible] = useState(false);
 
   // Synchronize Intro Animation with Auth Handshake
+  const { handshakeComplete, user } = useAuth();
   useEffect(() => {
-    if (introFinished && !authLoading && !stepLoading) {
+    // Emergency Visibility: If intro is finished AND (auth is ready OR we already have a validated handshake)
+    if (introFinished && (!authLoading && !stepLoading || (user && handshakeComplete))) {
       // Small delay to allow the 100% progress to be seen before fading
-      const timer = setTimeout(() => setIsAppVisible(true), 300);
+      const timer = setTimeout(() => setIsAppVisible(true), 500);
       return () => clearTimeout(timer);
     }
-  }, [introFinished, authLoading, stepLoading]);
+  }, [introFinished, authLoading, stepLoading, handshakeComplete, user]);
 
   return (
     <div className={isAppVisible ? "opacity-100 transition-opacity duration-1000" : "opacity-0 invisible h-0 overflow-hidden"}>

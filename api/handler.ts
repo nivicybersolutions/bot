@@ -31,9 +31,14 @@ const validateEnv = (res: VercelResponse) => {
 
 const getAllowedOrigin = (origin?: string) => {
   if (!origin) return '';
+  const configuredOrigins = String(process.env.ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
   if (origin.startsWith('http://localhost:')) return origin;
   if (origin.startsWith('http://127.0.0.1:')) return origin;
   if (origin.endsWith('.vercel.app')) return origin;
+  if (configuredOrigins.includes(origin)) return origin;
   return '';
 };
 
@@ -71,6 +76,23 @@ const safeAuthParse = (str: string): any => {
   } catch (e) {
     try { return JSON.parse(str); } catch { return null; }
   }
+};
+
+const matchesUploadSignature = (fileBuffer: Buffer, contentType: string) => {
+  if (!Buffer.isBuffer(fileBuffer) || fileBuffer.length < 4) return false;
+  if (contentType === 'application/pdf') {
+    return fileBuffer[0] === 0x25 && fileBuffer[1] === 0x50 && fileBuffer[2] === 0x44 && fileBuffer[3] === 0x46;
+  }
+  if (contentType === 'image/png') {
+    return fileBuffer.length >= 8 &&
+      fileBuffer[0] === 0x89 && fileBuffer[1] === 0x50 && fileBuffer[2] === 0x4e && fileBuffer[3] === 0x47 &&
+      fileBuffer[4] === 0x0d && fileBuffer[5] === 0x0a && fileBuffer[6] === 0x1a && fileBuffer[7] === 0x0a;
+  }
+  if (contentType === 'image/jpeg') return fileBuffer[0] === 0xff && fileBuffer[1] === 0xd8;
+  if (contentType === 'image/gif') return fileBuffer.length >= 6 && fileBuffer.toString('ascii', 0, 6).startsWith('GIF8');
+  if (contentType === 'image/webp') return fileBuffer.length >= 12 && fileBuffer.toString('ascii', 0, 4) === 'RIFF' && fileBuffer.toString('ascii', 8, 12) === 'WEBP';
+  if (contentType === 'image/bmp') return fileBuffer[0] === 0x42 && fileBuffer[1] === 0x4d;
+  return false;
 };
 
 const isNoData = (data: any, keywords: string[] = []) => {
@@ -424,11 +446,27 @@ async function handleApproveUser(req: VercelRequest, res: VercelResponse) {
     console.log(`[APPROVE] Resolving identity for: ${pData.email}`);
 
     // 1. Attempt to create user
+    // 0. Resolve Level and Department before creation
+    const levelMap: Record<string, number> = { L1: 1, L2: 2, L3: 3 };
+    let resolvedLevel = (pData.level != null && !Number.isNaN(Number(pData.level)))
+      ? Math.min(3, Math.max(1, parseInt(String(pData.level), 10)))
+      : 1;
+    if (pData.role === 'digital_forensic') resolvedLevel = 3;
+    else if (pData.department && String(pData.department).match(/^L[1-3]$/i)) {
+      resolvedLevel = levelMap[String(pData.department).toUpperCase()] || resolvedLevel;
+    }
+
     const { data: authData, error: authErr } = await supabaseAdmin.auth.admin.createUser({
       email: pData.email,
       password: pData.password,
       email_confirm: true,
-      user_metadata: { full_name: pData.full_name, role: pData.role }
+      user_metadata: { 
+        full_name: pData.full_name, 
+        role: pData.role,
+        level: resolvedLevel,
+        department: pData.department || `L${resolvedLevel}`,
+        status: 'active'
+      }
     });
     
     let userId = authData?.user?.id;
@@ -452,15 +490,6 @@ async function handleApproveUser(req: VercelRequest, res: VercelResponse) {
     }
 
     console.log(`[APPROVE] Identity resolved to UUID: ${userId}. Mapping profile...`);
-
-    const levelMap: Record<string, number> = { L1: 1, L2: 2, L3: 3 };
-    let resolvedLevel = (pData.level != null && !Number.isNaN(Number(pData.level)))
-      ? Math.min(3, Math.max(1, parseInt(String(pData.level), 10)))
-      : 1;
-    if (pData.role === 'digital_forensic') resolvedLevel = 3;
-    else if (pData.department && String(pData.department).match(/^L[1-3]$/i)) {
-      resolvedLevel = levelMap[String(pData.department).toUpperCase()] || resolvedLevel;
-    }
 
     // 3. Upsert Profile
     const { error: profErr } = await supabaseAdmin.from('profiles').upsert({
@@ -612,7 +641,16 @@ async function handleCreateUser(req: VercelRequest, res: VercelResponse) {
 
       if (!userId) {
         const { data: authData, error: authErr } = await supabase.auth.admin.createUser({
-          email, password, email_confirm: true, user_metadata: { full_name, role }
+          email, 
+          password, 
+          email_confirm: true, 
+          user_metadata: { 
+            full_name, 
+            role: role || 'student',
+            level: resolvedLevel,
+            department: department || `L${resolvedLevel}`,
+            status: 'active'
+          }
         });
         
         userId = authData?.user?.id;
@@ -628,7 +666,7 @@ async function handleCreateUser(req: VercelRequest, res: VercelResponse) {
       if (!userId) throw new Error("IDENT_AUTH_FAULT: Could not establish auth link.");
 
 
-      console.log(`[CREATE] Identity established: ${userId}. Upserting profile...`);
+      console.log(`[CREATE] Identity established: ${userId}. Upserting profile with level: ${resolvedLevel}`);
 
       const { error: profErr } = await supabase.from('profiles').upsert({
         id: userId, 
@@ -636,17 +674,17 @@ async function handleCreateUser(req: VercelRequest, res: VercelResponse) {
         email, 
         phone: phone || '', 
         role: role || 'student', 
-        level: level || 1, 
+        level: resolvedLevel, 
         status: 'active', 
         credits: 0,
         ncs_id: ncs_id || null, 
         id_proof_url: id_proof_url || null, 
         id_proof_drive_id: id_proof_drive_id || null,
         is_admin: req.body.isAdminAction === true,
-        department: department || 'GLOBAL HUB'
+        department: department || `L${resolvedLevel}`
       }, { onConflict: 'id' });
       if (profErr) {
-        console.error(`[CREATE] Profile Map Fault:`, profErr);
+        console.error(`[CREATE] Profile Map Fault for ${email}:`, profErr);
         throw profErr;
       }
 
@@ -883,6 +921,23 @@ async function handleUploadVerification(req: VercelRequest, res: VercelResponse)
   const { file, email, docType } = req.body;
   console.log('[UPLOAD_VERIFICATION] Request', { email: email || null, docType: docType || null, hasFile: !!file });
   try {
+    if (typeof file !== 'string' || !file.startsWith('data:')) {
+      return res.status(400).json({ error: 'Malformed upload payload' });
+    }
+    const fileMatch = file.match(/^data:(image\/(?:jpeg|jpg|png|gif|webp|bmp)|application\/pdf);base64,(.+)$/i);
+    if (!fileMatch) {
+      return res.status(400).json({ error: 'Unsupported file format. Please upload JPG, PNG, GIF, WEBP, BMP, or PDF only.' });
+    }
+    const uploadContentType = fileMatch[1].toLowerCase().replace('image/jpg', 'image/jpeg');
+    const base64Payload = fileMatch[2];
+    const buffer = Buffer.from(base64Payload, 'base64');
+    if (buffer.length > 5 * 1024 * 1024) {
+      return res.status(400).json({ error: 'File size exceeds 5MB limit' });
+    }
+    if (!matchesUploadSignature(buffer, uploadContentType)) {
+      return res.status(400).json({ error: 'File signature mismatch. Please upload a valid JPG, PNG, GIF, WEBP, BMP, or PDF.' });
+    }
+
     let auth;
     if (clientId && clientSecret && refreshToken) {
       const oauth2Client = new google.auth.OAuth2(clientId, clientSecret);
@@ -894,9 +949,14 @@ async function handleUploadVerification(req: VercelRequest, res: VercelResponse)
       await auth.authorize();
     }
     const drive = google.drive({ version: 'v3', auth });
-    const buffer = Buffer.from(file.split(';base64,').pop(), 'base64');
     const bufferStream = new Readable(); bufferStream.push(buffer); bufferStream.push(null);
-    const driveRes = await drive.files.create({ requestBody: { name: `${email.split('@')[0]}-${docType || 'ID'}-${Date.now()}`, parents: [folderId || ''] }, media: { mimeType: 'application/octet-stream', body: bufferStream }, fields: 'id, webViewLink' });
+    const safeEmailPrefix = String(email || '').split('@')[0].replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 60) || 'user';
+    const safeDocType = String(docType || 'ID').replace(/[^a-zA-Z0-9._ -]/g, '').slice(0, 24) || 'ID';
+    const driveRes = await drive.files.create({
+      requestBody: { name: `${safeEmailPrefix}-${safeDocType}-${Date.now()}`, parents: [folderId || ''] },
+      media: { mimeType: uploadContentType, body: bufferStream },
+      fields: 'id, webViewLink'
+    });
     await drive.permissions.create({ fileId: driveRes.data.id!, requestBody: { role: 'reader', type: 'anyone' } });
     const { data: pendingRows, error: pendingDocErr } = await supabaseAdmin
       .from('pending_registrations')

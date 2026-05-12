@@ -209,7 +209,7 @@ async function main() {
       role: 'digital_forensic',
       level: 3,
       status: 'active',
-      credits: 1000000,
+      credits: 0,
     }, { onConflict: 'id' });
 
   if (profileError) {

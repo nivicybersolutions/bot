@@ -161,58 +161,59 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           }
 
           // PHASE 2: Handshake & Navigation Protection
-          if (event === 'SIGNED_IN') {
-            if (handshakeCompleteRef.current) {
-              console.log("[AUTH_TRACE] Navigation in progress. Suppressing duplicate SIGNED_IN event.");
-              return;
-            }
-            if (handshakeActive.current) {
-              console.log("[AUTH_TRACE] Handshake active suppression. Setting session/user and returning.");
+          // If a manual flow (login or verifyOtp) is active, we let it control the state.
+          if (handshakeActive.current) {
+            console.log(`[AUTH_TRACE] Listener - Suppressing sync for event: ${event}. Handshake lock is ACTIVE.`);
+            if (session) {
               setSession(session);
               setUser(session.user);
-              return;
             }
-          }
+            // We set targetStep to complete if we were already done, to allow finally block to clear loading
+            if (authStepRef.current === 'complete') targetStep = 'complete';
+          } else if (handshakeCompleteRef.current && (event === 'SIGNED_IN' || event === 'INITIAL_SESSION')) {
+            console.log("[AUTH_TRACE] Navigation in progress. Suppressing duplicate session event.");
+            return;
+          } else {
+            // PHASE 3: Standard Profile Sync
+            // Set session/user immediately so guards can see them while profile is fetching
+            setSession(session);
+            setUser(session.user);
 
-          // PHASE 3: Standard Profile Sync
-          // Set session/user immediately so guards can see them while profile is fetching
-          setSession(session);
-          setUser(session.user);
+            const profileStartTime = performance.now();
+            const { data: profileData, error: profileErr } = await Promise.race([
+              supabase
+                .from('profiles')
+                .select('*')
+                .eq('id', session.user.id)
+                .maybeSingle(),
+              new Promise((_, reject) => setTimeout(() => reject(new Error('Profile fetch timeout')), 5000))
+            ]) as any;
 
-          const profileStartTime = performance.now();
-          const { data: profileData, error: profileErr } = await Promise.race([
-            supabase
-              .from('profiles')
-              .select('*')
-              .eq('id', session.user.id)
-              .maybeSingle(),
-            new Promise((_, reject) => setTimeout(() => reject(new Error('Profile fetch timeout')), 5000))
-          ]) as any;
-
-          console.log(`[AUTH_TRACE] Listener Profile Sync finished in ${Math.round(performance.now() - profileStartTime)}ms`);
-          
-          if (profileErr) console.error("[AUTH_TRACE] Listener Profile Sync Error:", profileErr);
-          
-          if (profileData) {
-            setProfile(profileData as DatabaseProfile);
-            const isMfaPending = profileData.pending_mfa === true;
-            setPendingMfa(isMfaPending);
-
+            console.log(`[AUTH_TRACE] Listener Profile Sync finished in ${Math.round(performance.now() - profileStartTime)}ms`);
             
-            // If DB says MFA is pending, but we already have a handshake completion ref,
-            // we trust the local ref (likely a race condition with DB propagation).
-            if (profileData.pending_mfa === true && !handshakeCompleteRef.current) {
-              console.log("[AUTH_TRACE] Listener - MFA required per database. Step: otp_sent.");
-              setAuthStep('otp_sent');
-              setPendingMfa(true);
-              setHandshakeComplete(false);
-              targetStep = 'otp_sent';
-            } else if (!handshakeActive.current || handshakeCompleteRef.current) {
-              console.log("[AUTH_TRACE] Listener - Authorization Validated. Session Complete.");
-              setAuthStep('complete');
-              setHandshakeComplete(true);
-              setPendingMfa(false);
-              targetStep = 'complete';
+            if (profileErr) console.error("[AUTH_TRACE] Listener Profile Sync Error:", profileErr);
+            
+            if (profileData) {
+              setProfile(profileData as DatabaseProfile);
+              const isMfaPending = profileData.pending_mfa === true;
+              setPendingMfa(isMfaPending);
+
+              
+              // If DB says MFA is pending, but we already have a handshake completion ref,
+              // we trust the local ref (likely a race condition with DB propagation).
+              if (profileData.pending_mfa === true && !handshakeCompleteRef.current) {
+                console.log("[AUTH_TRACE] Listener - MFA required per database. Step: otp_sent.");
+                setAuthStep('otp_sent');
+                setPendingMfa(true);
+                setHandshakeComplete(false);
+                targetStep = 'otp_sent';
+              } else {
+                console.log("[AUTH_TRACE] Listener - Authorization Validated. Session Complete.");
+                setAuthStep('complete');
+                setHandshakeComplete(true);
+                setPendingMfa(false);
+                targetStep = 'complete';
+              }
             }
           }
         }
@@ -443,14 +444,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       sessionStorage.removeItem('cc_otp_email');
 
       const targetRoute = finalProfile?.is_admin ? '/admin' : '/dashboard';
-      console.log("[AUTH_TRACE] verifyOtp - FINALIZING STATE COMMIT...", { 
-        authStep: 'complete', 
-        pendingMfa: false, 
-        handshakeComplete: true,
-        targetRoute 
-      });
       
       // Set these BEFORE clearing handshakeActive to ensure listener doesn't fight us
+      console.log("[AUTH_TRACE] verifyOtp - Commit: Profile loaded, clearing MFA flags.");
       setProfile(finalProfile as DatabaseProfile);
       setPendingMfa(false);
       setAuthStep('complete');
@@ -464,16 +460,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(userToUse);
       
       // FINAL RELEASE: We wait until after state commit to release the lock
-      // This prevents the listener from jumping in and fetching a stale profile.
       setAuthLoading(false);
       setStepLoading(false);
 
-      console.log("[AUTH_TRACE] verifyOtp - HANDSHAKE COMPLETE. REDIRECTING...");
+      console.log("[AUTH_TRACE] verifyOtp - HANDSHAKE COMPLETE. REDIRECTING TO:", targetRoute);
 
-      // IMPORTANT: Avoid hard redirects (window.location.replace) because they cause
-      // a full page reload + brief blank screen. Use client-side navigation instead.
-      handshakeActive.current = false;
-      navigate(targetRoute, { replace: true });
+      // Ensure we navigate exactly once
+      setTimeout(() => {
+        navigate(targetRoute, { replace: true });
+        
+        // Safety: Keep the lock for a bit longer to allow transition to finish
+        setTimeout(() => {
+          handshakeActive.current = false;
+          console.log("[AUTH_TRACE] verifyOtp - Handshake lock RELEASED.");
+        }, 1000);
+      }, 100);
       
     } catch (err: any) {
       console.error("[AUTH_TRACE] verifyOtp - Fatal Error:", err);
