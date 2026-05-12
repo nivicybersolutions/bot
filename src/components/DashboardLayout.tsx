@@ -1,12 +1,11 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { LeftPanel } from "./LeftPanel";
-import { RightPanel } from "./RightPanel";
 import { 
-  Search, Bell, User, Settings, LogOut, Menu, 
-  ChevronRight, LayoutGrid, Shield, Clock, Zap, 
-  CreditCard, Loader2, Database, Globe, Phone, Mail, Hash, FileText, Activity
+  Bell, User, Menu, 
+  ChevronRight, Shield, Clock, Zap, ScanSearch,
+  CreditCard, Loader2, Database, Phone, Mail, Hash, FileText, Activity
 } from 'lucide-react';
-import { useLocation, Outlet, useNavigate, Navigate } from "react-router-dom";
+import { useLocation, Outlet, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
@@ -55,41 +54,258 @@ interface SearchResult {
   preview?: string | null;
 }
 
+const THREAT_PATTERNS = [
+  /<script/i, /javascript:/i, /onerror=/i, /onload=/i,
+  /UNION SELECT/i, /DROP TABLE/i, /DELETE FROM/i, /--/i, /;/i,
+  /\/\*/i, /\*\//i, /xp_/i
+];
+
+function isThreatQuery(query: string): boolean {
+  return THREAT_PATTERNS.some((pattern) => pattern.test(query));
+}
+
+function tokenizeSearch(raw: string): string[] {
+  return raw.toLowerCase().trim().split(/\s+/).filter(Boolean);
+}
+
+function isFuzzyMatchTarget(target: string, search: string): boolean {
+  const t = target.toLowerCase();
+  const s = search.toLowerCase().trim();
+  if (s.length < 2) return t.includes(s);
+  if (t.includes(s)) return true;
+  let i = 0;
+             let j = 0;
+  while (i < s.length && j < t.length) {
+    if (s[i] === t[j]) i++;
+    j++;
+  }
+  return i === s.length;
+}
+
+function matchesAllTokens(tokens: string[], parts: (string | undefined | null)[]): boolean {
+  if (tokens.length === 0) return true;
+  const clean = parts.filter((p): p is string => !!p && String(p).length > 0);
+  return tokens.every((tok) => {
+    const tl = tok.toLowerCase();
+    if (clean.some((p) => p.toLowerCase().includes(tl))) return true;
+    return clean.some((p) => isFuzzyMatchTarget(p, tok));
+  });
+}
+
+function sanitizeIlikeFragment(q: string): string {
+  return q.toLowerCase().replace(/[\\%_]/g, "\\$&").replace(/[<>]/g, "");
+}
+
+function dedupeSearchResults(items: SearchResult[]): SearchResult[] {
+  const seen = new Set<string>();
+  const out: SearchResult[] = [];
+  for (const r of items) {
+    const k = `${r.type}|${r.path ?? ""}|${r.name}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(r);
+  }
+  return out;
+}
+
+function scoreSearchResult(r: SearchResult, query: string, tokens: string[]): number {
+  let s = 0;
+  const q = query.toLowerCase().trim();
+  const n = (r.name || "").toLowerCase();
+  const sub = (r.subtitle || "").toLowerCase();
+  if (q && n === q) s += 120;
+  else if (q && n.includes(q)) s += 55;
+  tokens.forEach((t) => {
+    if (n.includes(t)) s += 28;
+    if (sub.includes(t)) s += 14;
+    if ((r.type || "").toLowerCase().includes(t)) s += 6;
+  });
+  const tier: Record<string, number> = {
+    Security: 110,
+    Directive: 95,
+    Action: 82,
+    "Sub-Module": 78,
+    Module: 72,
+    Subject: 52,
+    Staff: 52,
+    History: 42,
+    Payment: 38
+  };
+  s += tier[r.type] || 12;
+  return s;
+}
+
+const OMNIBOX_GROUP_LABEL: Record<string, string> = {
+  Security: "Security",
+  Directive: "Quick routes",
+  Action: "Actions",
+  "Sub-Module": "Sub-modules",
+  Module: "Navigation",
+  Subject: "Subjects",
+  Staff: "Command",
+  History: "History",
+  Payment: "Billing"
+};
+
+const OMNIBOX_GROUP_ORDER = ["Security", "Directive", "Action", "Sub-Module", "Module", "Subject", "Staff", "History", "Payment"];
+
+function buildLocalSearchResults(
+  query: string,
+  tokens: string[],
+  subModules: SubModule[],
+  hasAccess: (id: string) => boolean,
+  profile: { id?: string; is_admin?: boolean } | null
+): SearchResult[] {
+  const q = query.trim();
+  if (!q) return [];
+
+  if (isThreatQuery(q)) {
+    return [{
+      type: "Security",
+      name: "THREAT INTERCEPTED",
+      subtitle: "Payload logged for administrative review",
+      icon: Shield
+    }];
+  }
+
+  const results: SearchResult[] = [];
+  const seenPhone = new Set<string>();
+
+  const pushPhone = (num: string) => {
+    const d = num.replace(/\D/g, "");
+    if (d.length < 6 || seenPhone.has(d)) return;
+    seenPhone.add(d);
+    if (hasAccess("phone")) {
+      results.push({
+        type: "Directive",
+        name: `Analyze Phone: ${d}`,
+        path: "/phone-intel",
+        icon: Phone,
+        subtitle: "Neural handset vector"
+      });
+    }
+  };
+
+  if (/^\d{7,}$/.test(q.replace(/\s/g, ""))) {
+    pushPhone(q);
+  }
+  tokens.forEach((t) => {
+    if (/^\d{6,}$/.test(t)) pushPhone(t);
+  });
+
+  tokens.forEach((t) => {
+    if (t.includes("@") && hasAccess("email")) {
+      results.push({
+        type: "Directive",
+        name: `Trace Email: ${t}`,
+        path: "/email-intel",
+        icon: Mail,
+        subtitle: "Mail routing"
+      });
+    }
+  });
+
+  if (q.includes("@") && hasAccess("email") && !tokens.some((t) => t.includes("@"))) {
+    results.push({
+      type: "Directive",
+      name: `Trace Email: ${q}`,
+      path: "/email-intel",
+      icon: Mail,
+      subtitle: "Mail routing"
+    });
+  }
+
+  const subModuleMatches = subModules
+    .filter((sm) => matchesAllTokens(tokens, [sm.name, sm.module_id]))
+    .map((sm) => ({
+      type: "Sub-Module",
+      name: sm.name,
+      subtitle: "Neural pathway",
+      path: `/module-selection/${sm.module_id}?sub=${sm.id}`,
+      icon: Zap
+    }));
+
+  const utilityMatches = UTILITY_SEARCH.filter((item) =>
+    matchesAllTokens(tokens, [item.name, ...item.keywords])
+  ).map((item) => ({
+    type: "Action",
+    name: item.name,
+    path: item.path,
+    icon: item.icon,
+    subtitle: "System directive"
+  }));
+
+  const navMatches = NAV_ITEMS.filter((item) => {
+    if ("id" in item && !hasAccess(item.id as string)) return false;
+    return matchesAllTokens(tokens, [item.name, item.category]);
+  }).map((item) => ({
+    type: "Module",
+    name: item.name,
+    path: item.path,
+    icon: item.icon,
+    subtitle: item.category
+  }));
+
+  return [...results, ...subModuleMatches, ...utilityMatches, ...navMatches];
+}
+
+function mergeAndRankResults(
+  local: SearchResult[],
+  remote: SearchResult[],
+  query: string,
+  tokens: string[]
+): SearchResult[] {
+  const merged = dedupeSearchResults([...local, ...remote]);
+  return merged.sort(
+    (a, b) =>
+      scoreSearchResult(b, query, tokens) - scoreSearchResult(a, query, tokens)
+  );
+}
+
 export function DashboardLayout() {
 
   const location = useLocation();
   const navigate = useNavigate();
   const [isLeftOpen, setIsLeftOpen] = useState(false);
-  const [isRightOpen, setIsRightOpen] = useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [adminNotifications, setAdminNotifications] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [currentTime, setCurrentTime] = useState(new Date());
   const { hasAccess } = useAccessControl();
-  const { profile, isLoading: authLoading } = useAuth();
+  const { profile, authLoading } = useAuth();
 
   const { theme } = useTheme();
   const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
-    if (!profile?.is_admin) return;
+    if (!profile?.id) return;
 
     const fetchUnreadCount = async () => {
       try {
-        const { count, error: countErr } = await supabase
+        let countQuery = supabase
           .from('admin_notifications')
           .select('*', { count: 'exact', head: true })
           .eq('read', false);
-        
-        if (countErr) throw countErr;
-        setUnreadCount(count || 0);
 
-        const { data: notifications, error: notifErr } = await supabase
+        let listQuery = supabase
           .from('admin_notifications')
           .select('*')
           .order('created_at', { ascending: false })
           .limit(10);
-        
+
+        if (profile.is_admin) {
+          countQuery = countQuery.or(`user_id.is.null,user_id.eq.${profile.id}`);
+          listQuery = listQuery.or(`user_id.is.null,user_id.eq.${profile.id}`);
+        } else {
+          countQuery = countQuery.eq('user_id', profile.id);
+          listQuery = listQuery.eq('user_id', profile.id);
+        }
+
+        const { count, error: countErr } = await countQuery;
+        if (countErr) throw countErr;
+        setUnreadCount(count || 0);
+
+        const { data: notifications, error: notifErr } = await listQuery;
         if (notifErr) throw notifErr;
         setAdminNotifications(notifications || []);
       } catch (err: any) {
@@ -99,9 +315,8 @@ export function DashboardLayout() {
 
     fetchUnreadCount();
 
-    // REALTIME PROTOCOL: Subscribe to administrative alerts
     const channel = supabase
-      .channel('admin-alerts')
+      .channel(`admin-alerts:${profile.id}`)
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'admin_notifications' },
@@ -112,7 +327,7 @@ export function DashboardLayout() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [profile]);
+  }, [profile?.id, profile?.is_admin]);
 
   // Admin Route Guard: block non-admins from /admin/* paths
   const isAdminRoute = location.pathname.startsWith("/admin");
@@ -143,10 +358,92 @@ export function DashboardLayout() {
 
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [subModules, setSubModules] = useState<SubModule[]>([]);
-  const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
-  const [isSearching, setIsSearching] = useState(false);
+  const [remoteSearchResults, setRemoteSearchResults] = useState<SearchResult[]>([]);
+  const [isRemoteSearching, setIsRemoteSearching] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const searchRef = useRef<HTMLDivElement>(null);
+  const lastThreatLoggedRef = useRef<string>("");
+
+  const trimmedSearch = searchQuery.trim();
+  const searchTokens = useMemo(() => tokenizeSearch(searchQuery), [searchQuery]);
+
+  const localSearchResults = useMemo(
+    () =>
+      buildLocalSearchResults(
+        trimmedSearch,
+        searchTokens,
+        subModules,
+        hasAccess,
+        profile
+      ),
+    [trimmedSearch, searchTokens, subModules, hasAccess, profile]
+  );
+
+  const baseDisplayResults = useMemo(() => {
+    if (!trimmedSearch) return [];
+    if (isThreatQuery(trimmedSearch)) return localSearchResults;
+    return mergeAndRankResults(
+      localSearchResults,
+      remoteSearchResults,
+      trimmedSearch,
+      searchTokens
+    );
+  }, [
+    trimmedSearch,
+    searchTokens,
+    localSearchResults,
+    remoteSearchResults,
+  ]);
+
+  const displaySearchResults = useMemo(() => {
+    if (!trimmedSearch) return [];
+    const digitOnly = /^\d+$/.test(trimmedSearch.replace(/\s/g, ""));
+    let out = [...baseDisplayResults];
+    if (out.length === 0 || digitOnly) {
+      const dup = out.some((x) =>
+        x.name?.includes("Global Database Scan")
+      );
+      if (!dup) {
+        out = [
+          ...out,
+          {
+            type: "Directive",
+            name: `Perform Global Database Scan for: ${trimmedSearch}`,
+            path: profile?.is_admin ? "/admin/audit" : "/search-history",
+            icon: Database,
+            subtitle: "Execute deep search on mainframe",
+          },
+        ];
+      }
+    }
+    return out;
+  }, [trimmedSearch, baseDisplayResults, profile?.is_admin]);
+
+  const groupedOmnibox = useMemo(() => {
+    const byType = new Map<string, SearchResult[]>();
+    for (const r of displaySearchResults) {
+      const list = byType.get(r.type) || [];
+      list.push(r);
+      byType.set(r.type, list);
+    }
+    const sections: { label: string; type: string; items: SearchResult[] }[] = [];
+    for (const type of OMNIBOX_GROUP_ORDER) {
+      const items = byType.get(type);
+      if (items?.length) {
+        sections.push({
+          label: OMNIBOX_GROUP_LABEL[type] || type,
+          type,
+          items,
+        });
+      }
+    }
+    for (const [type, items] of byType) {
+      if (!OMNIBOX_GROUP_ORDER.includes(type)) {
+        sections.push({ label: type, type, items });
+      }
+    }
+    return sections;
+  }, [displaySearchResults]);
 
   // Fetch sub-modules for deep search
   useEffect(() => {
@@ -170,7 +467,6 @@ export function DashboardLayout() {
 
   useEffect(() => {
     setIsLeftOpen(false);
-    setIsRightOpen(false);
   }, [location.pathname]);
 
   useEffect(() => {
@@ -179,152 +475,88 @@ export function DashboardLayout() {
     return () => clearTimeout(timer);
   }, []);
 
-  // Omni-Search Logic
   useEffect(() => {
-    const performSearch = async () => {
-      if (!searchQuery.trim()) {
-        setSearchResults([]);
-        return;
-      }
+    if (!trimmedSearch) {
+      lastThreatLoggedRef.current = "";
+      return;
+    }
+    if (!isThreatQuery(trimmedSearch)) {
+      lastThreatLoggedRef.current = "";
+      return;
+    }
+    if (lastThreatLoggedRef.current === trimmedSearch) return;
+    lastThreatLoggedRef.current = trimmedSearch;
+    console.error("[SECURITY] Malicious payload detected in search vector.");
+    void supabase
+      .from("admin_notifications")
+      .insert({
+        type: "SECURITY_THREAT",
+        node_name: "Search Firewall",
+        reason: `High-risk payload detected from user ${profile?.id || "Unknown"}: "${trimmedSearch.substring(0, 50)}${trimmedSearch.length > 50 ? "..." : ""}"`,
+        read: false,
+      })
+      .then(({ error }) => {
+        if (error)
+          console.error("[SECURITY] Failed to persist threat notification:", error.message);
+      });
+  }, [trimmedSearch, profile?.id]);
 
-      setIsSearching(true);
-      const query = searchQuery.trim();
-      
-      // SECURITY SHIELD: Detect and Intercept Malicious Payloads
-      const threatPatterns = [
-        /<script/i, /javascript:/i, /onerror=/i, /onload=/i, 
-        /UNION SELECT/i, /DROP TABLE/i, /DELETE FROM/i, /--/i, /;/i,
-        /\/\*/i, /\*\//i, /xp_/i
-      ];
-      
-      const isThreat = threatPatterns.some(pattern => pattern.test(query));
-      
-      if (isThreat) {
-        console.error("[SECURITY] Malicious payload detected in search vector.");
-        // Log alert to admin_notifications
-        await supabase.from('admin_notifications').insert({
-          type: 'SECURITY_THREAT',
-          node_name: 'Search Firewall',
-          reason: `High-risk payload detected from user ${profile?.id || 'Unknown'}: "${query.substring(0, 50)}..."`,
-          read: false
-        });
-        setSearchResults([{
-          type: "Security",
-          name: "THREAT INTERCEPTED",
-          subtitle: "Payload logged for administrative review",
-          icon: Shield
-        }]);
-        setIsSearching(false);
-        return;
-      }
+  // Debounced remote index (profiles, history, subscriptions) — local matches are instant.
+  useEffect(() => {
+    if (!trimmedSearch) {
+      setRemoteSearchResults([]);
+      setIsRemoteSearching(false);
+      return;
+    }
 
-      // A. Sub-Module Matches (Deep Linking)
-      const subModuleMatches = subModules
-        .filter(sm => sm.name.toLowerCase().includes(query.toLowerCase()))
-        .map(sm => ({
-          type: "Sub-Module",
-          name: sm.name,
-          subtitle: "Neural Pathway",
-          path: `/module-selection/${sm.module_id}?sub=${sm.id}`,
-          icon: Zap
-        }));
+    if (isThreatQuery(trimmedSearch)) {
+      setRemoteSearchResults([]);
+      setIsRemoteSearching(false);
+      return;
+    }
 
-      const sanitizedQuery = query.toLowerCase()
-        .replace(/[\\%_]/g, '\\$&') // SQL Escape
-        .replace(/[<>]/g, ''); // Basic XSS Scrub
-      const results: any[] = [];
+    setIsRemoteSearching(true);
+    const sanitizedFragment = sanitizeIlikeFragment(trimmedSearch);
 
-      // A. Intelligent Routing Detection
-      const isPhone = /^\d+$/.test(query) && query.length > 5;
-      const isEmail = query.includes('@');
+    const tick = window.setTimeout(() => {
+      const run = async () => {
+        try {
+          const queries: Promise<SearchResult[]>[] = [];
 
-      if (isPhone && hasAccess("phone")) {
-        results.push({ type: "Directive", name: `Analyze Phone: ${query}`, path: "/phone-intel", icon: Phone });
-      }
-      if (isEmail && hasAccess("email")) {
-        results.push({ type: "Directive", name: `Trace Email: ${query}`, path: "/email-intel", icon: Mail });
-      }
-
-      // Helper for fuzzy matching (Subsequence matching for "similar keystrokes")
-      const isFuzzyMatch = (target: string, search: string) => {
-        const t = target.toLowerCase();
-        const s = search.toLowerCase().trim();
-        if (s.length < 2) return t.includes(s);
-        if (t.includes(s)) return true;
-        
-        // Character subsequence check
-        let i = 0; let j = 0;
-        while (i < s.length && j < t.length) {
-          if (s[i] === t[j]) i++;
-          j++;
-        }
-        return i === s.length;
-      };
-
-      // B. Utility & Keyword Matches
-      const utilityMatches = UTILITY_SEARCH.filter(item => 
-        item.keywords.some(kw => isFuzzyMatch(kw, query)) || 
-        isFuzzyMatch(item.name, query)
-      ).map(item => ({ 
-        type: "Action", 
-        name: item.name, 
-        path: item.path, 
-        icon: item.icon,
-        subtitle: "System Directive"
-      }));
-
-      // C. Navigation Menu Matches
-      const navMatches = NAV_ITEMS.filter(item => {
-        if ("id" in item && !hasAccess(item.id as string)) return false;
-        return isFuzzyMatch(item.name, query) || isFuzzyMatch(item.category, query);
-      }).map(item => ({ 
-        type: "Module", 
-        name: item.name, 
-        path: item.path, 
-        icon: item.icon,
-        subtitle: item.category
-      }));
-
-      // D. Database Queries (Parallel)
-      try {
-        const queries: Promise<any>[] = [];
-        
-        // Search Profiles and Admins (Admins only for deep search)
-        if (profile?.is_admin) {
-          // Profiles
-          let profileQuery = supabase
-            .from('profiles')
-            .select('id, full_name, email, role');
-          
-          // Use .or for text fields. UUIDs cannot use ilike in Postgres without casting.
-          const orFilter = `full_name.ilike.%${sanitizedQuery}%,email.ilike.%${sanitizedQuery}%`;
-          
-          queries.push(
-            (profileQuery
-              .or(orFilter)
-              .limit(5) as any).then(({ data, error }: any) => {
+          if (profile?.is_admin) {
+            queries.push(
+              (
+                supabase
+                  .from("profiles")
+                  .select("id, full_name, email, role")
+                  .or(
+                    `full_name.ilike.%${sanitizedFragment}%,email.ilike.%${sanitizedFragment}%`
+                  )
+                  .limit(5) as any
+              ).then(({ data, error }: any) => {
                 if (error) {
                   console.error("[Search] Profile Query Error:", error);
                   return [];
                 }
                 return (data || []).map((u: any) => ({
-                  type: 'Subject',
+                  type: "Subject",
                   name: u.full_name,
                   subtitle: u.email || u.role,
                   id: u.id,
                   path: `/admin/dossier/${u.id}`,
-                  icon: User
+                  icon: User,
                 }));
               })
-          );
+            );
 
-          // Admins
-          queries.push(
-            (supabase
-              .from('admins')
-              .select('id, full_name, role')
-              .ilike('full_name', `%${sanitizedQuery}%`)
-              .limit(3) as any).then(({ data, error }: any) => {
+            queries.push(
+              (
+                supabase
+                  .from("admins")
+                  .select("id, full_name, role")
+                  .ilike("full_name", `%${sanitizedFragment}%`)
+                  .limit(3) as any
+              ).then(({ data, error }: any) => {
                 if (error) {
                   console.error("[Search] Admin Query Error:", error);
                   return [];
@@ -335,114 +567,99 @@ export function DashboardLayout() {
                   subtitle: `Command Personnel • ${u.role}`,
                   id: u.id,
                   path: `/admin/dossier/${u.id}`,
-                  icon: Shield
+                  icon: Shield,
                 }));
               })
-          );
-        }
+            );
+          }
 
-        // History Search (OMNI-SEARCH RLS EXCEPTION)
-        // Admins intentionally bypass Row-Level Security (RLS) to perform global searches 
-        // across all user history for incident response and oversight.
-        // Compensating Controls: Audit logging is triggered on the backend for admin actions. 
-        // For standard operators, we strictly enforce scope limits by applying user_id.
-        let historyQuery = supabase
-          .from('search_history')
-          .select('id, query, module, created_at, result_summary, profiles(full_name)')
-          .or(`query.ilike.%${sanitizedQuery}%,module.ilike.%${sanitizedQuery}%,ip_address.ilike.%${sanitizedQuery}%,mac_address.ilike.%${sanitizedQuery}%`)
-          .order('created_at', { ascending: false })
-          .limit(10);
+          let historyQuery = supabase
+            .from("search_history")
+            .select(
+              "id, query, module, created_at, result_summary, profiles(full_name)"
+            )
+            .or(
+              `query.ilike.%${sanitizedFragment}%,module.ilike.%${sanitizedFragment}%,ip_address.ilike.%${sanitizedFragment}%,mac_address.ilike.%${sanitizedFragment}%`
+            )
+            .order("created_at", { ascending: false })
+            .limit(10);
 
-        if (!profile?.is_admin && profile?.id) {
-          historyQuery = historyQuery.eq('user_id', profile.id);
-        }
-        
-        queries.push(
-          (historyQuery as any).then(({ data, error }: any) => {
-            if (error) return [];
-            return (data || []).map((h: any) => {
-              const profileData = Array.isArray(h.profiles) ? h.profiles[0] : h.profiles;
-              const resultPreview = h.result_summary?.preview || '';
-              return {
-                type: "History",
-                name: h.query,
-                subtitle: profile?.is_admin 
-                  ? `By ${profileData?.full_name || 'Unknown Agent'} • ${h.module}`
-                  : `Recent ${h.module} search`,
-                preview: resultPreview ? `Preview: ${resultPreview.substring(0, 40)}...` : null,
-                path: profile?.is_admin ? `/admin/audit` : `/search-history`,
-                icon: Clock
-              };
-            });
-          })
-        );
-        
-        // E. Payment & Subscription History
-        if (profile?.id) {
-          let subsQuery = supabase
-            .from('subscriptions')
-            .select('id, amount, status, created_at, plan_name')
-            .or(`plan_name.ilike.%${sanitizedQuery}%,status.ilike.%${sanitizedQuery}%`)
-            .order('created_at', { ascending: false })
-            .limit(3);
-            
-          if (!profile.is_admin) {
-            subsQuery = subsQuery.eq('user_id', profile.id);
+          if (!profile?.is_admin && profile?.id) {
+            historyQuery = historyQuery.eq("user_id", profile.id);
           }
 
           queries.push(
-            (subsQuery as any).then(({ data, error }: any) => {
+            (historyQuery as any).then(({ data, error }: any) => {
+              if (error) return [];
+              return (data || []).map((h: any) => {
+                const profileData = Array.isArray(h.profiles)
+                  ? h.profiles[0]
+                  : h.profiles;
+                const resultPreview = h.result_summary?.preview || "";
+                return {
+                  type: "History",
+                  name: h.query,
+                  subtitle: profile?.is_admin
+                    ? `By ${profileData?.full_name || "Unknown Agent"} • ${h.module}`
+                    : `Recent ${h.module} search`,
+                  preview: resultPreview
+                    ? `Preview: ${resultPreview.substring(0, 40)}...`
+                    : null,
+                  path: profile?.is_admin ? `/admin/audit` : `/search-history`,
+                  icon: Clock,
+                };
+              });
+            })
+          );
+
+          if (profile?.id) {
+            let subsQuery = supabase
+              .from("subscriptions")
+              .select("id, amount, status, created_at, plan_name")
+              .or(
+                `plan_name.ilike.%${sanitizedFragment}%,status.ilike.%${sanitizedFragment}%`
+              )
+              .order("created_at", { ascending: false })
+              .limit(3);
+
+            if (!profile.is_admin) {
+              subsQuery = subsQuery.eq("user_id", profile.id);
+            }
+
+            queries.push(
+              (subsQuery as any).then(({ data, error }: any) => {
                 if (error) return [];
                 return (data || []).map((s: any) => {
-                  const safeStatus = s.status || 'UNKNOWN';
+                  const safeStatus = s.status || "UNKNOWN";
                   return {
                     type: "Payment",
                     name: `₹${s.amount} - ${s.plan_name}`,
                     subtitle: `${safeStatus.toUpperCase()} • ${new Date(s.created_at).toLocaleDateString()}`,
-                    path: profile?.is_admin ? `/admin/credits` : `/credit-management`,
-                    icon: CreditCard
+                    path: profile?.is_admin
+                      ? `/admin/credits`
+                      : `/credit-management`,
+                    icon: CreditCard,
                   };
                 });
               })
-          );
+            );
+          }
+
+          const dbResults = await Promise.all(queries);
+          setRemoteSearchResults(dbResults.flat());
+        } catch (err: any) {
+          console.error("[DashboardLayout] Remote search failed:", err.message);
+          setRemoteSearchResults([]);
+        } finally {
+          setIsRemoteSearching(false);
         }
+      };
 
-        const dbResults = await Promise.all(queries);
-        const flattenedDb = dbResults.flat();
+      void run();
+    }, 380);
 
-        const allResults = [...results, ...subModuleMatches, ...utilityMatches, ...navMatches, ...flattenedDb];
-        
-        // Add manual fallback if no matches or always for numbers
-        if (allResults.length === 0 || /^\d+$/.test(query)) {
-           allResults.push({
-             type: "Directive",
-             name: `Perform Global Database Scan for: ${query}`,
-             path: profile?.is_admin ? "/admin/audit" : "/search-history",
-             icon: Search,
-             subtitle: "Execute deep search on mainframe"
-           });
-        }
-
-        setSearchResults(allResults);
-      } catch (err: any) {
-        console.error('[DashboardLayout] Search queries failed:', err.message);
-        setSearchResults([
-          ...results,
-          ...subModuleMatches,
-          ...utilityMatches,
-          ...navMatches
-        ]);
-      } finally {
-        setIsSearching(false);
-      }
-    };
-
-    const delayDebounceFn = setTimeout(() => {
-      performSearch();
-    }, 400);
-
-    return () => clearTimeout(delayDebounceFn);
-  }, [searchQuery, profile?.id, profile?.is_admin, subModules, hasAccess]);
+    return () => clearTimeout(tick);
+  }, [trimmedSearch, profile?.id, profile?.is_admin]);
 
   // Click outside listener for search and notifications
   useEffect(() => {
@@ -475,12 +692,12 @@ export function DashboardLayout() {
   // Immersive Canvas: Elevated Floating Intelligence
   // Fluid Matrix: Translucent Edge-to-Edge Fluidity
   const layoutClass = isImmersive 
-    ? 'border-none bg-transparent shadow-none' 
+    ? 'border-none bg-black/60 shadow-none backdrop-blur-[60px]' 
     : isMinimal
       ? 'border-none bg-transparent backdrop-blur-none shadow-none'
       : isCompact 
-        ? 'border-primary/20 shadow-[0_0_50px_rgba(var(--primary),0.05)] bg-black/40'
-        : 'border-white/5 bg-card/20';
+        ? 'border-primary/20 shadow-[0_0_50px_rgba(var(--primary),0.05)] bg-black/85 backdrop-blur-[80px]'
+        : 'border-white/5 bg-black/80 backdrop-blur-[80px]';
 
   return (
     <div className={`flex min-h-screen w-full relative overflow-hidden items-center justify-center ${outerPadding}`}>
@@ -507,19 +724,6 @@ export function DashboardLayout() {
               exit={{ opacity: 0 }} 
               onClick={() => setIsLeftOpen(false)} 
               className="absolute inset-0 bg-gradient-to-b from-black/60 via-black/40 to-black/70 backdrop-blur-sm z-[150] md:hidden rounded-[2rem]" 
-            />
-          )}
-        </AnimatePresence>
-
-        {/* Mobile Right Panel Overlay */}
-        <AnimatePresence>
-          {isRightOpen && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setIsRightOpen(false)}
-              className="absolute inset-0 bg-gradient-to-b from-black/60 via-black/40 to-black/70 backdrop-blur-sm z-[150] lg:hidden rounded-[2rem]"
             />
           )}
         </AnimatePresence>
@@ -551,84 +755,145 @@ export function DashboardLayout() {
                   </div>
                 </div>
                 
-                <div className="flex-1 flex justify-center px-4" ref={searchRef}>
-                  <div className={`
-                    relative flex items-center gap-3 h-10 transition-all duration-300
+                <div className="flex-1 flex justify-center px-2 md:px-4" ref={searchRef}>
+                  <div
+                    className={`
+                    relative flex flex-col rounded-2xl transition-all duration-300 overflow-visible
                     ${isSearchFocused ? 'w-full max-w-xl' : 'w-full max-w-md'}
-                    bg-white/5 border border-white/10 rounded-xl px-4
-                    focus-within:border-primary/40 focus-within:bg-white/[0.08]
-                    focus-within:shadow-[0_0_20px_rgba(var(--primary),0.15)]
-                  `} onClick={() => setIsSearchFocused(true)}>
-                    <Search className={`w-4 h-4 transition-colors ${isSearchFocused ? 'text-primary' : 'text-muted-foreground'}`} />
-                    <input
-                      placeholder="Search Intelligence..."
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      onFocus={() => setIsSearchFocused(true)}
-                      onBlur={() => setTimeout(() => setIsSearchFocused(false), 200)}
-                      className="bg-transparent text-xs font-mono w-full text-foreground placeholder:text-muted-foreground/50 outline-none tracking-widest border-none focus:ring-0"
-                    />
-                    {isSearching && <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />}
-                    
-                    {/* Tactical Edge Accent */}
-                    <div className="absolute inset-y-2 right-0 w-px bg-white/10" />
+                    bg-gradient-to-br from-white/[0.07] to-white/[0.02] border border-white/[0.12]
+                    shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]
+                    focus-within:border-primary/35 focus-within:shadow-[0_0_0_1px_rgba(var(--primary),0.2),0_12px_40px_rgba(0,0,0,0.45)]
+                  `}
+                    onClick={() => setIsSearchFocused(true)}
+                  >
+                    <div className="flex items-center gap-2.5 h-10 px-3">
+                      <div className="flex items-center justify-center w-7 h-7 rounded-lg bg-primary/10 border border-primary/20 flex-shrink-0">
+                        <ScanSearch className={`w-3.5 h-3.5 ${isSearchFocused ? 'text-primary' : 'text-primary/80'}`} />
+                      </div>
+                      <input
+                        placeholder="Omni search — routes, modules, history…"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        onFocus={() => setIsSearchFocused(true)}
+                        onBlur={() => setTimeout(() => setIsSearchFocused(false), 200)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Escape') {
+                            e.preventDefault();
+                            setSearchQuery('');
+                            (e.target as HTMLInputElement).blur();
+                          }
+                        }}
+                        className="bg-transparent text-[11px] font-mono w-full text-foreground placeholder:text-muted-foreground/45 outline-none tracking-wide border-none focus:ring-0 min-w-0"
+                      />
+                      <div className="hidden sm:flex items-center gap-1.5 flex-shrink-0">
+                        {trimmedSearch ? (
+                          <span className="text-[8px] font-black uppercase tracking-widest text-primary/70 px-1.5 py-0.5 rounded-md bg-primary/10 border border-primary/15">
+                            Live
+                          </span>
+                        ) : null}
+                        {isRemoteSearching ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" aria-hidden />
+                        ) : null}
+                      </div>
+                    </div>
 
-                    {/* SEARCH RESULTS DROPDOWN */}
                     <AnimatePresence>
-                      {searchQuery && (
-                        <motion.div 
-                          initial={{ opacity: 0, y: 10 }}
+                      {trimmedSearch && (
+                        <motion.div
+                          initial={{ opacity: 0, y: 8 }}
                           animate={{ opacity: 1, y: 0 }}
-                          exit={{ opacity: 0, y: 10 }}
-                          className="absolute top-[calc(100%+8px)] left-0 right-0 bg-[#0a0a0a]/95 backdrop-blur-3xl border border-white/10 rounded-2xl shadow-[0_20px_50px_rgba(0,0,0,0.5)] overflow-hidden z-[999]"
+                          exit={{ opacity: 0, y: 8 }}
+                          transition={{ duration: 0.18 }}
+                          className="absolute top-[calc(100%+10px)] left-0 right-0 bg-[#070708] border border-white/20 rounded-2xl shadow-[0_32px_80px_rgba(0,0,0,0.9)] overflow-hidden z-[999]"
                         >
-                          <div className="p-2 max-h-[400px] overflow-y-auto no-scrollbar">
-                            {isSearching ? (
-                              <div className="py-8 text-center">
-                                <Loader2 className="w-5 h-5 animate-spin text-primary mx-auto mb-2" />
-                                <p className="text-[9px] uppercase font-black text-primary/40 tracking-[0.3em]">Scanning Matrix...</p>
+                          {isRemoteSearching && (
+                            <div className="px-3 py-2 border-b border-white/5 bg-primary/[0.06] flex items-center gap-2">
+                              <Loader2 className="w-3 h-3 animate-spin text-primary flex-shrink-0" />
+                              <p className="text-[9px] uppercase font-black text-primary/70 tracking-[0.2em]">
+                                Syncing remote index…
+                              </p>
+                            </div>
+                          )}
+                          <div className="p-2 max-h-[min(420px,70vh)] overflow-y-auto no-scrollbar">
+                            {!isRemoteSearching && displaySearchResults.length === 0 ? (
+                              <div className="py-10 text-center opacity-40">
+                                <p className="text-[9px] font-black uppercase tracking-[0.25em]">No matches</p>
                               </div>
-                            ) : searchResults.length > 0 ? (
-                              <div className="space-y-1">
-                                {searchResults.map((res, i) => (
-                                  <button 
-                                    key={i}
-                                    onClick={() => { 
-                                      if (res.path && (res.type === 'Subject' || res.type === 'Staff')) {
-                                        if (profile?.is_admin) {
-                                          navigate(res.path);
-                                        } else {
-                                          toast.error("ACCESS DENIED", { 
-                                            description: "Neural clearance insufficient for dossier access." 
-                                          });
-                                        }
-                                      } else {
-                                        navigate(res.path || "/");
-                                      }
-                                      setSearchQuery(""); 
-                                    }}
-                                    className="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-white/5 rounded-xl transition-all group border border-transparent hover:border-white/5"
-                                  >
-                                    <div className={`p-2 rounded-lg ${
-                                      res.type === 'Directive' ? 'bg-success/10 text-success' : 
-                                      res.type === 'Subject' ? 'bg-orange-500/10 text-orange-400' :
-                                      'bg-primary/10 text-primary'
-                                    }`}>
-                                      {res.icon ? <res.icon className="w-3.5 h-3.5" /> : <Zap className="w-3.5 h-3.5" />}
+                            ) : displaySearchResults.length > 0 ? (
+                              <div className="space-y-3">
+                                {groupedOmnibox.map((section) => (
+                                  <div key={section.type}>
+                                    <p className="px-2 pb-1.5 text-[8px] font-black uppercase tracking-[0.28em] text-muted-foreground/90">
+                                      {section.label}
+                                    </p>
+                                    <div className="space-y-0.5">
+                                      {section.items.map((res, i) => (
+                                        <button
+                                          key={`${section.type}-${res.path ?? ''}-${res.name}-${i}`}
+                                          onClick={() => {
+                                            if (res.path && (res.type === 'Subject' || res.type === 'Staff')) {
+                                              if (profile?.is_admin) {
+                                                navigate(res.path);
+                                              } else {
+                                                toast.error('ACCESS DENIED', {
+                                                  description:
+                                                    'Neural clearance insufficient for dossier access.',
+                                                });
+                                              }
+                                            } else if (res.path) {
+                                              navigate(res.path);
+                                            }
+                                            setSearchQuery('');
+                                          }}
+                                          className="w-full flex items-start gap-3 px-2.5 py-2 hover:bg-white/[0.06] rounded-xl transition-all group border border-transparent hover:border-white/[0.07]"
+                                        >
+                                          <div
+                                            className={`p-2 rounded-lg flex-shrink-0 ${
+                                              res.type === 'Security'
+                                                ? 'bg-destructive/15 text-destructive'
+                                                : res.type === 'Directive'
+                                                  ? 'bg-emerald-500/10 text-emerald-400'
+                                                  : res.type === 'Subject'
+                                                    ? 'bg-orange-500/10 text-orange-400'
+                                                    : res.type === 'History'
+                                                      ? 'bg-blue-500/10 text-blue-400'
+                                                      : res.type === 'Payment'
+                                                        ? 'bg-violet-500/10 text-violet-400'
+                                                        : 'bg-primary/10 text-primary'
+                                            }`}
+                                          >
+                                            {res.icon ? (
+                                              <res.icon className="w-3.5 h-3.5" />
+                                            ) : (
+                                              <Zap className="w-3.5 h-3.5" />
+                                            )}
+                                          </div>
+                                          <div className="text-left min-w-0 flex-1">
+                                            <p className="text-[11px] font-bold text-foreground group-hover:text-primary transition-colors leading-snug break-words">
+                                              {res.name}
+                                            </p>
+                                            <p className="text-[8px] text-muted-foreground uppercase tracking-widest font-bold mt-0.5">
+                                              {res.subtitle || res.type}
+                                            </p>
+                                            {res.preview ? (
+                                              <p className="text-[9px] text-muted-foreground/80 mt-1 font-mono line-clamp-2">
+                                                {res.preview}
+                                              </p>
+                                            ) : null}
+                                          </div>
+                                          <ChevronRight className="w-3 h-3 mt-1 flex-shrink-0 text-muted-foreground group-hover:translate-x-0.5 transition-transform" />
+                                        </button>
+                                      ))}
                                     </div>
-                                    <div className="text-left">
-                                      <p className="text-xs font-bold text-foreground group-hover:text-primary transition-colors">{res.name}</p>
-                                      <p className="text-[8px] text-muted-foreground uppercase tracking-widest font-black mt-0.5">{res.type}</p>
-                                    </div>
-                                    <ChevronRight className="w-3 h-3 ml-auto text-muted-foreground group-hover:translate-x-0.5 transition-transform" />
-                                  </button>
+                                  </div>
                                 ))}
                               </div>
-                            ) : (
-                              <div className="py-8 text-center opacity-40">
-                                <p className="text-[9px] font-black uppercase tracking-[0.3em]">No mainframe matches</p>
+                            ) : isRemoteSearching ? (
+                              <div className="py-10 text-center">
+                                <Loader2 className="w-5 h-5 animate-spin text-primary mx-auto mb-2" />
+                                <p className="text-[9px] uppercase font-black text-primary/50 tracking-[0.28em]">Resolving…</p>
                               </div>
-                            )}
+                            ) : null}
                           </div>
                         </motion.div>
                       )}
@@ -637,18 +902,6 @@ export function DashboardLayout() {
                 </div>
 
                 <div className="flex items-center gap-2 pr-2 relative">
-                  {/* Mobile quick access to right panel */}
-                  {!(isCompact || isMinimal) && (
-                    <button
-                      onClick={() => setIsRightOpen(true)}
-                      className="lg:hidden p-2 rounded-xl hover:bg-white/10 text-foreground flex-shrink-0 transition-all active:scale-90"
-                      aria-label="Open right panel"
-                      type="button"
-                    >
-                      <LayoutGrid className="w-5 h-5" />
-                    </button>
-                  )}
-
                   <button 
                     id="notification-bell-btn"
                     onClick={() => setIsNotificationsOpen(!isNotificationsOpen)} 
@@ -669,7 +922,7 @@ export function DashboardLayout() {
                         initial={{ opacity: 0, y: 15, scale: 0.95 }}
                         animate={{ opacity: 1, y: 0, scale: 1 }}
                         exit={{ opacity: 0, y: 15, scale: 0.95 }}
-                        className="absolute top-[calc(100%+12px)] right-0 w-80 bg-[#0a0a0a]/95 backdrop-blur-3xl border border-white/10 rounded-[2.5rem] shadow-[0_20px_50px_rgba(0,0,0,0.5)] overflow-hidden z-[1000]"
+                        className="absolute top-[calc(100%+12px)] right-0 w-80 bg-[#0a0a0a] border border-white/20 rounded-[2.5rem] shadow-[0_30px_70px_rgba(0,0,0,0.8)] overflow-hidden z-[1000]"
                       >
                         <div className="p-6 border-b border-white/5 flex items-center justify-between">
                           <div className="flex items-center gap-2">
@@ -724,12 +977,14 @@ export function DashboardLayout() {
                           )}
                         </div>
 
+                        {profile?.is_admin && (
                         <button 
                           onClick={() => { navigate('/admin/audit'); setIsNotificationsOpen(false); }}
                           className="w-full py-4 bg-white/[0.02] hover:bg-white/[0.05] border-t border-white/5 text-[9px] font-black uppercase tracking-[0.3em] text-white/40 hover:text-white transition-all"
                         >
                           Access Audit Logs
                         </button>
+                        )}
                       </motion.div>
                     )}
                   </AnimatePresence>
@@ -744,7 +999,7 @@ export function DashboardLayout() {
             )}
           </header>
 
-          <div className="glass-panel rounded-2xl flex-1 overflow-hidden flex flex-col relative w-full shadow-inner border border-white/5 no-scrollbar">
+          <div className="glass-panel rounded-2xl flex-1 overflow-hidden flex flex-col relative w-full shadow-inner border border-white/10 no-scrollbar bg-black/40">
             <div className="flex-1 px-4 md:px-6 pb-6 pt-4 overflow-y-auto no-scrollbar relative z-10 w-full h-full">
               <motion.div key={location.pathname} initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.25, ease: "easeOut" }} className="h-full w-full">
                 <Outlet />
@@ -752,14 +1007,6 @@ export function DashboardLayout() {
             </div>
           </div>
         </div>
-
-        {!(isCompact || isMinimal) && (
-          <div className={`absolute inset-y-0 right-0 z-[200] w-[80vw] max-w-[360px] transform transition-transform duration-300 ease-in-out bg-background/90 backdrop-blur-xl lg:bg-transparent lg:backdrop-blur-none lg:relative lg:transform-none lg:flex lg:w-auto lg:max-w-none h-full ${isImmersive ? 'p-0' : 'p-3 lg:p-0'} ${isRightOpen ? 'translate-x-0' : 'translate-x-full lg:translate-x-0'}`}>
-            <div className="relative h-full flex flex-col">
-               <RightPanel />
-            </div>
-          </div>
-        )}
       </motion.div>
     </div>
   );

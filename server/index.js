@@ -552,7 +552,8 @@ app.post('/api/admin/approve-user', async (req, res) => {
                 node_name: 'Referral System',
                 reason: `Referral reward: +50 credits awarded to referrer for inviting ${pending.full_name}`,
                 message: `${pending.full_name} joined using referral code ${pending.referral_code_used}`,
-                read: false
+                read: false,
+                user_id: referrer.id
               });
               if (notifErr) console.warn('[SERVER] Notification insert failed:', notifErr);
             } else {
@@ -609,14 +610,14 @@ app.post('/api/admin/delete-user', async (req, res) => {
       { name: 'referrals', col: 'referrer_user_id' },
       { name: 'referrals', col: 'referred_user_id' },
       { name: 'unbinding_requests', col: 'user_id' },
+      { name: 'phone_change_requests', col: 'user_id' },
       { name: 'admins', col: 'id' }
     ];
-    for (const { name, col } of potentialTables) {
-      const { error } = await supabaseAdmin.from(name).delete().eq(col, userId);
-      if (error && !/does not exist|schema cache|relation/i.test(String(error.message))) {
-        console.warn(`[SERVER] Purge notice ${name}:`, error.message);
-      }
-    }
+    await Promise.all(
+      potentialTables.map(({ name, col }) =>
+        supabaseAdmin.from(name).delete().eq(col, userId).then(() => {}).catch(() => {})
+      )
+    );
 
     const { error: profErr } = await supabaseAdmin.from('profiles').delete().eq('id', userId);
     if (profErr) {
@@ -1012,6 +1013,9 @@ async function executeNode(node, input) {
 // ─── ADMIN PROTOCOL: LIST SUBJECTS (RLS BYPASS) ─────────────────────
 app.get('/api/admin/list-subjects', async (req, res) => {
   try {
+    const adminCaller = await getAdminFromAuthHeader(req);
+    if (!adminCaller) return res.status(401).json({ error: 'Unauthorized: Admin access required' });
+
     const { level } = req.query;
     let query = supabaseAdmin.from('profiles').select('*').order('created_at', { ascending: false });
     if (level && level !== 'all') {
@@ -1028,6 +1032,9 @@ app.get('/api/admin/list-subjects', async (req, res) => {
 // ─── ADMIN PROTOCOL: LIST ADMINS (SYSTEM NODES) ─────────────────────
 app.get('/api/admin/list-admins', async (req, res) => {
   try {
+    const adminCaller = await getAdminFromAuthHeader(req);
+    if (!adminCaller) return res.status(401).json({ error: 'Unauthorized: Admin access required' });
+
     const { data, error } = await supabaseAdmin.from('admins').select('*').order('created_at', { ascending: false });
     if (error) throw error;
     return res.status(200).json(data || []);
@@ -1336,6 +1343,23 @@ app.post('/api/execute', async (req, res) => {
       return res.status(404).json({ error: 'Intelligence Node not found' });
     }
 
+    let executionCredits = Number(node.credit_cost) || 0;
+    try {
+      const { data: modules } = await supabaseAdmin.from('modules').select('id, label');
+      const mod = modules?.find((m) => String(m.label || '').toUpperCase() === String(node.module || '').toUpperCase());
+      if (mod?.id) {
+        const { data: sm } = await supabaseAdmin
+          .from('sub_modules')
+          .select('cost')
+          .eq('module_id', mod.id)
+          .eq('name', String(node.action || '').trim())
+          .maybeSingle();
+        if (sm && typeof sm.cost === 'number') executionCredits = sm.cost;
+      }
+    } catch (costErr) {
+      console.warn('[EXECUTE] Sub-module cost resolve skipped:', costErr && costErr.message);
+    }
+
     console.log(`[EXECUTE_HANDSHAKE] Node Name: ${node.name} | Module: ${node.module} | Action: ${node.action}`);
     console.log(`[EXECUTE_DEBUG] Request Origin: ${req.ip || 'UNKNOWN'} | User: ${userId || 'GUEST'}`);
 
@@ -1359,9 +1383,9 @@ app.post('/api/execute', async (req, res) => {
 
     // Charge credits if successful
     let creditsCharged = 0;
-    if (userId && node.credit_cost > 0) {
-      const { error: deductErr } = await supabaseAdmin.rpc('deduct_credits', { p_user_id: userId, p_amount: node.credit_cost });
-      if (!deductErr) creditsCharged = node.credit_cost;
+    if (userId && executionCredits > 0) {
+      const { error: deductErr } = await supabaseAdmin.rpc('deduct_credits', { p_user_id: userId, p_amount: executionCredits });
+      if (!deductErr) creditsCharged = executionCredits;
     }
 
     // Log history
@@ -1518,13 +1542,23 @@ app.post('/api/auth/pre-login-check', async (req, res) => {
     }
 
     const isLegacyNode = deviceRecord.mac_address === 'SERVER_NODE';
-    const isNewWebNode = String(deviceIdInput).startsWith('WEB_NODE_');
+    const isNewWebNode =
+      String(deviceIdInput).startsWith('WEB_NODE_') || String(deviceIdInput).startsWith('WEB_HW_');
     if (isLegacyNode && isNewWebNode) {
       await supabaseAdmin.from('devices').update({ mac_address: deviceIdInput }).eq('id', deviceRecord.id);
       return res.status(200).json({ success: true, message: 'Web Identity Upgraded' });
     }
 
     if (deviceRecord.mac_address !== deviceIdInput) {
+      const isStoredWeb =
+        String(deviceRecord.mac_address).startsWith('WEB_NODE_') ||
+        String(deviceRecord.mac_address).startsWith('WEB_HW_');
+      const isIncomingWeb =
+        String(deviceIdInput).startsWith('WEB_NODE_') || String(deviceIdInput).startsWith('WEB_HW_');
+      if (isStoredWeb && isIncomingWeb) {
+        await supabaseAdmin.from('devices').update({ mac_address: deviceIdInput }).eq('id', deviceRecord.id);
+        return res.status(200).json({ success: true, message: 'Web hardware fingerprint upgraded' });
+      }
       return res.status(401).json({
         error: 'NODE_MISMATCH',
         message: 'HARDWARE_VIOLATION: Access attempted from an unregistered node.',

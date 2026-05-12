@@ -1,6 +1,6 @@
 import { useAppRefresh } from '@/hooks/useAppRefresh';
 import { useState, useEffect } from "react";
-import { Users, Clock, Wallet, Activity, AlertTriangle, CheckCircle, XCircle, Loader2, Database, TrendingUp, BarChart3, Shield, Edit2, Save, X, Eye, Mail, User, Upload, ShieldAlert, Zap, ArrowUpRight, Layers, Search } from "lucide-react";
+import { Users, Clock, Wallet, Activity, AlertTriangle, CheckCircle, XCircle, Loader2, Database, TrendingUp, BarChart3, Shield, Edit2, Save, X, Eye, Mail, User, Upload, ShieldAlert, Zap, ArrowUpRight, Layers, Search, Phone } from "lucide-react";
 import { CyberLoader } from "@/components/ui/CyberLoader";
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis, Cell, PieChart, Pie, Legend, ComposedChart, Line, Area, AreaChart } from "recharts";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -76,8 +76,9 @@ const AdminDashboard = () => {
   const [protocolSaturation, setProtocolSaturation] = useState(84);
   const [chartData, setChartData] = useState<any[]>([]);
   const [pendingUsers, setPendingUsers] = useState<any[]>([]);
+  const [phoneChangeQueue, setPhoneChangeQueue] = useState<any[]>([]);
   const [selectedUser, setSelectedUser] = useState<any | null>(null);
-  const { profile, updateProfile } = useAuth();
+  const { profile } = useAuth();
 
 
   const fetchData = async (isInitial = false) => {
@@ -241,6 +242,14 @@ const AdminDashboard = () => {
       ]);
       setProtocolSaturation(Math.min(100, Math.round(((nodeCount || 0) / PROTOCOL_MAX_NODES) * 100)));
       if (pendingList) setPendingUsers(pendingList);
+
+      const { data: phonePending, error: phonePendingErr } = await supabase
+        .from('phone_change_requests')
+        .select('*, profiles(full_name, email, phone)')
+        .eq('status', 'pending')
+        .order('created_at', { ascending: false });
+      if (!phonePendingErr && phonePending) setPhoneChangeQueue(phonePending);
+      else setPhoneChangeQueue([]);
     } catch (err) {
       console.error("[DIAGNOSTIC] HARD CRASH in fetchData:", err);
     } finally {
@@ -256,6 +265,38 @@ const AdminDashboard = () => {
   useEffect(() => {
     fetchData(false);
   }, [lastRefreshed]);
+
+  const handleRejectPhoneChange = async (req: any) => {
+    try {
+      const { error } = await supabase.from('phone_change_requests').update({
+        status: 'rejected',
+        reviewed_at: new Date().toISOString(),
+        reviewed_by: profile?.id
+      }).eq('id', req.id);
+      if (error) throw error;
+      toast.success('Phone change request rejected.');
+      fetchData(false);
+    } catch (e: any) {
+      toast.error(e.message || 'Rejection failed');
+    }
+  };
+
+  const handleApprovePhoneChange = async (req: any) => {
+    try {
+      const { error: pErr } = await supabase.from('profiles').update({ phone: req.requested_phone }).eq('id', req.user_id);
+      if (pErr) throw pErr;
+      const { error: uErr } = await supabase.from('phone_change_requests').update({
+        status: 'approved',
+        reviewed_at: new Date().toISOString(),
+        reviewed_by: profile?.id
+      }).eq('id', req.id);
+      if (uErr) throw uErr;
+      toast.success('Phone number approved.');
+      fetchData(false);
+    } catch (e: any) {
+      toast.error(e.message || 'Approval failed');
+    }
+  };
 
   const handleApprove = async (id: string, name: string) => {
     try {
@@ -475,7 +516,61 @@ const AdminDashboard = () => {
                    <div className="w-2 h-2 rounded-full bg-warning animate-pulse" /> Subject Approval Queue
                  </h3>
                  <div className="space-y-3 flex-1">
-                   {pendingUsers.length === 0 ? (
+                   {phoneChangeQueue.length > 0 && (
+                     <div className="space-y-2 mb-4 pb-4 border-b border-white/5">
+                       <p className="text-[9px] font-black text-primary uppercase tracking-[0.3em] flex items-center gap-2">
+                         <Phone className="w-3 h-3" /> Phone number change requests
+                       </p>
+                       {phoneChangeQueue.map((req, index) => {
+                         const agent = req.profiles as { full_name?: string; email?: string; phone?: string } | null;
+                         return (
+                           <motion.div
+                             key={req.id}
+                             initial={{ opacity: 0, y: 10 }}
+                             animate={{ opacity: 1, y: 0 }}
+                             transition={{ delay: index * 0.05 }}
+                             className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-primary/5 rounded-2xl border border-primary/20"
+                           >
+                             <div className="flex-1 min-w-0">
+                               <p className="text-xs font-black text-foreground truncate uppercase tracking-tight">{agent?.full_name || 'Subject'}</p>
+                               <p className="text-[10px] text-muted-foreground font-mono mt-1">{agent?.email}</p>
+                               <p className="text-[10px] text-primary font-black mt-2">
+                                 <span className="opacity-60 text-muted-foreground">CURRENT </span>{agent?.phone || '—'}
+                                 <span className="mx-2 text-muted-foreground">→</span>
+                                 <span className="opacity-60 text-muted-foreground">REQUESTED </span>+91 {String(req.requested_phone).replace(/^\+?91/, '')}
+                               </p>
+                               {req.reason ? (
+                                 <p className="text-[9px] text-muted-foreground mt-2 leading-snug border-l border-primary/30 pl-2">
+                                   <span className="font-black text-primary/80 uppercase tracking-widest">Reason: </span>
+                                   {req.reason}
+                                 </p>
+                               ) : null}
+                             </div>
+                             <div className="flex gap-2 flex-shrink-0">
+                               <button
+                                 type="button"
+                                 onClick={() => handleApprovePhoneChange(req)}
+                                 className="p-2.5 rounded-xl bg-success/10 text-success hover:bg-success hover:text-black border border-success/20 transition-all"
+                                 title="Approve new phone"
+                               >
+                                 <CheckCircle className="w-4 h-4" />
+                               </button>
+                               <button
+                                 type="button"
+                                 onClick={() => handleRejectPhoneChange(req)}
+                                 className="p-2.5 rounded-xl bg-destructive/10 text-destructive hover:bg-destructive hover:text-white border border-destructive/20 transition-all"
+                                 title="Reject request"
+                               >
+                                 <XCircle className="w-4 h-4" />
+                               </button>
+                             </div>
+                           </motion.div>
+                         );
+                       })}
+                     </div>
+                   )}
+
+                   {(pendingUsers.length === 0 && phoneChangeQueue.length === 0) ? (
                       <div className="flex flex-col items-center justify-center h-full opacity-20 gap-3 py-10">
                          <CheckCircle className="w-10 h-10 text-success" />
                          <p className="text-[9px] uppercase font-black tracking-[0.3em]">Queue Nominal: Clear</p>

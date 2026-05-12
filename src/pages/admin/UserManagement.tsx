@@ -14,6 +14,7 @@ import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { withFreshSession } from "@/lib/queryClient";
+import { getValidSession } from "@/lib/supabase";
 
 /** Display labels for clearance column (subjects vs admins tab). */
 function formatClearanceLabel(u: { level?: number; department?: string; is_admin?: boolean }, isAdminsTab: boolean): string {
@@ -41,6 +42,7 @@ const UserManagement = () => {
   const [activeTab, setActiveTab] = useState<'subjects' | 'admins'>('subjects');
   const [activeLevel, setActiveLevel] = useState<number | 'all'>('all');
   const [submitting, setSubmitting] = useState(false);
+  const [purgeInProgress, setPurgeInProgress] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [confirmModal, setConfirmModal] = useState<{isOpen: boolean; userId: string; userName: string; action: 'purge' | 'reject' | 'promote'} | null>(null);
   const [selectedUserAudit, setSelectedUserAudit] = useState<any | null>(null);
@@ -53,11 +55,16 @@ const UserManagement = () => {
   const { data: userData, isLoading, error: queryError, refetch } = useQuery({
     queryKey: ['users-list', activeTab, activeLevel],
     queryFn: () => withFreshSession(async () => {
+      const session = await getValidSession();
       const endpoint = activeTab === 'subjects' 
         ? `/api/admin/list-subjects?level=${activeLevel}`
         : `/api/admin/list-admins`;
 
-      const response = await fetch(endpoint);
+      const response = await fetch(endpoint, {
+        headers: {
+          'Authorization': `Bearer ${session?.access_token}`
+        }
+      });
       if (!response.ok) throw Object.assign(new Error(`HTTP ${response.status}`), { status: response.status });
       return await response.json();
     }),
@@ -110,7 +117,7 @@ const UserManagement = () => {
   const executePurge = async () => {
     if (!confirmModal) return;
     const { userId, userName } = confirmModal;
-    setSubmitting(true);
+    setPurgeInProgress(true);
     try {
       const { data: { session } } = await supabase.auth.getSession();
       const response = await fetch('/api/admin/delete-user', {
@@ -122,11 +129,11 @@ const UserManagement = () => {
       if (!response.ok) throw new Error(payload.error || payload.message || "Purge failed");
       toast.success(`${userName} purged from matrix.`);
       setConfirmModal(null);
-      fetchData();
+      await refetch();
     } catch (err: any) {
       toast.error(err.message || "Failed to purge entry.");
     } finally {
-      setSubmitting(false);
+      setPurgeInProgress(false);
     }
   };
 
@@ -223,7 +230,7 @@ const UserManagement = () => {
         </div>
       </div>
 
-      <div className="glass-panel overflow-hidden border border-white/[0.03] shadow-2xl bg-black/20">
+      <div className="glass-panel overflow-hidden border border-white/10 shadow-2xl bg-black/90 backdrop-blur-3xl">
         <div className="hidden md:block overflow-x-auto">
           <table className="w-full">
             <thead>
@@ -612,14 +619,23 @@ const UserManagement = () => {
       <AnimatePresence>
         {confirmModal && (
           <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
-             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setConfirmModal(null)} className="absolute inset-0 bg-black/80 backdrop-blur-md" />
+             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => { if (!purgeInProgress) setConfirmModal(null); }} className="absolute inset-0 bg-black/80 backdrop-blur-md" />
              <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} className="bg-[#0a0a0a] w-full max-w-md p-8 rounded-[2.5rem] border border-destructive/30 relative z-10 text-center">
                 <ShieldAlert className="w-12 h-12 text-destructive mx-auto mb-4" />
                 <h2 className="text-xl font-black mb-2">Initialize Purge Protocol</h2>
                 <p className="text-[10px] text-muted-foreground uppercase mb-8">Permanently delete {confirmModal.userName}?</p>
+                {purgeInProgress && (
+                  <div className="flex items-center justify-center gap-2 mb-6 text-primary">
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span className="text-[10px] font-black uppercase tracking-widest">Purging node…</span>
+                  </div>
+                )}
                 <div className="flex gap-4">
-                   <button onClick={() => setConfirmModal(null)} className="flex-1 py-4 bg-white/5 rounded-2xl text-[10px] font-black">Abort</button>
-                   <button onClick={executePurge} className="flex-1 py-4 bg-destructive text-white rounded-2xl text-[10px] font-black">Confirm Purge</button>
+                   <button type="button" disabled={purgeInProgress} onClick={() => setConfirmModal(null)} className="flex-1 py-4 bg-white/5 rounded-2xl text-[10px] font-black disabled:opacity-40">Abort</button>
+                   <button type="button" disabled={purgeInProgress} onClick={executePurge} className="flex-1 py-4 bg-destructive text-white rounded-2xl text-[10px] font-black inline-flex items-center justify-center gap-2 disabled:opacity-60">
+                     {purgeInProgress ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+                     Confirm Purge
+                   </button>
                 </div>
              </motion.div>
           </div>

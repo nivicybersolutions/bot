@@ -121,6 +121,7 @@ const APIManagement = () => {
         .from('api_nodes')
         .upsert({
           ...payload,
+          credit_cost: 0,
           status: payload.status || 'CONNECTED',
           latency: payload.latency ?? null, // Use null as sentinel for unknown latency
           updated_at: new Date().toISOString()

@@ -1,6 +1,6 @@
 import { useAppRefresh } from '@/hooks/useAppRefresh';
 import { useState, useEffect, useMemo } from "react";
-import { FileText, Search, User, LogIn, AlertTriangle, Key, Loader2, CheckCircle, XCircle, Database, Shield, Globe, Clock, ArrowUpRight, Activity, Zap } from "lucide-react";
+import { FileText, Search, User, LogIn, AlertTriangle, Key, Loader2, CheckCircle, XCircle, Database, Shield, Globe, Clock, ArrowUpRight, Activity, Zap, SlidersHorizontal, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { motion } from "framer-motion";
 import { useQuery } from "@tanstack/react-query";
@@ -40,6 +40,8 @@ interface TransformedLog {
   type: string;
   status: string;
   errorMsg: string | null;
+  /** ISO timestamp for date-range filtering */
+  created_iso: string;
 }
 
 const iconMap = { search: Search, login: LogIn, alert: AlertTriangle, api: Key };
@@ -50,6 +52,10 @@ const AuditLogs = () => {
 
   const [selectedLog, setSelectedLog] = useState<TransformedLog | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [auditSearch, setAuditSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "success" | "failed">("all");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
 
   const { data: logsData, isLoading: loading, error: queryError } = useQuery({
     queryKey: ['audit-logs'],
@@ -58,7 +64,7 @@ const AuditLogs = () => {
         .from('search_history')
         .select('id, user_id, module, query, mac_address, ip_address, created_at, status, result_summary')
         .order('created_at', { ascending: false })
-        .limit(200);
+        .limit(500);
 
       if (error) throw error;
 
@@ -82,16 +88,17 @@ const AuditLogs = () => {
           action: "Search Query",
           user: profileMap[log.user_id]?.full_name || "Unknown Agent",
           role: profileMap[log.user_id]?.role || "Operational Unit",
-          module: log.module,
+          module: log.module || "",
           query: log.query,
-          details: `${log.module}: ${log.query}`,
+          details: `${log.module || ""}: ${log.query}`,
           mac: log.mac_address || "UNKNOWN-NODE",
           ip: log.ip_address || "127.0.0.1",
           fullDate: isValidDate ? parsedDate.toLocaleDateString() : "—",
           time: isValidDate ? parsedDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : "—",
           type: "search",
           status: log.status,
-          errorMsg: log.status === 'failed' ? log.result_summary?.preview : null
+          errorMsg: log.status === 'failed' ? log.result_summary?.preview : null,
+          created_iso: log.created_at || ""
         };
       });
     },
@@ -102,10 +109,56 @@ const AuditLogs = () => {
   const liveLogs = logsData || [];
   const error = (queryError as any)?.message || null;
 
+  const filteredLogs = useMemo(() => {
+    return liveLogs.filter((l) => {
+      if (statusFilter !== "all" && l.status !== statusFilter) return false;
+
+      if (dateFrom || dateTo) {
+        const t = new Date(l.created_iso).getTime();
+        if (Number.isNaN(t)) return false;
+        if (dateFrom) {
+          const fromT = new Date(dateFrom + "T00:00:00").getTime();
+          if (t < fromT) return false;
+        }
+        if (dateTo) {
+          const toT = new Date(dateTo + "T23:59:59.999").getTime();
+          if (t > toT) return false;
+        }
+      }
+
+      const q = auditSearch.trim().toLowerCase();
+      if (!q) return true;
+
+      const statusLabel =
+        l.status === "success" ? "synchronized success operational ok" : "failed handshake error anomaly";
+      const haystack = [
+        l.action,
+        l.status,
+        statusLabel,
+        l.user,
+        l.role,
+        l.module,
+        l.query,
+        l.details,
+        l.mac,
+        l.ip,
+        l.fullDate,
+        l.time,
+        l.created_iso,
+        l.errorMsg || "",
+      ]
+        .join(" ")
+        .toLowerCase();
+
+      const tokens = q.split(/\s+/).filter(Boolean);
+      return tokens.every((tok) => haystack.includes(tok));
+    });
+  }, [liveLogs, auditSearch, statusFilter, dateFrom, dateTo]);
+
   const syncCode = useMemo(() => Math.random().toString(36).substring(7).toUpperCase(), []);
   
   const stats = useMemo(() => {
-    const counts = liveLogs.reduce((acc, l) => {
+    const counts = filteredLogs.reduce((acc, l) => {
       if (l.status === 'success') acc.success++;
       else if (l.status === 'failed') acc.failed++;
       return acc;
@@ -118,12 +171,12 @@ const AuditLogs = () => {
         { name: 'Failed', value: counts.failed, color: '#f43f5e' }
       ]
     };
-  }, [liveLogs]);
+  }, [filteredLogs]);
 
   const downloadLogs = () => {
-    if (liveLogs.length === 0) return;
+    if (filteredLogs.length === 0) return;
     const headers = ["Handshake", "Protocol", "Authority", "Details", "Node Address", "Status"];
-    const rows = liveLogs.map(l => [
+    const rows = filteredLogs.map(l => [
       `${l.fullDate} ${l.time}`,
       l.action,
       l.user,
@@ -198,10 +251,13 @@ const AuditLogs = () => {
                      <span className="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-400 text-[7px] md:text-[8px] font-black uppercase tracking-widest">L3 Monitored</span>
                   </div>
                   <p className="text-[9px] md:text-[10px] text-muted-foreground leading-relaxed mt-2 max-w-xl">
-                     Neural pathways are currently processing <span className="text-white font-bold">{liveLogs.length} recent interaction vectors</span>. 
+                     Neural pathways: <span className="text-white font-bold">{filteredLogs.length}</span> vector{filteredLogs.length !== 1 ? "s" : ""} match current filters
+                     {liveLogs.length !== filteredLogs.length ? (
+                       <span className="text-muted-foreground/80"> ({liveLogs.length} loaded)</span>
+                     ) : null}.{" "}
                      {stats.failed > 0 
-                        ? ` Warning: ${stats.failed} handshake anomalies detected in the last cycle.` 
-                        : " System reporting 100% operational consistency across all nodes."}
+                        ? `Warning: ${stats.failed} handshake anomalies in this view.` 
+                        : filteredLogs.length > 0 ? "No failed handshakes in this view." : "Adjust filters or search to widen the stream."}
                   </p>
                </div>
             </div>
@@ -213,6 +269,78 @@ const AuditLogs = () => {
                <p className="text-[7px] md:text-[8px] text-muted-foreground/40 font-mono italic">SYNC_CODE: {syncCode}</p>
             </div>
          </div>
+      </div>
+
+      <div className="mx-2 glass-panel-subtle border border-white/[0.06] rounded-2xl p-4 md:p-5 space-y-4">
+        <div className="flex flex-col xl:flex-row xl:items-end gap-3 xl:gap-4">
+          <div className="flex-1 min-w-0">
+            <label className="text-[8px] font-black uppercase tracking-[0.25em] text-muted-foreground flex items-center gap-2 mb-2">
+              <SlidersHorizontal className="w-3 h-3 text-indigo-400" /> Advanced matrix search
+            </label>
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
+              <input
+                type="text"
+                value={auditSearch}
+                onChange={(e) => setAuditSearch(e.target.value)}
+                placeholder="Protocol, unit, role, tactical / query, MAC, IP, status, YYYY-MM-DD… (multi-word = all must match)"
+                className="w-full bg-black/40 border border-white/10 rounded-xl pl-10 pr-10 py-2.5 text-[11px] font-mono text-white placeholder:text-muted-foreground/40 outline-none focus:border-indigo-500/40 focus:ring-1 focus:ring-indigo-500/20"
+              />
+              {auditSearch ? (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => setAuditSearch("")}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-muted-foreground hover:text-white hover:bg-white/10"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              ) : null}
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2 md:gap-3">
+            <div className="space-y-1">
+              <span className="text-[7px] font-black uppercase tracking-widest text-muted-foreground block pl-0.5">Protocol / status</span>
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
+                className="bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-[10px] font-black uppercase tracking-widest text-white outline-none focus:border-indigo-500/40 min-w-[140px]"
+              >
+                <option value="all">All statuses</option>
+                <option value="success">Success only</option>
+                <option value="failed">Failed only</option>
+              </select>
+            </div>
+            <div className="space-y-1">
+              <span className="text-[7px] font-black uppercase tracking-widest text-muted-foreground block pl-0.5">Handshake from</span>
+              <input
+                type="date"
+                value={dateFrom}
+                onChange={(e) => setDateFrom(e.target.value)}
+                className="bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-[10px] font-mono text-white outline-none focus:border-indigo-500/40 w-full min-w-[140px]"
+              />
+            </div>
+            <div className="space-y-1">
+              <span className="text-[7px] font-black uppercase tracking-widest text-muted-foreground block pl-0.5">Handshake to</span>
+              <input
+                type="date"
+                value={dateTo}
+                onChange={(e) => setDateTo(e.target.value)}
+                className="bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-[10px] font-mono text-white outline-none focus:border-indigo-500/40 w-full min-w-[140px]"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => { setAuditSearch(""); setStatusFilter("all"); setDateFrom(""); setDateTo(""); }}
+              className="self-end md:self-auto mt-auto px-4 py-2 rounded-xl border border-white/10 text-[9px] font-black uppercase tracking-widest text-muted-foreground hover:text-white hover:bg-white/5 transition-colors"
+            >
+              Reset filters
+            </button>
+          </div>
+        </div>
+        <p className="text-[8px] text-muted-foreground/70 font-mono">
+          Matching rows: <span className="text-indigo-300">{filteredLogs.length}</span> / {liveLogs.length}
+        </p>
       </div>
 
       <div className="glass-panel overflow-hidden border border-white/[0.03] shadow-2xl bg-black/20 mx-2">
@@ -249,8 +377,15 @@ const AuditLogs = () => {
                      <p className="text-[10px] font-black uppercase tracking-[0.4em]">Zero Interaction Vectors Tracked</p>
                   </td>
                 </tr>
+              ) : filteredLogs.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-24 text-center">
+                     <p className="text-[10px] font-black uppercase tracking-[0.35em] text-muted-foreground">No vectors match your filters</p>
+                     <p className="text-[9px] text-muted-foreground/60 mt-2">Try clearing search or widening the date range.</p>
+                  </td>
+                </tr>
               ) : (
-                liveLogs.map((l, i) => (
+                filteredLogs.map((l, i) => (
                   <motion.tr 
                     key={l.id} 
                     initial={{ opacity: 0, scale: 0.98 }}
@@ -274,6 +409,9 @@ const AuditLogs = () => {
                         </div>
                         <div>
                           <p className="text-[11px] font-black text-white uppercase tracking-tight">{l.action}</p>
+                          <p className="text-[8px] font-mono text-indigo-300/90 uppercase tracking-tight mt-0.5 truncate max-w-[200px]" title={l.module}>
+                            {l.module || "— protocol —"}
+                          </p>
                           <p className={`text-[8px] font-black uppercase tracking-widest mt-0.5 ${l.status === 'success' ? 'text-emerald-500/80' : 'text-rose-500/80'}`}>
                             {l.status === 'success' ? 'Synchronized' : 'Failed Handshake'}
                           </p>
@@ -332,8 +470,12 @@ const AuditLogs = () => {
             <div className="py-20 text-center opacity-40">
                <p className="text-[8px] font-black uppercase tracking-widest">No Interaction Vectors</p>
             </div>
+          ) : filteredLogs.length === 0 ? (
+            <div className="py-16 text-center text-muted-foreground">
+               <p className="text-[8px] font-black uppercase tracking-widest">No matches for current filters</p>
+            </div>
           ) : (
-            liveLogs.map((l, i) => (
+            filteredLogs.map((l, i) => (
               <motion.div 
                 key={i} 
                 initial={{ opacity: 0, x: -10 }}
@@ -351,6 +493,7 @@ const AuditLogs = () => {
                     </div>
                     <div>
                       <p className="text-[10px] font-black text-white uppercase">{l.action}</p>
+                      <p className="text-[7px] font-mono text-indigo-300/80 truncate max-w-[180px]" title={l.module}>{l.module}</p>
                       <p className="text-[7px] font-black text-muted-foreground uppercase opacity-40">{l.time} • {l.fullDate}</p>
                     </div>
                   </div>
@@ -406,6 +549,11 @@ const AuditLogs = () => {
                   <p className="text-xs font-mono font-bold text-indigo-300 truncate" title={selectedLog.mac}>{selectedLog.mac}</p>
                   <p className="text-[10px] font-mono text-muted-foreground truncate" title={selectedLog.ip}>{selectedLog.ip}</p>
                 </div>
+              </div>
+
+              <div className="p-4 bg-white/5 border border-white/10 rounded-2xl">
+                <p className="text-[9px] font-black uppercase text-muted-foreground tracking-[0.2em] mb-1">Protocol (module)</p>
+                <p className="text-sm font-mono font-bold text-indigo-300 break-all">{selectedLog.module || "—"}</p>
               </div>
 
               <div className="p-4 bg-white/5 border border-white/10 rounded-2xl">
