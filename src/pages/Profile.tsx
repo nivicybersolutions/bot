@@ -3,6 +3,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { User, Mail, Phone, Shield, MonitorSmartphone, Lock, Edit2, Check, X, RefreshCcw, Gift, Copy, Users, Share2, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
+import { getRoleFromLevel } from "@/lib/utils";
 import avatar from "@/assets/avatar.png";
 import { motion, AnimatePresence } from "framer-motion";
 
@@ -246,13 +247,13 @@ const Profile = () => {
     { 
       icon: Shield, 
       label: "Role", 
-      value: profile?.role?.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()), 
+      value: getRoleFromLevel(profile?.level), 
       editable: false 
     },
     { 
       icon: Shield, 
       label: "Level", 
-      value: `Level ${profile?.level || 1}`, 
+      value: getRoleFromLevel(profile?.level), 
       editable: false 
     },
     { 

@@ -6,6 +6,7 @@ import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis, Cell, PieCha
 import { Skeleton } from "@/components/ui/skeleton";
 import { motion, AnimatePresence } from "framer-motion";
 import { supabase } from "@/lib/supabase";
+import { getRoleFromLevel } from "@/lib/utils";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 
@@ -245,9 +246,14 @@ const AdminDashboard = () => {
 
       const { data: phonePending, error: phonePendingErr } = await supabase
         .from('phone_change_requests')
-        .select('*, profiles(full_name, email, phone)')
+        .select('*, profiles!phone_change_requests_user_id_fkey(full_name, email, phone)')
         .eq('status', 'pending')
         .order('created_at', { ascending: false });
+      
+      if (phonePendingErr) {
+        console.error("[DIAGNOSTIC] Phone Change Queue Error:", phonePendingErr);
+      }
+      
       if (!phonePendingErr && phonePending) setPhoneChangeQueue(phonePending);
       else setPhoneChangeQueue([]);
     } catch (err) {
@@ -522,7 +528,7 @@ const AdminDashboard = () => {
                          <Phone className="w-3 h-3" /> Phone number change requests
                        </p>
                        {phoneChangeQueue.map((req, index) => {
-                         const agent = req.profiles as { full_name?: string; email?: string; phone?: string } | null;
+                         const agent = (Array.isArray(req.profiles) ? req.profiles[0] : req.profiles) as { full_name?: string; email?: string; phone?: string } | null;
                          return (
                            <motion.div
                              key={req.id}
@@ -586,7 +592,7 @@ const AdminDashboard = () => {
                        <div className="flex-1 min-w-0">
                          <p className="text-xs font-black text-foreground truncate uppercase tracking-tight">{u.full_name}</p>
                          <p className="text-[10px] text-muted-foreground uppercase font-black tracking-tighter mt-1 opacity-60">
-                           {u.role === 'student' ? `STUDENT • NCS: ${u.ncs_id || 'Missing'}` : `${u.role?.toUpperCase() || 'FIELD UNIT'} • TID: ${u.id?.slice(0,8) || 'N/A'}`}
+                           {getRoleFromLevel(u.level)} • {u.role === 'student' ? `NCS: ${u.ncs_id || 'Missing'}` : `TID: ${u.id?.slice(0,8) || 'N/A'}`}
                          </p>
                        </div>
                        <div className="flex gap-2">
@@ -694,7 +700,7 @@ const AdminDashboard = () => {
                         <label className="text-[9px] font-black text-muted-foreground uppercase tracking-widest flex items-center gap-2">
                           <Activity className="w-3 h-3" /> Operating Role
                         </label>
-                        <p className="text-sm font-black text-primary uppercase">{selectedUser.role?.replace('_', ' ') || 'Subject'}</p>
+                        <p className="text-sm font-black text-primary uppercase">{getRoleFromLevel(selectedUser.level)}</p>
                       </div>
                       <div className="space-y-1.5 p-4 rounded-2xl bg-white/5 border border-white/5 group hover:border-primary/20 transition-all col-span-2">
                         <label className="text-[9px] font-black text-muted-foreground uppercase tracking-widest flex items-center gap-2">
@@ -729,7 +735,7 @@ const AdminDashboard = () => {
                                     
                                     // For Google Drive, we want the "preview" link format for the iframe
                                     const previewUrl = isGoogleDrive 
-                                      ? url.replace('/view', '/preview').replace('?usp=drivesdk', '')
+                                      ? url.replace(/\/view.*$/, '/preview')
                                       : `https://docs.google.com/gview?url=${encodeURIComponent(url)}&embedded=true`;
                                     
                                     return (

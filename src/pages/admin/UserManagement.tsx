@@ -9,6 +9,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { supabase } from "@/lib/supabase";
+import { getRoleFromLevel } from "@/lib/utils";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
@@ -16,22 +17,20 @@ import { useQuery } from "@tanstack/react-query";
 import { withFreshSession } from "@/lib/queryClient";
 import { getValidSession } from "@/lib/supabase";
 
-/** Display labels for clearance column (subjects vs admins tab). */
 function formatClearanceLabel(u: { level?: number; department?: string; is_admin?: boolean }, isAdminsTab: boolean): string {
+  const lvl = Math.min(3, Math.max(1, Number(u.level) || 1));
+  const roleName = getRoleFromLevel(lvl);
+  
   if (isAdminsTab || u.is_admin) {
     const dept =
       u.department && /^L[1-3]$/i.test(String(u.department))
         ? String(u.department).toUpperCase()
-        : Number.isFinite(Number(u.level))
-          ? `L${Math.min(3, Math.max(1, Number(u.level)))}`
-          : "L3";
+        : `L${lvl}`;
     if (dept === "L3") return "Admin + L3 (Master)";
     return `Admin + ${dept}`;
   }
-  const lvl = Math.min(3, Math.max(1, Number(u.level) || 1));
-  if (lvl === 1) return "L1 — Member";
-  if (lvl === 2) return "L2 — Specialist";
-  return "L3 — Forensic";
+  
+  return roleName;
 }
 
 const UserManagement = () => {
@@ -284,28 +283,28 @@ const UserManagement = () => {
                              {(activeTab === 'admins' || u.level === 3) ? (
                                <>
                                  <DropdownMenuItem className="text-[10px] font-bold text-warning p-2 uppercase" onClick={() => handleUpdateLevel(u, 2)}>
-                                   <Shield className="w-3.5 h-3.5 mr-2" /> Demote to L2
+                                   <Shield className="w-3.5 h-3.5 mr-2" /> Demote to L2 - Specialist
                                  </DropdownMenuItem>
                                  <DropdownMenuItem className="text-[10px] font-bold text-warning p-2 uppercase" onClick={() => handleUpdateLevel(u, 1)}>
-                                   <Shield className="w-3.5 h-3.5 mr-2" /> Demote to L1
+                                   <Shield className="w-3.5 h-3.5 mr-2" /> Demote to L1 - Member
                                  </DropdownMenuItem>
                                </>
                              ) : u.level === 2 ? (
                                <>
                                  <DropdownMenuItem className="text-[10px] font-bold text-success p-2 uppercase" onClick={() => handleUpdateLevel(u, 3)}>
-                                   <ShieldCheck className="w-3.5 h-3.5 mr-2" /> Promote to L3
+                                   <ShieldCheck className="w-3.5 h-3.5 mr-2" /> Promote to L3 - Forensic
                                  </DropdownMenuItem>
                                  <DropdownMenuItem className="text-[10px] font-bold text-warning p-2 uppercase" onClick={() => handleUpdateLevel(u, 1)}>
-                                   <Shield className="w-3.5 h-3.5 mr-2" /> Demote to L1
+                                   <Shield className="w-3.5 h-3.5 mr-2" /> Demote to Member (L1)
                                  </DropdownMenuItem>
                                </>
                              ) : (
                                <>
                                  <DropdownMenuItem className="text-[10px] font-bold text-primary p-2 uppercase" onClick={() => handleUpdateLevel(u, 2)}>
-                                   <ShieldCheck className="w-3.5 h-3.5 mr-2" /> Promote to L2
+                                   <ShieldCheck className="w-3.5 h-3.5 mr-2" /> Promote to L2 - Specialist
                                  </DropdownMenuItem>
                                  <DropdownMenuItem className="text-[10px] font-bold text-success p-2 uppercase" onClick={() => handleUpdateLevel(u, 3)}>
-                                   <ShieldCheck className="w-3.5 h-3.5 mr-2" /> Promote to L3
+                                   <ShieldCheck className="w-3.5 h-3.5 mr-2" /> Promote to L3 - Forensic
                                  </DropdownMenuItem>
                                </>
                              )}

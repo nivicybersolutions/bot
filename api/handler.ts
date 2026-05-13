@@ -1190,15 +1190,27 @@ async function handlePreLoginCheck(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
-    // PHASE 1: Verify Identity (ilike for case-insensitive resilience)
-    const [{ data: profile, error: pErr }, { data: adminRecord, error: aErr }] = await Promise.all([
-      supabase.from('profiles').select('id, is_admin, status, full_name').ilike('email', emailInput),
-      supabase.from('admins').select('id, full_name').ilike('email', emailInput)
-    ]);
+    // PHASE 1: Verify Identity (with retry resilience for transient faults)
+    let profileData: any = null;
+    let adminData: any = null;
+    let attempt = 0;
     
-    if (pErr || aErr) {
-       console.error("[AUTH_FAULT] DB Query Error:", pErr || aErr);
-       return res.status(500).json({ error: "DB_HANDSHAKE_FAILED", message: "Mainframe query aborted by database driver." });
+    while (attempt < 2) {
+      const [{ data: profile, error: pErr }, { data: adminRecord, error: aErr }] = await Promise.all([
+        supabase.from('profiles').select('id, is_admin, status, full_name').ilike('email', emailInput),
+        supabase.from('admins').select('id, full_name').ilike('email', emailInput)
+      ]);
+      
+      profileData = profile?.[0];
+      adminData = adminRecord?.[0];
+      
+      if (!pErr && !aErr && (profileData || adminData)) break;
+      if (attempt === 1 && (pErr || aErr)) {
+         console.error("[AUTH_FAULT] DB Query Error after retry:", pErr || aErr);
+         return res.status(500).json({ error: "DB_HANDSHAKE_FAILED", message: "Mainframe query aborted by database driver." });
+      }
+      attempt++;
+      if (!profileData && !adminData && attempt < 2) await new Promise(r => setTimeout(r, 800)); // Brief pause before retry
     }
     
     // Convert to single objects
@@ -1218,21 +1230,9 @@ async function handlePreLoginCheck(req: VercelRequest, res: VercelResponse) {
         });
       }
 
-      // Last ditch effort: Check Auth table directly if profile sync failed
-      // Adding a 5s timeout to listUsers to prevent hanging the whole login flow
-      const { data, error: authErr } = await Promise.race([
-        supabase.auth.admin.listUsers(),
-        new Promise((_, reject) => setTimeout(() => reject(new Error("AUTH_LIST_TIMEOUT")), 5000))
-      ]) as any;
-      
-      const users = data?.users || [];
-      const authExists = users?.find((u: any) => u.email?.toLowerCase() === emailInput.toLowerCase());
-
       return res.status(404).json({ 
         error: "IDENT_NOT_FOUND", 
-        message: authExists 
-          ? `Identity exists in Mainframe but Profile is missing. Please contact Admin to re-sync your account.`
-          : `Identity not recognized by Central Command. Please ensure you have completed the registration protocol.`
+        message: `Identity not recognized by Central Command. Please ensure you have completed the registration protocol.`
       });
     }
     

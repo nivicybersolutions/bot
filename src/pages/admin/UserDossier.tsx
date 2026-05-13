@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { supabase } from "@/lib/supabase";
+import { getRoleFromLevel } from "@/lib/utils";
 import { toast } from "sonner";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
@@ -205,7 +206,7 @@ const UserDossier = () => {
         ['Full Name', user.full_name],
         ['Email', user.email],
         ['Phone', user.phone],
-        ['Clearance Tier', `Level ${user.level}`],
+        ['Clearance Tier', getRoleFromLevel(user.level)],
         ['Current Status', user.status.toUpperCase()],
         ['Account Created', new Date(user.created_at).toLocaleDateString()],
         ['Total Intelligence Queries', stats.totalSearches.toString()],
@@ -321,7 +322,7 @@ const UserDossier = () => {
               </div>
             </div>
             <h3 className="text-lg font-black text-white uppercase">{user.full_name}</h3>
-            <p className="text-[10px] text-muted-foreground uppercase font-black tracking-widest mt-1">Verified Personnel</p>
+            <p className="text-[10px] text-primary uppercase font-black tracking-[0.2em] mt-1">{getRoleFromLevel(user.level)}</p>
           </div>
 
           <div className="space-y-4">
@@ -361,7 +362,7 @@ const UserDossier = () => {
                
                // For Google Drive, we want the "preview" link format for the iframe
                const previewUrl = isGoogleDrive 
-                 ? proofUrl.replace('/view', '/preview').replace('?usp=drivesdk', '')
+                 ? proofUrl.replace(/\/view.*$/, '/preview')
                  : hasOpenableUrl 
                    ? `https://docs.google.com/gview?url=${encodeURIComponent(proofUrl)}&embedded=true`
                    : '';

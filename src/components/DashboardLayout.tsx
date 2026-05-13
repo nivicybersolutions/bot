@@ -9,6 +9,7 @@ import { useLocation, Outlet, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
+import { getRoleFromLevel } from "@/lib/utils";
 import { useAccessControl } from "@/hooks/useAccessControl";
 import { useTheme } from "@/hooks/useTheme";
 import { useAuth } from "@/contexts/AuthContext";
@@ -528,7 +529,7 @@ export function DashboardLayout() {
               (
                 supabase
                   .from("profiles")
-                  .select("id, full_name, email, role")
+                  .select("id, full_name, email, role, level")
                   .or(
                     `full_name.ilike.%${sanitizedFragment}%,email.ilike.%${sanitizedFragment}%`
                   )
@@ -541,7 +542,7 @@ export function DashboardLayout() {
                 return (data || []).map((u: any) => ({
                   type: "Subject",
                   name: u.full_name,
-                  subtitle: u.email || u.role,
+                  subtitle: `${getRoleFromLevel(u.level)} • ${u.email}`,
                   id: u.id,
                   path: `/admin/dossier/${u.id}`,
                   icon: User,
@@ -553,7 +554,7 @@ export function DashboardLayout() {
               (
                 supabase
                   .from("admins")
-                  .select("id, full_name, role")
+                  .select("id, full_name, role, level")
                   .ilike("full_name", `%${sanitizedFragment}%`)
                   .limit(3) as any
               ).then(({ data, error }: any) => {
@@ -564,7 +565,7 @@ export function DashboardLayout() {
                 return (data || []).map((u: any) => ({
                   type: "Staff",
                   name: u.full_name,
-                  subtitle: `Command Personnel • ${u.role}`,
+                  subtitle: `Command Personnel • ${getRoleFromLevel(u.level)}`,
                   id: u.id,
                   path: `/admin/dossier/${u.id}`,
                   icon: Shield,

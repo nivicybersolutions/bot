@@ -2,6 +2,7 @@ import { useAppRefresh } from '@/hooks/useAppRefresh';
 import { useState, useEffect, useMemo } from "react";
 import { FileText, Search, User, LogIn, AlertTriangle, Key, Loader2, CheckCircle, XCircle, Database, Shield, Globe, Clock, ArrowUpRight, Activity, Zap, SlidersHorizontal, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { getRoleFromLevel } from "@/lib/utils";
 import { motion } from "framer-motion";
 import { useQuery } from "@tanstack/react-query";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from "recharts";
@@ -23,6 +24,7 @@ interface UserProfile {
   id: string;
   full_name?: string;
   role?: string;
+  level?: number;
 }
 
 interface TransformedLog {
@@ -72,7 +74,7 @@ const AuditLogs = () => {
       let profileMap: Record<string, UserProfile | undefined> = {};
       
       if (userIds.length > 0) {
-        const { data: pData, error: pError } = await supabase.from('profiles').select('id, full_name, role').in('id', userIds);
+        const { data: pData, error: pError } = await supabase.from('profiles').select('id, full_name, role, level').in('id', userIds);
         if (pError) {
           console.error('[AuditLogs] profiles fetch failed:', pError);
         } else {
@@ -87,7 +89,7 @@ const AuditLogs = () => {
           id: log.id,
           action: "Search Query",
           user: profileMap[log.user_id]?.full_name || "Unknown Agent",
-          role: profileMap[log.user_id]?.role || "Operational Unit",
+          role: getRoleFromLevel(profileMap[log.user_id]?.level),
           module: log.module || "",
           query: log.query,
           details: `${log.module || ""}: ${log.query}`,
