@@ -617,12 +617,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clearTimeout(warnTimer);
       clearTimeout(logoutTimer);
       setIdleWarning(false);
-      warnTimer   = setTimeout(() => setIdleWarning(true),          13 * 60 * 1000);
+      // Warn at 55 minutes of inactivity
+      warnTimer   = setTimeout(() => setIdleWarning(true),          55 * 60 * 1000);
       logoutTimer = setTimeout(() => {
         logout().catch(console.error).finally(() => {
           navigate('/login', { state: { reason: 'idle_timeout' } });
         });
-      }, 15 * 60 * 1000);
+      }, 60 * 60 * 1000);
     };
 
     const events = ['mousemove', 'keydown', 'click', 'scroll', 'touchstart'];

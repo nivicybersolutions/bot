@@ -1,6 +1,7 @@
 import { useAppRefresh } from '@/hooks/useAppRefresh';
 import { useAuth } from "@/contexts/AuthContext";
 import { useState, useEffect } from "react";
+import { Link } from "react-router-dom";
 import { Wallet as WalletIcon, Plus, ArrowDown, ArrowUp, RefreshCw, Zap, ShieldCheck, CreditCard, Sparkles, Gift, Loader2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
@@ -327,6 +328,17 @@ const WalletPage = () => {
               </button>
             )}
           </div>
+        </div>
+        <div className="mt-6 text-[9px] text-muted-foreground uppercase font-bold tracking-widest flex flex-wrap gap-2">
+          <span>By continuing you agree to our</span>
+          <Link to="/terms" className="text-primary hover:underline">Terms &amp; Conditions</Link>
+          <span>and</span>
+          <Link to="/refund-policy" className="text-primary hover:underline">Refund / Cancel Policy</Link>
+          <span>and</span>
+          <Link to="/privacy" className="text-primary hover:underline">Privacy Policy</Link>
+          <span>. For billing support see your</span>
+          <Link to="/profile" className="text-primary hover:underline">Profile contact details</Link>
+          <span>.</span>
         </div>
       </div>
 

@@ -40,16 +40,6 @@ function formatPhoneDisplay(raw: string): string {
 
 const CANONICAL_PENDING_PHONE = /^\+?[0-9]{10,15}$/;
 
-/** PostgREST/Supabase when `approve_phone_change` RPC is not deployed yet */
-function isApproveRpcUnavailable(err: { message?: string } | null | undefined): boolean {
-  const msg = String(err?.message ?? "").toLowerCase();
-  return (
-    msg.includes("could not find the function") ||
-    msg.includes("schema cache") ||
-    (msg.includes("function") && msg.includes("does not exist"))
-  );
-}
-
 const initialStats = [
   { label: "Intel Queries", value: "0", icon: Search, change: "Total Volume" },
   { label: "Active Users", value: "0", icon: Activity, change: "Live Sync" },
@@ -295,20 +285,18 @@ const AdminDashboard = () => {
       setProtocolSaturation(Math.min(100, Math.round(((nodeCount || 0) / PROTOCOL_MAX_NODES) * 100)));
       if (pendingList) setPendingUsers(pendingList);
 
-      const { data: phonePending, error: phonePendingErr } = await supabase
-        .from('phone_change_requests')
-        // Two FKs to profiles (user_id, reviewed_by) — must hint which relationship to embed
-        .select('*, profiles!user_id(full_name, email, phone)')
-        .eq('status', 'pending')
-        .order('created_at', { ascending: false });
-      if (phonePendingErr) {
-        console.error('[ADMIN] phone_change_requests fetch failed:', phonePendingErr);
-        toast.error(`Phone approval queue failed to load: ${phonePendingErr.message}`);
+      // Phone queue: use hardened server endpoint (avoids production RLS/join mismatches)
+      const phoneQueueRes = await fetch('/api/admin/phone-change-queue', {
+        headers: { Authorization: `Bearer ${session?.access_token}` }
+      });
+      if (!phoneQueueRes.ok) {
+        const errText = await phoneQueueRes.text().catch(() => '');
+        toast.error(`Phone approval queue failed to load.`);
+        console.error('[ADMIN] phone-change-queue fetch failed:', phoneQueueRes.status, errText);
         setPhoneChangeQueue([]);
-      } else if (phonePending) {
-        setPhoneChangeQueue(phonePending as PhoneChangeRequest[]);
       } else {
-        setPhoneChangeQueue([]);
+        const phoneQueueJson = (await phoneQueueRes.json()) as PhoneChangeRequest[];
+        setPhoneChangeQueue(phoneQueueJson || []);
       }
     } catch (err) {
       console.error("[DIAGNOSTIC] HARD CRASH in fetchData:", err);
@@ -329,17 +317,18 @@ const AdminDashboard = () => {
   const handleRejectPhoneChange = async (req: PhoneChangeRequest) => {
     if (phoneRejectProcessing) return;
     try {
-      if (!profile?.id) {
-        toast.error('Cannot reject: admin profile not loaded.');
-        return;
-      }
       setPhoneRejectProcessing(true);
-      const { error } = await supabase.from('phone_change_requests').update({
-        status: 'rejected',
-        reviewed_at: new Date().toISOString(),
-        reviewed_by: profile.id
-      }).eq('id', req.id);
-      if (error) throw error;
+      const { data: { session } } = await supabase.auth.getSession();
+      const response = await fetch('/api/admin/phone-change-reject', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session?.access_token}`
+        },
+        body: JSON.stringify({ requestId: req.id })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data?.error || 'Reject failed');
       toast.success('Phone change request rejected.');
       setPhoneDetailRequest(null);
       fetchData(false);
@@ -352,66 +341,23 @@ const AdminDashboard = () => {
 
   const handleApprovePhoneChange = async (req: PhoneChangeRequest) => {
     try {
-      if (!profile?.id) {
-        toast.error('Cannot approve: admin profile not loaded.');
-        return;
-      }
       const normalized = String(req.requested_phone || '').trim().replace(/\s/g, '');
       if (!CANONICAL_PENDING_PHONE.test(normalized)) {
         toast.error('Invalid phone format.');
         return;
       }
-      const { count: dupCount, error: dupErr } = await supabase
-        .from('profiles')
-        .select('*', { head: true, count: 'exact' })
-        .eq('phone', normalized)
-        .neq('id', req.user_id);
-      if (dupErr) throw dupErr;
-      if ((dupCount ?? 0) > 0) {
-        toast.error('That phone number is already assigned to another subject.');
-        return;
-      }
 
-      const { error: rpcErr } = await supabase.rpc('approve_phone_change', {
-        p_request_id: req.id,
-        p_target_user_id: req.user_id,
-        p_reviewer_id: profile.id,
+      const { data: { session } } = await supabase.auth.getSession();
+      const response = await fetch('/api/admin/phone-change-approve', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session?.access_token}`
+        },
+        body: JSON.stringify({ requestId: req.id })
       });
-
-      if (rpcErr) {
-        if (!isApproveRpcUnavailable(rpcErr)) throw rpcErr;
-        const { data: prevRow } = await supabase
-          .from('profiles')
-          .select('phone')
-          .eq('id', req.user_id)
-          .maybeSingle();
-        const previousPhone = prevRow?.phone ?? null;
-
-        const { error: pErr } = await supabase
-          .from('profiles')
-          .update({ phone: normalized })
-          .eq('id', req.user_id);
-        if (pErr) throw pErr;
-
-        try {
-          const { error: uErr } = await supabase.from('phone_change_requests').update({
-            status: 'approved',
-            reviewed_at: new Date().toISOString(),
-            reviewed_by: profile.id,
-          }).eq('id', req.id);
-          if (uErr) throw uErr;
-        } catch (secondErr: unknown) {
-          console.error('[ADMIN] phone_change_requests approve failed after profile update; attempting rollback:', secondErr);
-          const { error: rollbackErr } = await supabase
-            .from('profiles')
-            .update({ phone: previousPhone })
-            .eq('id', req.user_id);
-          if (rollbackErr) {
-            console.error('[ADMIN] profile phone rollback failed:', rollbackErr);
-          }
-          throw secondErr;
-        }
-      }
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data?.error || 'Approval failed');
 
       toast.success('Phone number approved.');
       setPhoneDetailRequest(null);

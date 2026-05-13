@@ -23,6 +23,10 @@ export interface NodeConfig {
   headers?: Record<string, string>;
   body_template?: string;
   base_url?: string;
+  /** Optional backup vector used when primary node fails or returns no data. */
+  backup_url?: string;
+  backup_key?: string;
+  backup_base_url?: string;
 }
 
 interface NodeModalProps {
@@ -42,7 +46,10 @@ const DEFAULT_NODE_FORM: NodeConfig = {
   node_type: "proxy",
   auth_type: "bearer",
   key_param: "key",
-  input_param: "term"
+  input_param: "term",
+  backup_url: "",
+  backup_key: "",
+  backup_base_url: ""
 };
 
 export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalProps) => {
@@ -252,7 +259,7 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
                     Add API Node
                   </h2>
                   <p className="text-[11px] text-muted-foreground opacity-70">
-                    Paste a URL or key, pick module/action, then save.
+                    Define the primary API and optional backup, then assign it to a module.
                   </p>
                 </div>
               </div>
@@ -436,6 +443,44 @@ export const NodeModal = ({ isOpen, onClose, onSave, initialData }: NodeModalPro
                 <p className="text-[9px] text-muted-foreground uppercase tracking-widest col-span-2">
                   Query credits are defined per sub-module in Intelligence Architecture. Node-level credit cost is deprecated and no longer editable.
                 </p>
+              </div>
+
+              {/* BACKUP VECTOR (OPTIONAL) */}
+              <div className="mt-2 space-y-3 border-t border-white/5 pt-4">
+                <p className="text-[9px] font-black uppercase tracking-widest text-white/40 flex items-center gap-2">
+                  <Terminal className="w-3 h-3 text-primary/70" />
+                  Backup Node (Optional)
+                </p>
+                <p className="text-[9px] text-muted-foreground/70">
+                  If the primary endpoint fails or returns no data, the system will automatically try this backup configuration before giving up.
+                </p>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Backup Endpoint URL</label>
+                    <div className="relative">
+                      <Globe className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-white/20" />
+                      <Input
+                        value={formData.backup_url || ""}
+                        onChange={e => updateField('backup_url', e.target.value)}
+                        className="bg-[#0a0a0a] border-white/5 h-11 pl-12 text-xs rounded-xl focus:ring-1 focus:ring-primary/50 transition-all"
+                        placeholder="Optional fallback URL"
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-2">
+                    <label className="text-[9px] font-black uppercase tracking-widest text-white/40 ml-1">Backup Key (if different)</label>
+                    <div className="relative">
+                      <Key className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-white/20" />
+                      <Input
+                        type="password"
+                        value={formData.backup_key || ""}
+                        onChange={e => updateField('backup_key', e.target.value)}
+                        className="bg-[#0a0a0a] border-white/5 h-11 pl-12 text-xs rounded-xl focus:ring-1 focus:ring-primary/50 transition-all"
+                        placeholder="Optional backup secret"
+                      />
+                    </div>
+                  </div>
+                </div>
               </div>
             </form>
 
