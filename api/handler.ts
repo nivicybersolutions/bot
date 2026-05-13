@@ -266,7 +266,7 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
     return res.status(401).json({ error: 'Unauthorized: Invalid session' });
   }
 
-  const verifiedUserId = authUser.id;
+  const verifiedUserId = authUser.user.id;
   const { data: profileRow, error: profileErr } = await supabase
     .from('profiles')
     .select('pending_mfa,status')
@@ -529,8 +529,8 @@ async function handleApproveUser(req: VercelRequest, res: VercelResponse) {
     try {
       const token = String(authHeader).split(' ')[1];
       const { data: authUser, error: authErr } = await supabaseAdmin.auth.getUser(token);
-      if (!authErr && authUser?.id) {
-        reviewerId = authUser.id;
+      if (!authErr && authUser?.user?.id) {
+        reviewerId = authUser.user.id;
         const { data: adminRow } = await supabaseAdmin
           .from('admins')
           .select('full_name')
@@ -1251,7 +1251,7 @@ async function handleUploadVerification(req: VercelRequest, res: VercelResponse)
       oauth2Client.setCredentials({ refresh_token: refreshToken });
       auth = oauth2Client;
     } else {
-      const creds = safeAuthParse(googleCredsRaw);
+      const creds = safeAuthParse(googleCredsRaw as string);
       const email = creds?.client_email != null ? String(creds.client_email) : '';
       const pk = creds?.private_key != null ? String(creds.private_key).replace(/\\n/g, '\n') : '';
       if (!email || !pk) {
@@ -1342,7 +1342,7 @@ async function handleResolveVerificationDoc(req: VercelRequest, res: VercelRespo
       oauth2Client.setCredentials({ refresh_token: refreshToken });
       auth = oauth2Client;
     } else {
-      const creds = safeAuthParse(googleCredsRaw);
+      const creds = safeAuthParse(googleCredsRaw as string);
       const email = creds?.client_email != null ? String(creds.client_email) : '';
       const pk = creds?.private_key != null ? String(creds.private_key).replace(/\\n/g, '\n') : '';
       if (!email || !pk) {
@@ -1545,9 +1545,6 @@ async function handlePreLoginCheck(req: VercelRequest, res: VercelResponse) {
       if (!profileData && !adminData && attempt < 2) await new Promise(r => setTimeout(r, 800)); // Brief pause before retry
     }
     
-    // Convert to single objects
-    const profileData = profile?.[0];
-    const adminData = adminRecord?.[0];
 
     console.log(`[AUTH_HANDSHAKE] Querying: ${emailInput}`);
     

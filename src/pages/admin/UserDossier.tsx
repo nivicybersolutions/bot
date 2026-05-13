@@ -41,7 +41,7 @@ interface SearchHistory {
 interface Transaction {
   id: string;
   amount: number;
-  type: 'credit' | 'debit';
+  type: 'credit' | 'debit' | 'admin_grant' | 'manual_debit';
   description: string;
   created_at: string;
 }

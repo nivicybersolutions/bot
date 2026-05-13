@@ -153,58 +153,67 @@ const AppContent = () => {
   }, [introFinished, authLoading, stepLoading, handshakeComplete, user, authStep]);
 
   return (
-    <div className={isAppVisible ? "opacity-100 transition-opacity duration-1000" : "opacity-0 invisible h-0 overflow-hidden"}>
-      <GlobalBackground />
-      <Toaster />
-      <Sonner />
-      <AnimatePresence>
-        {!isAppVisible && (
+    <div className="relative min-h-screen w-full overflow-hidden bg-black">
+      {/* 🚀 GLOBAL LOADER OVERLAY */}
+      {!isAppVisible && (
+        <div className="fixed inset-0 z-[9999]">
           <GlobalLoader onComplete={() => setIntroFinished(true)} />
-        )}
-      </AnimatePresence>
-      <Suspense fallback={<PageLoader />}>
-        <Routes>
-          <Route path="/" element={<Navigate to="/login" replace />} />
-          <Route path="/login" element={<Login />} />
-          <Route path="/register" element={<Register />} />
-          <Route path="/forgot-password" element={<ForgotPassword />} />
-          <Route path="/terms" element={<Terms />} />
-          <Route path="/privacy" element={<Privacy />} />
-          <Route path="/refund-policy" element={<RefundPolicy />} />
-          
-          <Route element={<ProtectedGuard><DashboardLayout /></ProtectedGuard>}>
-            <Route path="/dashboard" element={<Dashboard />} />
-            <Route path="/phone-intel" element={<PhoneIntel />} />
-            <Route path="/email-intel" element={<EmailIntel />} />
-            <Route path="/vehicle-intel" element={<VehicleIntel />} />
-            <Route path="/corporate-intel" element={<CorporateIntel />} />
-            <Route path="/intel-modules" element={<IntelModules />} />
-            <Route path="/standalone" element={<Standalone />} />
-            <Route path="/:category/:moduleId" element={<SubModuleLaunch />} />
-            <Route path="/search-history" element={<SearchHistory />} />
-            <Route path="/profile" element={<Profile />} />
-            <Route path="/wallet" element={<WalletPage />} />
-            <Route path="/intel/:categoryId" element={<DynamicModule />} />
+        </div>
+      )}
+
+      {/* 🖥️ MAIN APPLICATION CANVAS */}
+      <div 
+        className={`relative z-0 w-full min-h-screen transition-opacity duration-1000 ${
+          isAppVisible ? "opacity-100" : "opacity-0"
+        }`}
+      >
+        <GlobalBackground />
+        <Toaster />
+        <Sonner />
+        <Suspense fallback={<PageLoader />}>
+          <Routes>
+            <Route path="/" element={<Navigate to="/login" replace />} />
+            <Route path="/login" element={<Login />} />
+            <Route path="/register" element={<Register />} />
+            <Route path="/forgot-password" element={<ForgotPassword />} />
+            <Route path="/terms" element={<Terms />} />
+            <Route path="/privacy" element={<Privacy />} />
+            <Route path="/refund-policy" element={<RefundPolicy />} />
             
-            <Route path="/admin" element={<AdminGuard><AdminDashboard /></AdminGuard>} />
-            <Route path="/admin/users" element={<AdminGuard><UserManagement /></AdminGuard>} />
-            <Route path="/admin/dossier/:userId" element={<AdminGuard><UserDossier /></AdminGuard>} />
-            <Route path="/admin/mac-binding" element={<AdminGuard><MACBinding /></AdminGuard>} />
-            <Route path="/admin/access-control" element={<AdminGuard><AccessControl /></AdminGuard>} />
-            <Route path="/admin/access-control/:level" element={<AdminGuard><LevelAccessControl /></AdminGuard>} />
-            <Route path="/admin/credits" element={<AdminGuard><CreditManagement /></AdminGuard>} />
-            <Route path="/admin/api" element={<AdminGuard><APIManagement /></AdminGuard>} />
-            <Route path="/admin/audit" element={<AdminGuard><AuditLogs /></AdminGuard>} />
-            <Route path="/admin/reports" element={<AdminGuard><Reports /></AdminGuard>} />
-            <Route path="/admin/themes" element={<AdminGuard><Themes /></AdminGuard>} />
-            <Route path="/admin/add-modules" element={<AdminGuard><AddModules /></AdminGuard>} />
-            <Route path="/admin/settings" element={<AdminGuard><AdminSettings /></AdminGuard>} />
-            <Route path="/admin/referrals" element={<AdminGuard><ReferralManagement /></AdminGuard>} />
-          </Route>
-          
-          <Route path="*" element={<Navigate to="/dashboard" replace />} />
-        </Routes>
-      </Suspense>
+            <Route element={<ProtectedGuard><DashboardLayout /></ProtectedGuard>}>
+              <Route path="/dashboard" element={<Dashboard />} />
+              <Route path="/phone-intel" element={<PhoneIntel />} />
+              <Route path="/email-intel" element={<EmailIntel />} />
+              <Route path="/vehicle-intel" element={<VehicleIntel />} />
+              <Route path="/corporate-intel" element={<CorporateIntel />} />
+              <Route path="/intel-modules" element={<IntelModules />} />
+              <Route path="/standalone" element={<Standalone />} />
+              <Route path="/:category/:moduleId" element={<SubModuleLaunch />} />
+              <Route path="/search-history" element={<SearchHistory />} />
+              <Route path="/profile" element={<Profile />} />
+              <Route path="/wallet" element={<WalletPage />} />
+              <Route path="/intel/:categoryId" element={<DynamicModule />} />
+              
+              <Route path="/admin" element={<AdminGuard><AdminDashboard /></AdminGuard>} />
+              <Route path="/admin/users" element={<AdminGuard><UserManagement /></AdminGuard>} />
+              <Route path="/admin/dossier/:userId" element={<AdminGuard><UserDossier /></AdminGuard>} />
+              <Route path="/admin/mac-binding" element={<AdminGuard><MACBinding /></AdminGuard>} />
+              <Route path="/admin/access-control" element={<AdminGuard><AccessControl /></AdminGuard>} />
+              <Route path="/admin/access-control/:level" element={<AdminGuard><LevelAccessControl /></AdminGuard>} />
+              <Route path="/admin/credits" element={<AdminGuard><CreditManagement /></AdminGuard>} />
+              <Route path="/admin/api" element={<AdminGuard><APIManagement /></AdminGuard>} />
+              <Route path="/admin/audit" element={<AdminGuard><AuditLogs /></AdminGuard>} />
+              <Route path="/admin/reports" element={<AdminGuard><Reports /></AdminGuard>} />
+              <Route path="/admin/themes" element={<AdminGuard><Themes /></AdminGuard>} />
+              <Route path="/admin/add-modules" element={<AdminGuard><AddModules /></AdminGuard>} />
+              <Route path="/admin/settings" element={<AdminGuard><AdminSettings /></AdminGuard>} />
+              <Route path="/admin/referrals" element={<AdminGuard><ReferralManagement /></AdminGuard>} />
+            </Route>
+            
+            <Route path="*" element={<Navigate to="/dashboard" replace />} />
+          </Routes>
+        </Suspense>
+      </div>
     </div>
   );
 };

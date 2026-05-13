@@ -22,12 +22,12 @@ function formatClearanceLabel(u: { level?: number; department?: string; is_admin
   const roleName = getRoleFromLevel(lvl);
   
   if (isAdminsTab || u.is_admin) {
-    const dept =
-      u.department && /^L[1-3]$/i.test(String(u.department))
-        ? String(u.department).toUpperCase()
-        : `L${lvl}`;
-    if (dept === "L3") return "Admin + L3 (Master)";
-    return `Admin + ${dept}`;
+    const dept = (u.department && /^L[1-3]$/i.test(String(u.department))) 
+      ? String(u.department).toUpperCase() 
+      : `L${lvl}`;
+    const levelNum = dept === 'L1' ? 1 : dept === 'L2' ? 2 : 3;
+    const desc = getRoleFromLevel(levelNum);
+    return `Admin + ${desc}`;
   }
   
   return roleName;
@@ -300,7 +300,7 @@ const UserManagement = () => {
                                    <ShieldCheck className="w-3.5 h-3.5 mr-2" /> Promote to L3 - Forensic
                                  </DropdownMenuItem>
                                  <DropdownMenuItem className="text-[10px] font-bold text-warning p-2 uppercase" onClick={() => handleUpdateLevel(u, 1)}>
-                                   <Shield className="w-3.5 h-3.5 mr-2" /> Demote to Member (L1)
+                                   <Shield className="w-3.5 h-3.5 mr-2" /> Demote to L1 - Member
                                  </DropdownMenuItem>
                                </>
                              ) : (
@@ -554,9 +554,9 @@ const UserManagement = () => {
                                         onChange={(e) => setNewUser({...newUser, level: parseInt(e.target.value)})}
                                         className="w-full bg-white/[0.03] border border-white/10 rounded-2xl pl-14 pr-10 py-5 text-[10px] font-black uppercase tracking-widest text-primary outline-none focus:border-primary/40 focus:bg-primary/[0.02] transition-all appearance-none cursor-pointer"
                                      >
-                                        <option value={1} className="bg-[#050505]">Member (L1)</option>
-                                        <option value={2} className="bg-[#050505]">Specialist (L2)</option>
-                                        <option value={3} className="bg-[#050505]">Forensic (L3)</option>
+                                        <option value={1} className="bg-[#050505]">L1 - Member</option>
+                                        <option value={2} className="bg-[#050505]">L2 - Specialist</option>
+                                        <option value={3} className="bg-[#050505]">L3 - Forensic</option>
                                      </select>
                                      <div className="absolute right-5 top-1/2 -translate-y-1/2 pointer-events-none">
                                         <ChevronRight className="w-4 h-4 text-muted-foreground rotate-90" />

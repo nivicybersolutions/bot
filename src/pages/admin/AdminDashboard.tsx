@@ -9,7 +9,6 @@ import { supabase } from "@/lib/supabase";
 import { getRoleFromLevel } from "@/lib/utils";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
-import { parsePhoneNumberFromString } from "libphonenumber-js";
 
 export type PhoneChangeRequestStatus = "pending" | "approved" | "rejected";
 
@@ -29,14 +28,11 @@ export interface PhoneChangeRequest {
 function formatPhoneDisplay(raw: string): string {
   const trimmed = String(raw || "").trim();
   if (!trimmed) return "—";
-  try {
-    const withPlus = trimmed.startsWith("+") ? trimmed : `+${trimmed}`;
-    const p = parsePhoneNumberFromString(withPlus);
-    if (p?.isValid()) return p.formatInternational();
-  } catch {
-    /* fall through */
-  }
-  return trimmed;
+  // Manual formatter: +91 12345 67890 style or raw
+  const cleaned = trimmed.replace(/\D/g, '');
+  if (cleaned.length === 10) return `+91 ${cleaned.slice(0,5)} ${cleaned.slice(5)}`;
+  if (cleaned.length === 12 && cleaned.startsWith('91')) return `+91 ${cleaned.slice(2,7)} ${cleaned.slice(7)}`;
+  return trimmed.startsWith('+') ? trimmed : `+${trimmed}`;
 }
 
 const CANONICAL_PENDING_PHONE = /^\+?[0-9]{10,15}$/;

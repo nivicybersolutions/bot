@@ -721,9 +721,9 @@ const Login = () => {
                      <label className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Clearance Level</label>
                      <div className="grid grid-cols-2 gap-3">
                         {[
-                          { id: 'student', label: 'Member', icon: GraduationCap },
-                          { id: 'law_enforcement', label: 'Specialist', icon: Shield },
-                          { id: 'digital_forensic', label: 'Forensic', icon: Briefcase }
+                          { id: 'student', label: 'L1 - Member', icon: GraduationCap },
+                          { id: 'law_enforcement', label: 'L2 - Specialist', icon: Shield },
+                          { id: 'digital_forensic', label: 'L3 - Forensic', icon: Briefcase }
                         ].map((r) => (
                           <button key={r.id} onClick={() => setRole(r.id as UserRole)} className={`p-4 rounded-2xl border transition-all flex flex-col items-center gap-2 group ${role === r.id ? "bg-primary/10 border-primary text-primary" : "bg-black/40 border-white/5 text-muted-foreground hover:border-white/10"}`} >
                             <r.icon className={`w-5 h-5 ${role === r.id ? "text-primary" : "text-muted-foreground group-hover:text-white"}`} />

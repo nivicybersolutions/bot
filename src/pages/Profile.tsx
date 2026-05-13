@@ -288,7 +288,7 @@ const Profile = () => {
             <div>
               <p className="text-xl font-black text-white tracking-widest uppercase">{profile?.full_name || "Unidentified Agent"}</p>
               <p className="text-[10px] text-muted-foreground font-bold tracking-[0.3em] uppercase mt-1">
-                Agent ID: <span className="text-primary/70">{profile?.id?.slice(0, 8)}</span> • Access Level {profile?.level}
+                Agent ID: <span className="text-primary/70">{profile?.id?.slice(0, 8)}</span> • {getRoleFromLevel(profile?.level)}
               </p>
             </div>
           </div>

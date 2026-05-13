@@ -1891,8 +1891,12 @@ app.post('/api/auth/pre-login-check', async (req, res) => {
 
     return res.status(200).json({ success: true });
   } catch (err) {
-    console.error('[SERVER] Pre-login check error:', err.message);
-    return res.status(500).json({ error: 'SYSTEM_FAULT', message: err.message });
+    const errMsg = err?.message || String(err);
+    console.error('[SERVER] Pre-login critical fault:', errMsg);
+    return res.status(500).json({ 
+      error: 'SYSTEM_FAULT', 
+      message: `Hardware verification failed (Internal Error: ${errMsg})` 
+    });
   }
 });
 
