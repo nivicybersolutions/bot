@@ -55,13 +55,18 @@ const UserManagement = () => {
     queryKey: ['users-list', activeTab, activeLevel],
     queryFn: () => withFreshSession(async () => {
       const session = await getValidSession();
+      if (!session?.access_token) {
+        toast.error('Session expired. Sign in again.');
+        navigate('/login', { replace: true });
+        throw new Error('No active session');
+      }
       const endpoint = activeTab === 'subjects' 
         ? `/api/admin/list-subjects?level=${activeLevel}`
         : `/api/admin/list-admins`;
 
       const response = await fetch(endpoint, {
         headers: {
-          'Authorization': `Bearer ${session?.access_token}`
+          'Authorization': `Bearer ${session.access_token}`
         }
       });
       if (!response.ok) throw Object.assign(new Error(`HTTP ${response.status}`), { status: response.status });

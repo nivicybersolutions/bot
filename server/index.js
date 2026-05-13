@@ -27,6 +27,24 @@ if (!redis) {
   console.warn('[SECURITY] Redis not detected. Falling back to non-shared in-memory rate limiting.');
 }
 
+/** Short-lived cache for sub-module execution credits (module label + action → cost). Values: { credits, createdAt }. */
+const executionCreditsCache = new Map();
+const EXECUTION_CREDITS_CACHE_TTL_MS = 60_000;
+
+function pruneExecutionCreditsCache() {
+  const now = Date.now();
+  for (const [key, entry] of executionCreditsCache.entries()) {
+    if (now - entry.createdAt >= EXECUTION_CREDITS_CACHE_TTL_MS) {
+      executionCreditsCache.delete(key);
+    }
+  }
+}
+
+const executionCreditsCacheCleanupInterval = setInterval(
+  () => pruneExecutionCreditsCache(),
+  Math.max(15_000, Math.floor(EXECUTION_CREDITS_CACHE_TTL_MS / 2))
+);
+
 // ─── INFRASTRUCTURE HARDENING ─────────────────────────────────────────
 const ADMIN_API_KEY = process.env.ADMIN_API_KEY;
 if (process.env.NODE_ENV === 'production' && !ADMIN_API_KEY) {
@@ -128,8 +146,22 @@ async function getAdminFromAuthHeader(req) {
   const token = authHeader.split(' ')[1];
   const { data: { user }, error } = await supabaseAdmin.auth.getUser(token);
   if (error || !user) return null;
-  const { data } = await supabaseAdmin.from('admins').select('id').eq('id', user.id).maybeSingle();
-  return data || null;
+  const { data: adminRow } = await supabaseAdmin
+    .from('admins')
+    .select('id, full_name')
+    .eq('id', user.id)
+    .maybeSingle();
+  if (adminRow?.id) return adminRow;
+
+  // Fallback: accept if profiles has is_admin flag (in case admins row isn't populated)
+  const { data: profileRow } = await supabaseAdmin
+    .from('profiles')
+    .select('id, full_name, is_admin')
+    .eq('id', user.id)
+    .maybeSingle();
+  if (profileRow?.id && profileRow?.is_admin === true) return { id: profileRow.id, full_name: profileRow.full_name };
+
+  return null;
 }
 
 function matchesUploadSignature(fileBuffer, contentType) {
@@ -339,6 +371,27 @@ app.post('/api/admin/create-user', async (req, res) => {
       }
     }
 
+    // Audit: if an admin created this user via the admin API, record it in credit_transactions
+    // so the dossier shows the acting admin identity.
+    try {
+      if (adminCaller?.id && userId) {
+        const { data: adminRow } = await supabaseAdmin
+          .from('admins')
+          .select('full_name')
+          .eq('id', adminCaller.id)
+          .maybeSingle();
+
+        await supabaseAdmin.from('credit_transactions').insert({
+          user_id: userId,
+          amount: 0,
+          type: 'admin_grant',
+          description: `Account created by admin: ${adminRow?.full_name || 'Admin'} (${String(adminCaller.id).slice(0, 8)})`,
+        });
+      }
+    } catch (auditErr) {
+      console.warn('[SERVER] Account-creation audit insert failed:', auditErr && auditErr.message ? auditErr.message : String(auditErr));
+    }
+
     console.log(`[SERVER] Protocol Synchronized: ${email}`);
     return res.status(200).json({ 
       success: true,
@@ -444,6 +497,29 @@ app.post('/api/admin/approve-user', async (req, res) => {
 
     console.log(`[SERVER] Approval Instruction: ${pendingId}`);
 
+    // Identify admin actor for audit logs (best-effort).
+    let reviewerId = null;
+    let reviewerName = 'Admin';
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      try {
+        const token = authHeader.split(' ')[1];
+        const { data: authUser, error: authErr } = await supabaseAdmin.auth.getUser(token);
+        if (!authErr && authUser?.id) {
+          reviewerId = authUser.id;
+          const { data: adminRow } = await supabaseAdmin
+            .from('admins')
+            .select('full_name')
+            .eq('id', reviewerId)
+            .maybeSingle();
+          reviewerName = adminRow?.full_name || reviewerName;
+        }
+      } catch (e) {
+        // Non-critical: approval still proceeds even if audit identification fails
+        console.warn('[SERVER] Admin reviewer identification failed:', e && e.message ? e.message : String(e));
+      }
+    }
+
     // 1. Fetch pending data
     const { data: pending, error: pErr } = await supabaseAdmin
       .from('pending_registrations')
@@ -506,6 +582,21 @@ app.post('/api/admin/approve-user', async (req, res) => {
 
 
     if (profErr) throw profErr;
+
+    // Audit: log which admin created the account in credit_transactions for dossier display.
+    // (Non-critical; continue even if insert fails.)
+    try {
+      if (reviewerId && userId) {
+        await supabaseAdmin.from('credit_transactions').insert({
+          user_id: userId,
+          amount: 0,
+          type: 'admin_grant',
+          description: `Account created by admin: ${reviewerName} (${String(reviewerId).slice(0, 8)})`,
+        });
+      }
+    } catch (auditErr) {
+      console.warn('[SERVER] Account-creation audit insert failed:', auditErr && auditErr.message ? auditErr.message : String(auditErr));
+    }
 
     try {
       const { data: refCode, error: refCodeErr } = await supabaseAdmin.rpc('generate_referral_code', { p_user_id: userId });
@@ -590,6 +681,133 @@ app.post('/api/admin/reject-user', async (req, res) => {
   }
 });
 
+// Endpoint to ADMIN: list phone change requests (reliable on Vercel)
+app.get('/api/admin/phone-change-queue', async (req, res) => {
+  try {
+    const adminCaller = await getAdminFromAuthHeader(req);
+    if (!adminCaller) return res.status(401).json({ error: 'Unauthorized' });
+
+    const { data: queueRows, error } = await supabaseAdmin
+      .from('phone_change_requests')
+      .select('*')
+      .eq('status', 'pending')
+      .order('created_at', { ascending: false });
+
+    if (error) return res.status(500).json({ error: error.message });
+
+    const userIds = [...new Set((queueRows || []).map(r => r.user_id).filter(Boolean))];
+    let profileRows = [];
+    if (userIds.length > 0) {
+      const { data: profilesData, error: profilesErr } = await supabaseAdmin
+        .from('profiles')
+        .select('id, full_name, email, phone')
+        .in('id', userIds);
+      if (!profilesErr && profilesData) profileRows = profilesData;
+    }
+
+    const profileById = (profileRows || []).reduce((acc, p) => {
+      acc[p.id] = p;
+      return acc;
+    }, {});
+
+    const finalRows = (queueRows || []).map(r => ({
+      ...r,
+      profiles: profileById[r.user_id] || null
+    }));
+
+    return res.status(200).json(finalRows);
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Unknown error' });
+  }
+});
+
+app.post('/api/admin/phone-change-approve', async (req, res) => {
+  try {
+    const adminCaller = await getAdminFromAuthHeader(req);
+    if (!adminCaller) return res.status(401).json({ error: 'Unauthorized' });
+
+    const { requestId } = req.body;
+    if (!requestId) return res.status(400).json({ error: 'Missing requestId' });
+
+    const { data: requestRow, error: reqErr } = await supabaseAdmin
+      .from('phone_change_requests')
+      .select('id, user_id, requested_phone, status')
+      .eq('id', requestId)
+      .single();
+
+    if (reqErr || !requestRow) return res.status(404).json({ error: 'Phone change request not found' });
+    if (requestRow.status !== 'pending') return res.status(400).json({ error: 'Request is not pending' });
+
+    const normalizedPhone = String(requestRow.requested_phone || '')
+      .replace(/\s+/g, '')
+      .trim();
+
+    // Basic E.164-ish validation (keeps it conservative)
+    if (!/^\+?[0-9]{10,15}$/.test(normalizedPhone)) {
+      return res.status(400).json({ error: 'Invalid requested phone format' });
+    }
+
+    // Ensure target phone isn't already used by another profile
+    const { data: dupRow } = await supabaseAdmin
+      .from('profiles')
+      .select('id')
+      .eq('phone', normalizedPhone)
+      .neq('id', requestRow.user_id)
+      .maybeSingle();
+
+    if (dupRow) return res.status(400).json({ error: 'Phone number already in use' });
+
+    // Apply phone change + mark request approved.
+    const { error: profErr } = await supabaseAdmin
+      .from('profiles')
+      .update({ phone: normalizedPhone })
+      .eq('id', requestRow.user_id);
+
+    if (profErr) return res.status(500).json({ error: profErr.message });
+
+    const { error: updateErr } = await supabaseAdmin
+      .from('phone_change_requests')
+      .update({
+        status: 'approved',
+        reviewed_at: new Date().toISOString(),
+        reviewed_by: adminCaller.id
+      })
+      .eq('id', requestId)
+      .eq('status', 'pending');
+
+    if (updateErr) return res.status(500).json({ error: updateErr.message });
+
+    return res.status(200).json({ success: true });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Unknown error' });
+  }
+});
+
+app.post('/api/admin/phone-change-reject', async (req, res) => {
+  try {
+    const adminCaller = await getAdminFromAuthHeader(req);
+    if (!adminCaller) return res.status(401).json({ error: 'Unauthorized' });
+
+    const { requestId } = req.body;
+    if (!requestId) return res.status(400).json({ error: 'Missing requestId' });
+
+    const { error: updateErr } = await supabaseAdmin
+      .from('phone_change_requests')
+      .update({
+        status: 'rejected',
+        reviewed_at: new Date().toISOString(),
+        reviewed_by: adminCaller.id
+      })
+      .eq('id', requestId)
+      .eq('status', 'pending');
+
+    if (updateErr) return res.status(500).json({ error: updateErr.message });
+    return res.status(200).json({ success: true });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Unknown error' });
+  }
+});
+
 app.post('/api/admin/delete-user', async (req, res) => {
   try {
     const { userId } = req.body;
@@ -615,7 +833,28 @@ app.post('/api/admin/delete-user', async (req, res) => {
     ];
     await Promise.all(
       potentialTables.map(({ name, col }) =>
-        supabaseAdmin.from(name).delete().eq(col, userId).then(() => {}).catch(() => {})
+        supabaseAdmin
+          .from(name)
+          .delete()
+          .eq(col, userId)
+          .then((result) => {
+            if (result.error) {
+              console.error('[SERVER] Best-effort purge delete failed:', {
+                table: name,
+                column: col,
+                error: result.error,
+              });
+            }
+            return undefined;
+          })
+          .catch((err) => {
+            console.error('[SERVER] Best-effort purge delete failed:', {
+              table: name,
+              column: col,
+              errorMessage: err && err.message ? err.message : String(err),
+            });
+            return undefined;
+          })
       )
     );
 
@@ -651,6 +890,19 @@ app.post('/api/payments/create-order', async (req, res) => {
     const { data: { user }, error: authError } = await supabaseAdmin.auth.getUser(token);
     if (authError || !user) {
       return res.status(401).json({ success: false, error: 'Invalid session' });
+    }
+
+    // SECURITY GATE: block payments until OTP/MFA is fully verified
+    const { data: profileRow, error: profileErr } = await supabaseAdmin
+      .from('profiles')
+      .select('pending_mfa,status')
+      .eq('id', user.id)
+      .maybeSingle();
+    if (profileErr || !profileRow) {
+      return res.status(403).json({ success: false, error: 'Forbidden: Profile not available' });
+    }
+    if (profileRow.pending_mfa === true || profileRow.status !== 'active') {
+      return res.status(403).json({ success: false, error: 'Forbidden: OTP not verified' });
     }
 
     const { amount, credits, type } = req.body;
@@ -709,6 +961,19 @@ app.post('/api/payments/verify-payment', async (req, res) => {
     const { data: { user }, error: authError } = await supabaseAdmin.auth.getUser(token);
     if (authError || !user) return res.status(401).json({ error: 'Invalid session' });
     const userId = user.id;
+
+    // SECURITY GATE: block crediting until OTP/MFA is fully verified
+    const { data: profileRow, error: profileErr } = await supabaseAdmin
+      .from('profiles')
+      .select('pending_mfa,status')
+      .eq('id', userId)
+      .maybeSingle();
+    if (profileErr || !profileRow) {
+      return res.status(403).json({ success: false, error: 'Forbidden: Profile not available' });
+    }
+    if (profileRow.pending_mfa === true || profileRow.status !== 'active') {
+      return res.status(403).json({ success: false, error: 'Forbidden: OTP not verified' });
+    }
 
     // 2. Validate razorpay fields
     if (typeof razorpay_order_id !== 'string' || !razorpay_order_id ||
@@ -1323,7 +1588,43 @@ app.get('/api/admin/search-audit', async (req, res) => {
 app.post('/api/execute', async (req, res) => {
 
   try {
-    const { nodeId, input, userId, caseId, deviceId } = req.body;
+    const { nodeId, input, userId: requestedUserId, caseId, deviceId } = req.body;
+
+    // SECURITY GATE: Only allow fully verified MFA sessions to execute intelligence.
+    // This prevents OTP-bypass via direct /api/execute calls.
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return res.status(401).json({ error: 'Unauthorized: Missing token' });
+    }
+    const token = authHeader.split(' ')[1];
+    const { data: authUser, error: authError } = await supabaseAdmin.auth.getUser(token);
+    if (authError || !authUser) {
+      return res.status(401).json({ error: 'Unauthorized: Invalid session' });
+    }
+
+    const verifiedUserId = authUser.id;
+    const { data: profileRow, error: profileErr } = await supabaseAdmin
+      .from('profiles')
+      .select('pending_mfa, status')
+      .eq('id', verifiedUserId)
+      .maybeSingle();
+
+    if (profileErr || !profileRow) {
+      return res.status(403).json({ error: 'Forbidden: Profile not available' });
+    }
+    if (profileRow.pending_mfa === true) {
+      return res.status(403).json({ error: 'Forbidden: OTP not verified' });
+    }
+    if (profileRow.status !== 'active') {
+      return res.status(403).json({ error: `Forbidden: Account is ${profileRow.status}` });
+    }
+
+    // If frontend sends userId, it must match token identity.
+    if (requestedUserId && requestedUserId !== verifiedUserId) {
+      return res.status(403).json({ error: 'Forbidden: UserId mismatch' });
+    }
+
+    const userId = verifiedUserId;
     
     if (!nodeId || !input) return res.status(400).json({ error: 'Missing nodeId or input' });
 
@@ -1344,17 +1645,38 @@ app.post('/api/execute', async (req, res) => {
     }
 
     let executionCredits = Number(node.credit_cost) || 0;
+    const moduleLabel = String(node.module || '').trim();
+    const actionName = String(node.action || '').trim();
+    const costCacheKey = `${moduleLabel}|${actionName}`;
+    const nowMs = Date.now();
+    const costCached = executionCreditsCache.get(costCacheKey);
     try {
-      const { data: modules } = await supabaseAdmin.from('modules').select('id, label');
-      const mod = modules?.find((m) => String(m.label || '').toUpperCase() === String(node.module || '').toUpperCase());
-      if (mod?.id) {
-        const { data: sm } = await supabaseAdmin
-          .from('sub_modules')
-          .select('cost')
-          .eq('module_id', mod.id)
-          .eq('name', String(node.action || '').trim())
+      if (costCached && nowMs - costCached.createdAt < EXECUTION_CREDITS_CACHE_TTL_MS) {
+        executionCredits = costCached.credits;
+      } else if (moduleLabel) {
+        const { data: modRow, error: modErr } = await supabaseAdmin
+          .from('modules')
+          .select('id')
+          .ilike('label', moduleLabel)
           .maybeSingle();
-        if (sm && typeof sm.cost === 'number') executionCredits = sm.cost;
+        if (modErr) {
+          console.error('[EXECUTE] modules lookup failed:', modErr.message || modErr);
+        } else if (modRow?.id && actionName) {
+          const { data: sm, error: smErr } = await supabaseAdmin
+            .from('sub_modules')
+            .select('cost')
+            .eq('module_id', modRow.id)
+            .ilike('name', actionName)
+            .maybeSingle();
+          if (smErr) {
+            console.error('[EXECUTE] sub_modules lookup failed:', smErr.message || smErr);
+          } else if (sm && typeof sm.cost === 'number') {
+            executionCredits = sm.cost;
+          }
+        }
+        if (!modErr) {
+          executionCreditsCache.set(costCacheKey, { credits: executionCredits, createdAt: nowMs });
+        }
       }
     } catch (costErr) {
       console.warn('[EXECUTE] Sub-module cost resolve skipped:', costErr && costErr.message);
@@ -1609,6 +1931,8 @@ const cleanupIntervalId = setInterval(() => {
 // GRACEFUL SHUTDOWN HANDLER
 const shutdown = async (signal) => {
   console.log(`[SYSTEM] Received ${signal}. Terminating handshake listeners...`);
+  clearInterval(cleanupIntervalId);
+  clearInterval(executionCreditsCacheCleanupInterval);
   if (redis) {
     await redis.quit();
     console.log('[SYSTEM] Redis connection terminated.');

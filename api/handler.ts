@@ -5,6 +5,17 @@ import crypto from 'crypto';
 import { google } from 'googleapis';
 import Razorpay from 'razorpay';
 
+/** Cache module+action → execution credits for high-frequency proxy requests (TTL short; sub-module rows are authoritative). */
+const executionCreditsCache = new Map<string, { credits: number; createdAt: number }>();
+const EXECUTION_CREDITS_CACHE_TTL_MS = 60_000;
+
+function getErrorMessage(err: unknown): string {
+  if (err instanceof Error && err.message) return err.message;
+  if (typeof err === 'object' && err !== null && 'message' in err && String((err as { message?: unknown }).message))
+    return String((err as { message?: unknown }).message);
+  return String(err);
+}
+
 // --- HELPERS ---
 
 const validateEnv = (res: VercelResponse) => {
@@ -233,7 +244,7 @@ const buildHeaders = (baseHeaders: any, authType: string | null, key: string | n
 
 async function handleProxy(req: VercelRequest, res: VercelResponse) {
   const startTime = Date.now();
-  const { nodeId, input: rawInput, userId, caseId, deviceId } = req.body;
+  const { nodeId, input: rawInput, userId: requestedUserId, caseId, deviceId } = req.body;
   if (!nodeId || !rawInput) return res.status(400).json({ error: 'Missing nodeId or input' });
   const input = String(rawInput).trim();
 
@@ -242,6 +253,40 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
     console.error("[PROXY_ERROR] Supabase client initialization failed. Check environment variables.");
     return res.status(500).json({ error: 'Supabase configuration error' });
   }
+
+  // SECURITY GATE: Only allow fully verified MFA sessions to execute intelligence.
+  // This prevents OTP-bypass by calling /api/execute directly.
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return res.status(401).json({ error: 'Unauthorized: Missing token' });
+  }
+  const token = authHeader.split(' ')[1];
+  const { data: authUser, error: authError } = await supabase.auth.getUser(token);
+  if (authError || !authUser) {
+    return res.status(401).json({ error: 'Unauthorized: Invalid session' });
+  }
+
+  const verifiedUserId = authUser.id;
+  const { data: profileRow, error: profileErr } = await supabase
+    .from('profiles')
+    .select('pending_mfa,status')
+    .eq('id', verifiedUserId)
+    .maybeSingle();
+
+  if (profileErr || !profileRow) {
+    return res.status(403).json({ error: 'Forbidden: Profile not available' });
+  }
+  if (profileRow.pending_mfa === true) {
+    return res.status(403).json({ error: 'Forbidden: OTP not verified' });
+  }
+  if (profileRow.status !== 'active') {
+    return res.status(403).json({ error: `Forbidden: Account is ${profileRow.status}` });
+  }
+  if (requestedUserId && requestedUserId !== verifiedUserId) {
+    return res.status(403).json({ error: 'Forbidden: UserId mismatch' });
+  }
+
+  const userId = verifiedUserId;
 
   // Diagnostic: Check critical env vars
   const envAudit = {
@@ -261,20 +306,41 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
 
     if (error || !node) return res.status(404).json({ error: 'Node not found' });
     let executionCredits = Number(node.credit_cost) || 0;
+    const moduleLabel = String(node.module || '').trim();
+    const actionName = String(node.action || '').trim();
+    const cacheKey = `${moduleLabel}|${actionName}`;
+    const nowMs = Date.now();
+    const cached = executionCreditsCache.get(cacheKey);
     try {
-      const { data: modRows } = await supabase.from('modules').select('id, label');
-      const mod = modRows?.find((m: { label?: string }) => String(m.label || '').toUpperCase() === String(node.module || '').toUpperCase());
-      if (mod?.id) {
-        const { data: sm } = await supabase
-          .from('sub_modules')
-          .select('cost')
-          .eq('module_id', mod.id)
-          .eq('name', String(node.action || '').trim())
+      if (cached && nowMs - cached.createdAt < EXECUTION_CREDITS_CACHE_TTL_MS) {
+        executionCredits = cached.credits;
+      } else if (moduleLabel) {
+        const { data: modRow, error: modErr } = await supabase
+          .from('modules')
+          .select('id')
+          .ilike('label', moduleLabel)
           .maybeSingle();
-        if (sm && typeof sm.cost === 'number') executionCredits = sm.cost;
+        if (modErr) {
+          console.error('[PROXY] modules lookup failed:', { moduleLabel, error: modErr });
+        } else if (modRow?.id && actionName) {
+          const { data: sm, error: smErr } = await supabase
+            .from('sub_modules')
+            .select('cost')
+            .eq('module_id', modRow.id)
+            .ilike('name', actionName)
+            .maybeSingle();
+          if (smErr) {
+            console.error('[PROXY] sub_modules lookup failed:', { moduleId: modRow.id, actionName, error: smErr });
+          } else if (sm && typeof sm.cost === 'number') {
+            executionCredits = sm.cost;
+          }
+        }
+        if (!modErr) {
+          executionCreditsCache.set(cacheKey, { credits: executionCredits, createdAt: nowMs });
+        }
       }
-    } catch {
-      /* keep node.credit_cost fallback */
+    } catch (err) {
+      console.error('[PROXY] executionCredits resolve failed; using node.credit_cost fallback:', err);
     }
     const keywords = node.no_data_keywords || ['not found', 'no data', 'no result'];
     
@@ -455,6 +521,28 @@ async function handleApproveUser(req: VercelRequest, res: VercelResponse) {
   const { pendingId } = req.body;
   if (!pendingId) return res.status(400).json({ error: 'Missing pendingId' });
 
+  // Identify admin actor for audit logs (best-effort).
+  let reviewerId: string | null = null;
+  let reviewerName = 'Admin';
+  const authHeader = req.headers.authorization;
+  if (authHeader && String(authHeader).startsWith('Bearer ')) {
+    try {
+      const token = String(authHeader).split(' ')[1];
+      const { data: authUser, error: authErr } = await supabaseAdmin.auth.getUser(token);
+      if (!authErr && authUser?.id) {
+        reviewerId = authUser.id;
+        const { data: adminRow } = await supabaseAdmin
+          .from('admins')
+          .select('full_name')
+          .eq('id', reviewerId)
+          .maybeSingle();
+        reviewerName = adminRow?.full_name || reviewerName;
+      }
+    } catch (e) {
+      console.warn('[APPROVE] Reviewer identification failed:', e && (e as any).message ? (e as any).message : String(e));
+    }
+  }
+
   try {
     const { data: pData, error: pError } = await supabaseAdmin.from('pending_registrations').select('*').eq('id', pendingId).single();
     if (pError || !pData) throw new Error(`Pending registration not found: ${pendingId}`);
@@ -525,6 +613,20 @@ async function handleApproveUser(req: VercelRequest, res: VercelResponse) {
     if (profErr) {
       console.error(`[APPROVE] Profile Map Fault:`, profErr);
       throw profErr;
+    }
+
+    // Audit: record which admin created the account for dossier display.
+    try {
+      if (reviewerId && userId) {
+        await supabaseAdmin.from('credit_transactions').insert({
+          user_id: userId,
+          amount: 0,
+          type: 'admin_grant',
+          description: `Account created by admin: ${reviewerName} (${String(reviewerId).slice(0, 8)})`
+        });
+      }
+    } catch (auditErr: any) {
+      console.warn('[APPROVE] Account-creation audit insert failed:', auditErr?.message || String(auditErr));
     }
 
     // 4. REFERRAL SYSTEM: Generate referral code for new user
@@ -631,14 +733,24 @@ async function handleCreateUser(req: VercelRequest, res: VercelResponse) {
     // 1. Identify Requester: Is this an Admin creating a user?
     const authHeader = req.headers.authorization;
     let isAdminCreation = false;
+    let reviewerId: string | null = null;
+    let reviewerName = 'Admin';
     
     if (authHeader) {
       const token = authHeader.split(' ')[1];
       const { data: { user: requester }, error: authCheckError } = await supabase.auth.getUser(token);
       if (requester && !authCheckError) {
         // Check if requester is in the admins table
-        const { data: adminCheck } = await supabase.from('admins').select('id').eq('id', requester.id).maybeSingle();
-        if (adminCheck) isAdminCreation = true;
+        const { data: adminCheck } = await supabase
+          .from('admins')
+          .select('id, full_name')
+          .eq('id', requester.id)
+          .maybeSingle();
+        if (adminCheck?.id) {
+          isAdminCreation = true;
+          reviewerId = adminCheck.id;
+          reviewerName = adminCheck.full_name || reviewerName;
+        }
       }
     }
 
@@ -716,6 +828,20 @@ async function handleCreateUser(req: VercelRequest, res: VercelResponse) {
         if (adminErr) throw adminErr;
       }
 
+      // Audit: record acting admin in credit_transactions for dossier display.
+      try {
+        if (reviewerId && userId) {
+          await supabase.from('credit_transactions').insert({
+            user_id: userId,
+            amount: 0,
+            type: 'admin_grant',
+            description: `Account created by admin: ${reviewerName} (${String(reviewerId).slice(0, 8)})`
+          });
+        }
+      } catch (auditErr: any) {
+        console.warn('[CREATE_USER] Admin-creation audit insert failed:', auditErr?.message || String(auditErr));
+      }
+
       return res.status(200).json({ success: true, user: { id: userId, email } });
     }
 
@@ -790,9 +916,24 @@ async function handleDeleteUser(req: VercelRequest, res: VercelResponse) {
       { name: 'admins', col: 'id' }
     ];
     await Promise.all(
-      potentialTables.map((table) =>
-        supabaseAdmin.from(table.name).delete().eq(table.col, userId).then(() => {}).catch(() => {})
-      )
+      potentialTables.map(async (table) => {
+        try {
+          const { error } = await supabaseAdmin.from(table.name).delete().eq(table.col, userId);
+          if (error) {
+            console.error('[DELETE_USER] Best-effort delete failed:', {
+              table: table.name,
+              column: table.col,
+              errorMessage: error.message || String(error),
+            });
+          }
+        } catch (err: unknown) {
+          console.error('[DELETE_USER] Best-effort delete failed:', {
+            table: table.name,
+            column: table.col,
+            errorMessage: getErrorMessage(err),
+          });
+        }
+      })
     );
     const { error: profErr } = await supabaseAdmin.from('profiles').delete().eq('id', userId);
     if (profErr) throw profErr;
@@ -854,6 +995,152 @@ async function handleRejectUser(req: VercelRequest, res: VercelResponse) {
   const { pendingId } = req.body;
   const { error } = await supabaseAdmin.from('pending_registrations').delete().eq('id', pendingId);
   if (error) return res.status(500).json({ error: error.message });
+  return res.status(200).json({ success: true });
+}
+
+async function getAdminFromToken(supabaseAdmin: any, token?: string) {
+  if (!token) return null;
+  const { data: authUser, error: authErr } = await supabaseAdmin.auth.getUser(token);
+  if (authErr || !authUser?.id) return null;
+  const { data: adminRow } = await supabaseAdmin
+    .from('admins')
+    .select('id, full_name')
+    .eq('id', authUser.id)
+    .maybeSingle();
+  if (adminRow?.id) return adminRow;
+
+  // Fallback: accept if profile has is_admin flag (for deployments where admins table isn't fully synced)
+  const { data: profileRow } = await supabaseAdmin
+    .from('profiles')
+    .select('id, full_name, is_admin')
+    .eq('id', authUser.id)
+    .maybeSingle();
+  if (profileRow?.id && profileRow?.is_admin === true) {
+    return { id: profileRow.id, full_name: profileRow.full_name };
+  }
+
+  return null;
+}
+
+async function handlePhoneChangeQueue(req: VercelRequest, res: VercelResponse) {
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return res.status(500).json({ error: 'Supabase configuration error' });
+
+  const token = req.headers.authorization?.split(' ')[1];
+  const adminRow = await getAdminFromToken(supabase, token);
+  if (!adminRow) return res.status(401).json({ error: 'Unauthorized' });
+
+  const { data: queueRows, error } = await supabase
+    .from('phone_change_requests')
+    .select('*')
+    .eq('status', 'pending')
+    .order('created_at', { ascending: false });
+
+  if (error) return res.status(500).json({ error: error.message });
+
+  const userIds = [...new Set((queueRows || []).map((r: any) => r.user_id).filter(Boolean))];
+  let profileRows: any[] = [];
+  if (userIds.length > 0) {
+    const { data: profilesData, error: profilesErr } = await supabase
+      .from('profiles')
+      .select('id, full_name, email, phone')
+      .in('id', userIds);
+    if (!profilesErr && profilesData) profileRows = profilesData;
+  }
+
+  const profileById = (profileRows || []).reduce((acc: Record<string, any>, p: any) => {
+    acc[p.id] = p;
+    return acc;
+  }, {});
+
+  const finalRows = (queueRows || []).map((r: any) => ({
+    ...r,
+    profiles: profileById[r.user_id] || null
+  }));
+
+  return res.status(200).json(finalRows);
+}
+
+async function handlePhoneChangeApprove(req: VercelRequest, res: VercelResponse) {
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return res.status(500).json({ error: 'Supabase configuration error' });
+
+  const token = req.headers.authorization?.split(' ')[1];
+  const adminRow = await getAdminFromToken(supabase, token);
+  if (!adminRow) return res.status(401).json({ error: 'Unauthorized' });
+
+  const { requestId } = req.body || {};
+  if (!requestId) return res.status(400).json({ error: 'Missing requestId' });
+
+  const { data: requestRow, error: reqErr } = await supabase
+    .from('phone_change_requests')
+    .select('id, user_id, requested_phone, status')
+    .eq('id', requestId)
+    .single();
+
+  if (reqErr || !requestRow) return res.status(404).json({ error: 'Phone change request not found' });
+  if (requestRow.status !== 'pending') return res.status(400).json({ error: 'Request is not pending' });
+
+  const normalizedPhone = String(requestRow.requested_phone || '')
+    .replace(/\s+/g, '')
+    .trim();
+
+  if (!/^\+?[0-9]{10,15}$/.test(normalizedPhone)) {
+    return res.status(400).json({ error: 'Invalid requested phone format' });
+  }
+
+  // Ensure phone isn't already assigned to another user
+  const { data: dupRow } = await supabase
+    .from('profiles')
+    .select('id')
+    .eq('phone', normalizedPhone)
+    .neq('id', requestRow.user_id)
+    .maybeSingle();
+
+  if (dupRow) return res.status(400).json({ error: 'Phone number already in use' });
+
+  const { error: profErr } = await supabase
+    .from('profiles')
+    .update({ phone: normalizedPhone })
+    .eq('id', requestRow.user_id);
+  if (profErr) return res.status(500).json({ error: profErr.message });
+
+  const { error: updateErr } = await supabase
+    .from('phone_change_requests')
+    .update({
+      status: 'approved',
+      reviewed_at: new Date().toISOString(),
+      reviewed_by: adminRow.id
+    })
+    .eq('id', requestId)
+    .eq('status', 'pending');
+
+  if (updateErr) return res.status(500).json({ error: updateErr.message });
+  return res.status(200).json({ success: true });
+}
+
+async function handlePhoneChangeReject(req: VercelRequest, res: VercelResponse) {
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return res.status(500).json({ error: 'Supabase configuration error' });
+
+  const token = req.headers.authorization?.split(' ')[1];
+  const adminRow = await getAdminFromToken(supabase, token);
+  if (!adminRow) return res.status(401).json({ error: 'Unauthorized' });
+
+  const { requestId } = req.body || {};
+  if (!requestId) return res.status(400).json({ error: 'Missing requestId' });
+
+  const { error: updateErr } = await supabase
+    .from('phone_change_requests')
+    .update({
+      status: 'rejected',
+      reviewed_at: new Date().toISOString(),
+      reviewed_by: adminRow.id
+    })
+    .eq('id', requestId)
+    .eq('status', 'pending');
+
+  if (updateErr) return res.status(500).json({ error: updateErr.message });
   return res.status(200).json({ success: true });
 }
 
@@ -965,7 +1252,12 @@ async function handleUploadVerification(req: VercelRequest, res: VercelResponse)
       auth = oauth2Client;
     } else {
       const creds = safeAuthParse(googleCredsRaw);
-      auth = new google.auth.JWT({ email: creds.client_email, key: creds.private_key.replace(/\\n/g, '\n'), scopes: ['https://www.googleapis.com/auth/drive.file'] });
+      const email = creds?.client_email != null ? String(creds.client_email) : '';
+      const pk = creds?.private_key != null ? String(creds.private_key).replace(/\\n/g, '\n') : '';
+      if (!email || !pk) {
+        return res.status(500).json({ error: 'Invalid GOOGLE_SERVICE_ACCOUNT_KEY (missing client_email or private_key).' });
+      }
+      auth = new google.auth.JWT({ email, key: pk, scopes: ['https://www.googleapis.com/auth/drive.file'] });
       await auth.authorize();
     }
     const drive = google.drive({ version: 'v3', auth });
@@ -1051,9 +1343,14 @@ async function handleResolveVerificationDoc(req: VercelRequest, res: VercelRespo
       auth = oauth2Client;
     } else {
       const creds = safeAuthParse(googleCredsRaw);
+      const email = creds?.client_email != null ? String(creds.client_email) : '';
+      const pk = creds?.private_key != null ? String(creds.private_key).replace(/\\n/g, '\n') : '';
+      if (!email || !pk) {
+        return res.status(500).json({ success: false, error: 'INVALID_GOOGLE_SERVICE_ACCOUNT_KEY' });
+      }
       auth = new google.auth.JWT({
-        email: creds.client_email,
-        key: creds.private_key.replace(/\\n/g, '\n'),
+        email,
+        key: pk,
         scopes: ['https://www.googleapis.com/auth/drive.readonly']
       });
       await auth.authorize();
@@ -1165,10 +1462,45 @@ async function handleUnbindingRequest(req: VercelRequest, res: VercelResponse) {
   } catch (err: any) { return res.status(400).json({ error: err.message }); }
 }
 
+// ─── AUTH HARDENING: OTP RATE LIMIT (Vercel parity with local server) ─────
+const otpLimitMap = new Map<string, { count: number; expiresAt: number }>();
+
+function checkOtpRateLimit(key: string, limit: number, windowSeconds: number) {
+  const now = Date.now();
+  // Cleanup expired entries opportunistically
+  for (const [k, record] of otpLimitMap.entries()) {
+    if (now > record.expiresAt) otpLimitMap.delete(k);
+  }
+
+  const record = otpLimitMap.get(key);
+  if (!record || now > record.expiresAt) {
+    otpLimitMap.set(key, { count: 1, expiresAt: now + windowSeconds * 1000 });
+    return false;
+  }
+
+  record.count += 1;
+  return record.count > limit;
+}
+
 async function handleOtpSend(req: VercelRequest, res: VercelResponse) {
   const { email } = req.body;
   const supabase = getSupabaseAdmin();
   if (!supabase) return res.status(500).json({ error: 'Supabase configuration error' });
+
+  const clientIp = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown')
+    .split(',')[0]
+    .trim();
+  const limitKey = `otp_limit:${String(email || '').trim().toLowerCase()}_${clientIp}`;
+
+  // HARDENED RATE LIMITING: 3 attempts per minute
+  const isLimited = checkOtpRateLimit(limitKey, 3, 60);
+  if (isLimited) {
+    return res.status(429).json({
+      error: 'RATE_LIMIT_EXCEEDED',
+      message: 'Security Protocol: Too many OTP requests. Please wait 60 seconds.',
+    });
+  }
+
   const { error } = await supabase.auth.signInWithOtp({ email, options: { shouldCreateUser: false } });
   if (error) return res.status(500).json({ error: error.message });
   return res.status(200).json({ success: true });
@@ -1322,6 +1654,19 @@ async function handleCreateOrder(req: VercelRequest, res: VercelResponse) {
   
   if (!user) return res.status(401).json({ error: 'Unauthorized' });
 
+  // SECURITY GATE: block payments until OTP/MFA is fully verified
+  const { data: profileRow, error: profileErr } = await supabase
+    .from('profiles')
+    .select('pending_mfa,status')
+    .eq('id', user.id)
+    .maybeSingle();
+  if (profileErr || !profileRow) {
+    return res.status(403).json({ error: 'Forbidden: Profile not available' });
+  }
+  if (profileRow.pending_mfa === true || profileRow.status !== 'active') {
+    return res.status(403).json({ error: 'Forbidden: OTP not verified' });
+  }
+
   try {
     const order = await instance.orders.create({ amount: Math.round(Number(amount) * 100), currency, receipt });
     
@@ -1352,6 +1697,18 @@ async function handleVerifyPayment(req: VercelRequest, res: VercelResponse) {
   const { data: { user } } = await supabase.auth.getUser(token!);
   if (!user) return res.status(401).json({ error: 'Unauthorized' });
   try {
+    // SECURITY GATE: block crediting until OTP/MFA is fully verified
+    const { data: profileRow, error: profileErr } = await supabase
+      .from('profiles')
+      .select('pending_mfa,status')
+      .eq('id', user.id)
+      .maybeSingle();
+    if (profileErr || !profileRow) {
+      return res.status(403).json({ error: 'Forbidden: Profile not available' });
+    }
+    if (profileRow.pending_mfa === true || profileRow.status !== 'active') {
+      return res.status(403).json({ error: 'Forbidden: OTP not verified' });
+    }
     if (plan.credits) await supabase.rpc('add_credits', { p_user_id: user.id, p_amount: plan.credits });
     else if (plan.monthlyCredits) await supabase.rpc('activate_subscription', { p_user_id: user.id, p_level: plan.level, p_bonus_credits: plan.monthlyCredits });
     
@@ -1613,6 +1970,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (isPath('/api/admin/list-subjects')) return handleListSubjects(req, res);
   if (isPath('/api/admin/pending-users')) return handlePendingUsers(req, res);
   if (isPath('/api/admin/reject-user')) return handleRejectUser(req, res);
+  if (isPath('/api/admin/phone-change-queue')) return handlePhoneChangeQueue(req, res);
+  if (isPath('/api/admin/phone-change-approve')) return handlePhoneChangeApprove(req, res);
+  if (isPath('/api/admin/phone-change-reject')) return handlePhoneChangeReject(req, res);
   if (isPath('/api/admin/reports-stats')) return handleReportsStats(req, res);
   if (isPath('/api/admin/system-logs')) return handleSystemLogs(req, res);
   if (isPath('/api/admin/upload-verification')) return handleUploadVerification(req, res);

@@ -525,15 +525,24 @@ const UserDossier = () => {
                      <tr key={i} className="group hover:bg-white/[0.02] transition-all">
                         <td className="py-5 text-[11px] font-mono text-white/60">{new Date(t.created_at).toLocaleString()}</td>
                         <td className="py-5">
-                           <span className={`px-2 py-1 rounded-lg text-[8px] font-black uppercase border ${
-                              t.type === 'credit' ? 'bg-success/10 text-success border-success/20' : 'bg-destructive/10 text-destructive border-destructive/20'
-                           }`}>
-                              {t.type}
-                           </span>
+                          {(() => {
+                            const isCredit = t.type === 'credit' || t.type === 'admin_grant';
+                            return (
+                              <span
+                                className={`px-2 py-1 rounded-lg text-[8px] font-black uppercase border ${
+                                  isCredit
+                                    ? 'bg-success/10 text-success border-success/20'
+                                    : 'bg-destructive/10 text-destructive border-destructive/20'
+                                }`}
+                              >
+                                {t.type}
+                              </span>
+                            );
+                          })()}
                         </td>
                         <td className="py-5 text-xs text-white/80">{t.description}</td>
-                        <td className={`py-5 text-right font-black text-sm ${t.type === 'credit' ? 'text-success' : 'text-destructive'}`}>
-                           {t.type === 'credit' ? '+' : '-'} ₹{t.amount}
+                        <td className={`py-5 text-right font-black text-sm ${t.type === 'credit' || t.type === 'admin_grant' ? 'text-success' : 'text-destructive'}`}>
+                          {t.type === 'credit' || t.type === 'admin_grant' ? '+' : '-'} ₹{t.amount}
                         </td>
                      </tr>
                   ))}

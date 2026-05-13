@@ -1,4 +1,5 @@
 import { useAppRefresh } from '@/hooks/useAppRefresh';
+import { useAuth } from "@/contexts/AuthContext";
 import { useState, useEffect } from "react";
 import { Search, Wallet, Plus, Minus, History, Gift, CreditCard, Zap, Settings, Trash2, Edit3, Sparkles, Loader2, X, Database, RefreshCw } from "lucide-react";
 import { 
@@ -30,7 +31,7 @@ const initialCoupons = [
 const CreditManagement = () => {
   const lastRefreshed = useAppRefresh();
 
-
+  const { profile: adminProfile } = useAuth();
   const [activeTab, setActiveTab] = useState<'users' | 'plans' | 'coupons'>('users');
   const [profiles, setProfiles] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -81,11 +82,14 @@ const CreditManagement = () => {
 
   const handleAdjustCredits = async (userId: string, amount: number, description: string = "Manual adjustment by admin") => {
     try {
+      const adminTag = adminProfile
+        ? `${description} • by ${adminProfile.full_name} (${String(adminProfile.id).slice(0, 8)})`
+        : description;
       // Use RPC for atomic update and negative balance protection
       const { data: newBalance, error } = await supabase.rpc('adjust_credits', {
         target_user_id: userId,
         delta: amount,
-        audit_description: description
+        audit_description: adminTag
       });
 
       if (error) throw error;
