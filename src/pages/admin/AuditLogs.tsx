@@ -1,6 +1,6 @@
 import { useAppRefresh } from '@/hooks/useAppRefresh';
 import { useState, useEffect, useMemo } from "react";
-import { FileText, Search, User, LogIn, AlertTriangle, Key, Loader2, CheckCircle, XCircle, Database, Shield, Globe, Clock, ArrowUpRight, Activity, Zap, SlidersHorizontal, X } from "lucide-react";
+import { FileText, Search, User, LogIn, AlertTriangle, Key, Loader2, CheckCircle, XCircle, Database, Shield, Globe, Clock, ArrowUpRight, Activity, Zap, SlidersHorizontal, X, HelpCircle } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { motion } from "framer-motion";
 import { useQuery } from "@tanstack/react-query";
@@ -46,6 +46,10 @@ interface TransformedLog {
 
 const iconMap = { search: Search, login: LogIn, alert: AlertTriangle, api: Key };
 
+const AUDIT_PAGE_SIZE = 100;
+const SEARCH_HELP =
+  "Protocol, unit, role, tactical / query, MAC, IP, status, YYYY-MM-DD… (multi-word = all terms must match).";
+
 const AuditLogs = () => {
   const lastRefreshed = useAppRefresh();
 
@@ -56,15 +60,18 @@ const AuditLogs = () => {
   const [statusFilter, setStatusFilter] = useState<"all" | "success" | "failed">("all");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
+  const [auditPage, setAuditPage] = useState(0);
 
   const { data: logsData, isLoading: loading, error: queryError } = useQuery({
-    queryKey: ['audit-logs'],
+    queryKey: ['audit-logs', auditPage],
     queryFn: async () => {
+      const from = auditPage * AUDIT_PAGE_SIZE;
+      const to = from + AUDIT_PAGE_SIZE - 1;
       const { data, error } = await supabase
         .from('search_history')
         .select('id, user_id, module, query, mac_address, ip_address, created_at, status, result_summary')
         .order('created_at', { ascending: false })
-        .limit(500);
+        .range(from, to);
 
       if (error) throw error;
 
@@ -109,7 +116,15 @@ const AuditLogs = () => {
   const liveLogs = logsData || [];
   const error = (queryError as any)?.message || null;
 
+  const dateRangeInvalid = useMemo(() => {
+    if (!dateFrom || !dateTo) return false;
+    const fromT = new Date(`${dateFrom}T00:00:00.000Z`).getTime();
+    const toT = new Date(`${dateTo}T23:59:59.999Z`).getTime();
+    return !Number.isNaN(fromT) && !Number.isNaN(toT) && fromT > toT;
+  }, [dateFrom, dateTo]);
+
   const filteredLogs = useMemo(() => {
+    if (dateRangeInvalid) return [];
     return liveLogs.filter((l) => {
       if (statusFilter !== "all" && l.status !== statusFilter) return false;
 
@@ -117,11 +132,11 @@ const AuditLogs = () => {
         const t = new Date(l.created_iso).getTime();
         if (Number.isNaN(t)) return false;
         if (dateFrom) {
-          const fromT = new Date(dateFrom + "T00:00:00").getTime();
+          const fromT = new Date(`${dateFrom}T00:00:00.000Z`).getTime();
           if (t < fromT) return false;
         }
         if (dateTo) {
-          const toT = new Date(dateTo + "T23:59:59.999").getTime();
+          const toT = new Date(`${dateTo}T23:59:59.999Z`).getTime();
           if (t > toT) return false;
         }
       }
@@ -153,7 +168,7 @@ const AuditLogs = () => {
       const tokens = q.split(/\s+/).filter(Boolean);
       return tokens.every((tok) => haystack.includes(tok));
     });
-  }, [liveLogs, auditSearch, statusFilter, dateFrom, dateTo]);
+  }, [liveLogs, auditSearch, statusFilter, dateFrom, dateTo, dateRangeInvalid]);
 
   const syncCode = useMemo(() => Math.random().toString(36).substring(7).toUpperCase(), []);
   
@@ -277,15 +292,28 @@ const AuditLogs = () => {
             <label className="text-[8px] font-black uppercase tracking-[0.25em] text-muted-foreground flex items-center gap-2 mb-2">
               <SlidersHorizontal className="w-3 h-3 text-indigo-400" /> Advanced matrix search
             </label>
+            <span id="audit-search-help-desc" className="sr-only">
+              {SEARCH_HELP}
+            </span>
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
               <input
                 type="text"
                 value={auditSearch}
                 onChange={(e) => setAuditSearch(e.target.value)}
-                placeholder="Protocol, unit, role, tactical / query, MAC, IP, status, YYYY-MM-DD… (multi-word = all must match)"
-                className="w-full bg-black/40 border border-white/10 rounded-xl pl-10 pr-10 py-2.5 text-[11px] font-mono text-white placeholder:text-muted-foreground/40 outline-none focus:border-indigo-500/40 focus:ring-1 focus:ring-indigo-500/20"
+                placeholder="Protocol, unit, IP, MAC, status, date…"
+                className={`w-full bg-black/40 border border-white/10 rounded-xl pl-10 py-2.5 text-[11px] font-mono text-white placeholder:text-muted-foreground/40 outline-none focus:border-indigo-500/40 focus:ring-1 focus:ring-indigo-500/20 ${auditSearch ? "pr-[4.5rem]" : "pr-10"}`}
+                aria-describedby="audit-search-help-desc"
               />
+              <button
+                type="button"
+                id="audit-search-help"
+                title={SEARCH_HELP}
+                aria-label="Search syntax help"
+                className={`absolute top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-muted-foreground hover:text-white hover:bg-white/10 ${auditSearch ? "right-9" : "right-2"}`}
+              >
+                <HelpCircle className="w-3.5 h-3.5" />
+              </button>
               {auditSearch ? (
                 <button
                   type="button"
@@ -316,6 +344,7 @@ const AuditLogs = () => {
               <input
                 type="date"
                 value={dateFrom}
+                max={dateTo || undefined}
                 onChange={(e) => setDateFrom(e.target.value)}
                 className="bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-[10px] font-mono text-white outline-none focus:border-indigo-500/40 w-full min-w-[140px]"
               />
@@ -325,22 +354,50 @@ const AuditLogs = () => {
               <input
                 type="date"
                 value={dateTo}
+                min={dateFrom || undefined}
                 onChange={(e) => setDateTo(e.target.value)}
                 className="bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-[10px] font-mono text-white outline-none focus:border-indigo-500/40 w-full min-w-[140px]"
               />
             </div>
             <button
               type="button"
-              onClick={() => { setAuditSearch(""); setStatusFilter("all"); setDateFrom(""); setDateTo(""); }}
+              onClick={() => { setAuditSearch(""); setStatusFilter("all"); setDateFrom(""); setDateTo(""); setAuditPage(0); }}
               className="self-end md:self-auto mt-auto px-4 py-2 rounded-xl border border-white/10 text-[9px] font-black uppercase tracking-widest text-muted-foreground hover:text-white hover:bg-white/5 transition-colors"
             >
               Reset filters
             </button>
           </div>
         </div>
-        <p className="text-[8px] text-muted-foreground/70 font-mono">
-          Matching rows: <span className="text-indigo-300">{filteredLogs.length}</span> / {liveLogs.length}
+        <p className="text-[8px] text-muted-foreground/70 font-mono flex flex-wrap items-center gap-3">
+          <span>
+            Matching rows: <span className="text-indigo-300">{filteredLogs.length}</span> / {liveLogs.length}
+            {dateRangeInvalid ? (
+              <span className="text-rose-400 ml-2">(invalid date range)</span>
+            ) : null}
+          </span>
+          <span className="text-muted-foreground/50">
+            Dates use UTC day boundaries (stored timestamps compared as UTC).
+          </span>
         </p>
+        <div className="flex items-center gap-2 mt-2">
+          <button
+            type="button"
+            disabled={auditPage <= 0 || loading}
+            onClick={() => setAuditPage((p) => Math.max(0, p - 1))}
+            className="px-3 py-1.5 rounded-lg border border-white/10 text-[9px] font-black uppercase tracking-widest text-muted-foreground hover:text-white disabled:opacity-40"
+          >
+            Previous page
+          </button>
+          <span className="text-[9px] font-mono text-muted-foreground">Page {auditPage + 1}</span>
+          <button
+            type="button"
+            disabled={loading || (liveLogs.length < AUDIT_PAGE_SIZE)}
+            onClick={() => setAuditPage((p) => p + 1)}
+            className="px-3 py-1.5 rounded-lg border border-white/10 text-[9px] font-black uppercase tracking-widest text-muted-foreground hover:text-white disabled:opacity-40"
+          >
+            Next page
+          </button>
+        </div>
       </div>
 
       <div className="glass-panel overflow-hidden border border-white/[0.03] shadow-2xl bg-black/20 mx-2">

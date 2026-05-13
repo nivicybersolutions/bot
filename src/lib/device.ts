@@ -55,11 +55,16 @@ export const getHardwareId = async (): Promise<string> => {
       if (legacy) {
         existing = legacy;
         localStorage.setItem(STABLE_WEB_KEY, legacy);
+        localStorage.removeItem(LEGACY_WEB_KEY);
       }
     }
     if (!existing && crypto?.subtle) {
-      existing = await createStableWebHardwareId();
-      localStorage.setItem(STABLE_WEB_KEY, existing);
+      try {
+        existing = await createStableWebHardwareId();
+        localStorage.setItem(STABLE_WEB_KEY, existing);
+      } catch (e) {
+        console.warn('[DEVICE] Stable web hardware id generation failed, using entropy fallback:', e);
+      }
     }
     if (!existing) {
       const entropy = Math.random().toString(36).substring(2, 15);
@@ -73,8 +78,11 @@ export const getHardwareId = async (): Promise<string> => {
 };
 
 export const clearHardwareId = (): void => {
-  if (typeof window !== 'undefined') {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
     localStorage.removeItem(STABLE_WEB_KEY);
     localStorage.removeItem(LEGACY_WEB_KEY);
+  } catch {
+    /* storage disabled or quota */
   }
 };

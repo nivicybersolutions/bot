@@ -17,7 +17,7 @@ import { ButtonLoader } from "@/components/ui/CyberLoader";
 const SubModuleLaunch = () => {
   const { category, moduleId } = useParams();
   const navigate = useNavigate();
-  const { user, profile, refreshProfile, optimisticUpdateCredits } = useAuth();
+  const { user, profile, refreshProfile, optimisticUpdateCredits, session } = useAuth();
   const level = profile?.level ?? 1;
   const userBalance = profile?.credits ?? 100;
 
@@ -265,7 +265,10 @@ const SubModuleLaunch = () => {
 
           response = await fetch('/api/execute', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 
+              'Content-Type': 'application/json',
+              ...(session?.access_token ? { 'Authorization': `Bearer ${session.access_token}` } : {})
+            },
             body: JSON.stringify({ 
               nodeId: node.id, 
               input: query.trim(),
