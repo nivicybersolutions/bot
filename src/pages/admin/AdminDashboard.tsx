@@ -250,9 +250,9 @@ const AdminDashboard = () => {
 
       // Real User Level Distribution
       const levels: Record<string, { name: string; color: string; count: number }> = {
-        '1': { name: 'Field Agent (L1)', color: '#6c63ff', count: 0 },
-        '2': { name: 'Special Officer (L2)', color: '#B0E4CC', count: 0 },
-        '3': { name: 'Master Admin (L3)', color: '#f59e0b', count: 0 }
+        '1': { name: 'L1 - Member', color: '#6c63ff', count: 0 },
+        '2': { name: 'L2 - Specialist', color: '#B0E4CC', count: 0 },
+        '3': { name: 'L3 - Forensic', color: '#f59e0b', count: 0 }
       };
       levelData?.forEach(p => {
         const lvl = String(p.level || 1);
@@ -442,7 +442,7 @@ const AdminDashboard = () => {
                     <div className="space-y-2">
                       <p className="text-sm md:text-base font-black text-foreground uppercase tracking-widest leading-none">{profile?.full_name || "Master Admin"}</p>
                       <div className="flex flex-wrap items-center gap-2 md:gap-4">
-                        <span className="text-[8px] md:text-[10px] font-black text-primary uppercase tracking-[0.2em] px-2 md:px-3 py-1 rounded-full bg-primary/10 border border-primary/20 whitespace-nowrap">L3 • Master Admin</span>
+                        <span className="text-[8px] md:text-[10px] font-black text-primary uppercase tracking-[0.2em] px-2 md:px-3 py-1 rounded-full bg-primary/10 border border-primary/20 whitespace-nowrap">{profile?.is_admin ? `Admin + ${getRoleFromLevel(profile?.level)}` : getRoleFromLevel(profile?.level)}</span>
                         <div className="flex items-center gap-1.5">
                            <div className="w-1 h-1 rounded-full bg-primary/40" />
                            <span className="text-[8px] md:text-[10px] text-muted-foreground font-black uppercase tracking-widest">{profile?.phone || "No phone set"}</span>

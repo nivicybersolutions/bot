@@ -1000,7 +1000,7 @@ async function handleRejectUser(req: VercelRequest, res: VercelResponse) {
 
 async function getAdminFromToken(supabaseAdmin: any, token?: string) {
   if (!token) return null;
-  const { data: authUser, error: authErr } = await supabaseAdmin.auth.getUser(token);
+  const { data: { user: authUser }, error: authErr } = await supabaseAdmin.auth.getUser(token);
   if (authErr || !authUser?.id) return null;
   const { data: adminRow } = await supabaseAdmin
     .from('admins')
