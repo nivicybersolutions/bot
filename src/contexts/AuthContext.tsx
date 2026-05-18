@@ -434,7 +434,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     awaitingCaptchaAfterPasswordRef.current = false;
-    await sendLoginOtpInternal(null);
+    await sendLoginOtpInternal(captchaToken);
     console.log("[AUTH] Handshake Step: OTP_SENT. Awaiting verification.");
   };
 
