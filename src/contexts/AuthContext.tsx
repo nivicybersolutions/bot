@@ -3,6 +3,48 @@ import { supabase, purgeAuthStorage } from "@/lib/supabase";
 import { User, Session } from "@supabase/supabase-js";
 import { useNavigate } from "react-router-dom";
 import { getHardwareId } from "@/lib/device";
+import { sendOtpChallenge, completeMfaVerification, recordOtpFailure } from "@/lib/auth-api";
+
+/** Map pre-login API errors to safe user-facing text (no device IDs or internal wording). */
+function mapPreLoginFailureMessage(
+  preBody: { error?: string; message?: string },
+  httpStatus: number
+): string {
+  const code = String(preBody.error || "").trim();
+  switch (code) {
+    case "NODE_MISMATCH":
+    case "HARDWARE_BLOCKED":
+      return "This device is not recognized for your account. Use your usual device or contact support.";
+    case "DEVICE_REQUIRED":
+      return "We could not verify this browser. Refresh the page and try again.";
+    case "IDENTITY_PENDING_APPROVAL":
+      return preBody.message || "Your registration is still pending approval.";
+    case "IDENT_NOT_FOUND":
+      return "No account found for this email.";
+    case "IDENTITY_INACTIVE":
+      return "This account cannot sign in. Contact support.";
+    case "DB_HANDSHAKE_FAILED":
+    case "SYSTEM_FAULT":
+      return "A server error occurred. Please try again in a few minutes.";
+    default:
+      if (httpStatus === 401)
+        return "Sign-in was blocked for security reasons.";
+      if (httpStatus === 403)
+        return "Access denied. Check your account status or registration status.";
+      if (httpStatus === 404)
+        return "No account found for this email.";
+      if (httpStatus >= 500)
+        return "Something went wrong. Please try again later.";
+      return "Sign-in check failed. Please try again.";
+  }
+}
+
+function isTurnstileConfigured(): boolean {
+  return !!(
+    import.meta.env.VITE_TURNSTILE_SITE_KEY ||
+    import.meta.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY
+  );
+}
 
 /** Brief pause after OTP verification so the Supabase session propagates before DB calls (avoids race with listeners). */
 const PROPAGATION_DELAY_MS = 150;
@@ -29,7 +71,7 @@ export interface DatabaseProfile {
   pending_mfa: boolean;
 }
 
-export type AuthStep = 'idle' | 'pre_check' | 'credentials' | 'otp_sent' | 'otp_verify' | 'complete' | 'error';
+export type AuthStep = 'idle' | 'pre_check' | 'credentials' | 'await_captcha' | 'otp_sent' | 'otp_verify' | 'complete' | 'error';
 
 interface AuthContextValue {
   session:      Session | null;
@@ -42,7 +84,10 @@ interface AuthContextValue {
   handshakeComplete: boolean;
   error:        string | null;
   idleWarning:  boolean;
-  login:        (identifier: string, password: string) => Promise<void>;
+  /** Password + device check only; if Turnstile is configured, call `sendLoginOtp` after CAPTCHA. */
+  loginThroughPassword: (identifier: string, password: string) => Promise<void>;
+  /** Send email OTP (requires prior `loginThroughPassword`); pass Turnstile token when enabled. */
+  sendLoginOtp: (captchaToken?: string | null) => Promise<void>;
   verifyOtp:    (code: string) => Promise<void>;
   logout:       () => Promise<void>;
   abortHandshake: () => Promise<void>;
@@ -72,6 +117,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const handshakeActive = useRef<boolean>(false);
   const handshakeCompleteRef = useRef<boolean>(false);
   const authStepRef = useRef<AuthStep>('idle');
+  /** When true, user passed password but must complete Turnstile before OTP is sent. */
+  const awaitingCaptchaAfterPasswordRef = useRef(false);
 
   // --- Helpers ---
   const getOtpEmail = (): string => {
@@ -120,6 +167,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         if (event === 'SIGNED_OUT') {
           console.log("[AUTH_TRACE] Global Sign Out Detected.");
+          awaitingCaptchaAfterPasswordRef.current = false;
           setSession(null); setUser(null); setProfile(null);
           setPendingMfa(false); setAuthStep('idle');
           setHandshakeComplete(false);
@@ -144,6 +192,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
             if (profileCheck?.pending_mfa === true) {
               console.warn("[AUTH_TRACE] Stale verification session detected on refresh. Terminating for safety.");
+              awaitingCaptchaAfterPasswordRef.current = false;
               await supabase.auth.signOut();
               purgeAuthStorage();
               sessionStorage.removeItem('cc_otp_email');
@@ -205,11 +254,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               // If DB says MFA is pending, but we already have a handshake completion ref,
               // we trust the local ref (likely a race condition with DB propagation).
               if (profileData.pending_mfa === true && !handshakeCompleteRef.current) {
-                console.log("[AUTH_TRACE] Listener - MFA required per database. Step: otp_sent.");
-                setAuthStep('otp_sent');
-                setPendingMfa(true);
-                setHandshakeComplete(false);
-                targetStep = 'otp_sent';
+                if (awaitingCaptchaAfterPasswordRef.current) {
+                  console.log("[AUTH_TRACE] Listener - MFA pending; waiting for CAPTCHA before OTP.");
+                  setAuthStep('await_captcha');
+                  setPendingMfa(true);
+                  setHandshakeComplete(false);
+                  targetStep = 'await_captcha';
+                } else {
+                  console.log("[AUTH_TRACE] Listener - MFA required per database. Step: otp_sent.");
+                  setAuthStep('otp_sent');
+                  setPendingMfa(true);
+                  setHandshakeComplete(false);
+                  targetStep = 'otp_sent';
+                }
               } else {
                 console.log("[AUTH_TRACE] Listener - Authorization Validated. Session Complete.");
                 setAuthStep('complete');
@@ -251,42 +308,55 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => subscription.unsubscribe();
   }, []);
 
-  // --- Login Logic ---
-  const login = async (identifier: string, password: string) => {
+  // --- Login: password first, then CAPTCHA (if enabled), then OTP ---
+  const sendLoginOtpInternal = async (captchaToken?: string | null) => {
+    const email = getOtpEmail();
+    if (!email) {
+      throw new Error("IDENT_RESOLVE_FAULT: No email identity found for verification.");
+    }
+    console.log("[AUTH_TRACE] Dispatching Security Challenge to:", email);
+    await sendOtpChallenge(email, captchaToken);
+    await new Promise((r) => setTimeout(r, 500));
+    awaitingCaptchaAfterPasswordRef.current = false;
+    setAuthStep("otp_sent");
+  };
+
+  const loginThroughPassword = async (identifier: string, password: string) => {
     setError(null);
     setStepLoading(true);
-    setAuthStep('pre_check');
-    handshakeActive.current = true; // Lock the listener
+    setAuthStep("pre_check");
+    handshakeActive.current = true;
+    awaitingCaptchaAfterPasswordRef.current = false;
 
     const cleanIdentifier = identifier.trim();
 
     try {
       console.log("[AUTH] Phase 1: Pre-check Identification:", cleanIdentifier);
-      const { data, error: preErr } = await supabase
-        .rpc('get_profile_precheck', { search_email: cleanIdentifier });
+      const { data, error: preErr } = await supabase.rpc("get_profile_precheck", {
+        search_email: cleanIdentifier,
+      });
 
       if (preErr) {
         console.error("[AUTH] Pre-check RPC Error:", preErr);
-        throw new Error(preErr.message);
+        throw new Error("We could not verify your account. Try again or contact support.");
       }
-      
+
       const profileData = data?.[0];
 
       if (!profileData) {
         console.warn("[AUTH] Identifier not found in database.");
-        throw new Error('IDENT_NOT_FOUND');
+        throw new Error("No account found for this email.");
       }
-      if (profileData.status === 'blocked') {
+      if (profileData.status === "blocked") {
         console.warn("[AUTH] Identifier is blocked.");
-        throw new Error('IDENT_BLOCKED');
+        throw new Error("This account cannot sign in. Contact support.");
       }
 
-      // Hardware binding gate: all non-admin subjects must pass server-side device check before password step.
       const deviceId = await getHardwareId();
       const preRes = await fetch("/api/auth/pre-login-check", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: profileData.email, deviceId })
+        body: JSON.stringify({ email: profileData.email, deviceId }),
       });
       let preBody: { error?: string; message?: string } = {};
       try {
@@ -295,18 +365,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         preBody = {};
       }
       if (!preRes.ok) {
-        const detail = preBody.message || preBody.error || `Hardware verification failed (${preRes.status})`;
-        console.warn("[AUTH] Pre-login hardware gate failed:", preRes.status, detail);
-        throw new Error(typeof detail === "string" ? detail : "NODE_IDENTITY_FAULT");
+        console.warn("[AUTH] Pre-login gate failed:", preRes.status, preBody);
+        throw new Error(mapPreLoginFailureMessage(preBody, preRes.status));
       }
 
-      setAuthStep('credentials');
+      setAuthStep("credentials");
       otpEmailRef.current = profileData.email;
-      sessionStorage.setItem('cc_otp_email', profileData.email);
+      sessionStorage.setItem("cc_otp_email", profileData.email);
 
       console.log("[AUTH] Phase 2: Credential Validation for:", profileData.email);
       const { error: signInError } = await supabase.auth.signInWithPassword({
-        email:    profileData.email,
+        email: profileData.email,
         password: password,
       });
       if (signInError) {
@@ -314,44 +383,61 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw new Error(signInError.message);
       }
 
-      // Phase 2 Success - Mark MFA Pending atomically
       console.log("[AUTH_TRACE] Phase 3: Marking MFA Required in Database");
-      const { error: rpcError } = await supabase.rpc('set_pending_mfa', { mfa_value: true });
+      const { error: rpcError } = await supabase.rpc("set_pending_mfa", {
+        mfa_value: true,
+      });
       if (rpcError) {
         console.error("[AUTH_TRACE] MFA Flag RPC Error:", rpcError);
-        // CRITICAL: If we cannot mark MFA as pending in the database, we MUST NOT proceed
-        // as the session might be bypassable on refresh.
+        awaitingCaptchaAfterPasswordRef.current = false;
         await logout();
-        throw new Error("SECURITY_FAULT: Could not establish MFA handshake lock. Session terminated.");
-      }
-      
-      // Dispatch OTP
-      console.log("[AUTH_TRACE] Phase 4: Dispatching Security Challenge to:", profileData.email);
-      const { error: otpError } = await supabase.auth.signInWithOtp({
-        email: profileData.email,
-        options: { 
-          shouldCreateUser: false,
-        }
-      });
-      
-      if (otpError) {
-        console.error("[AUTH] Security Challenge Dispatch Failure:", otpError);
-        throw otpError;
+        throw new Error(
+          "SECURITY_FAULT: Could not establish MFA handshake lock. Session terminated."
+        );
       }
 
-      console.log("[AUTH] Handshake Step: OTP_SENT. Awaiting verification.");
-      
-      // Small delay to ensure DB consistency before releasing lock
-      await new Promise(r => setTimeout(r, 500));
-      
-      setAuthStep('otp_sent');
-      handshakeActive.current = false; // Release lock so listener can handle refreshes
-    } catch (err: any) {
+      const captchaRequired = isTurnstileConfigured();
+      if (captchaRequired) {
+        awaitingCaptchaAfterPasswordRef.current = true;
+        setAuthStep("await_captcha");
+        console.log("[AUTH_TRACE] Password OK — awaiting CAPTCHA before OTP send.");
+      } else {
+        awaitingCaptchaAfterPasswordRef.current = false;
+        await sendLoginOtpInternal(null);
+        console.log("[AUTH] Handshake Step: OTP_SENT. Awaiting verification.");
+      }
+
+      handshakeActive.current = false;
+    } catch (err: unknown) {
       console.error("[AUTH] Handshake sequence aborted:", err);
-      setError(err.message ?? 'IDENT_AUTH_FAULT');
-      setAuthStep('error');
-      handshakeActive.current = false; // Release on error
-      throw err; 
+      awaitingCaptchaAfterPasswordRef.current = false;
+      const msg =
+        err instanceof Error ? err.message : "IDENT_AUTH_FAULT";
+      setError(msg);
+      setAuthStep("error");
+      handshakeActive.current = false;
+      throw err;
+    } finally {
+      setStepLoading(false);
+      setAuthLoading(false);
+    }
+  };
+
+  const sendLoginOtp = async (captchaToken?: string | null) => {
+    setError(null);
+    setStepLoading(true);
+    handshakeActive.current = true;
+    try {
+      await sendLoginOtpInternal(captchaToken);
+      handshakeActive.current = false;
+    } catch (err: unknown) {
+      console.error("[AUTH] OTP dispatch failed:", err);
+      awaitingCaptchaAfterPasswordRef.current = true;
+      const msg = err instanceof Error ? err.message : "OTP_SEND_FAULT";
+      setError(msg);
+      setAuthStep("await_captcha");
+      handshakeActive.current = false;
+      throw err;
     } finally {
       setStepLoading(false);
       setAuthLoading(false);
@@ -383,7 +469,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       
       if (error) {
         console.error("[AUTH_TRACE] verifyOtp - Security Code Rejected:", error);
-        
+        try {
+          await recordOtpFailure(
+            error.message?.toLowerCase().includes('expired') ? 'expired' : 'invalid'
+          );
+        } catch {
+          /* server lockout best-effort */
+        }
+
         // Handle Token Expiry/Invalidity (403 or specific messages)
         if (error.message.includes('expired') || error.message.includes('invalid') || error.status === 403) {
           console.warn("[AUTH_TRACE] verifyOtp - Token critical failure. Forcing full reset.");
@@ -422,21 +515,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw new Error("IDENT_RESOLVE_FAULT: Identity lost after verification.");
       }
 
-      console.log("[AUTH_TRACE] verifyOtp - Proceeding to clear MFA flag via direct update.");
-      
-      // SUCCESS — clear MFA flag in DB via direct update (bypassing RPC for reliability)
-      const updateStartTime = performance.now();
-      const { error: mfaClearError } = await supabase
-        .from('profiles')
-        .update({ pending_mfa: false })
-        .eq('id', userToUse.id);
-        
-      console.log(`[AUTH_TRACE] verifyOtp - Profile update finished in ${Math.round(performance.now() - updateStartTime)}ms`);
-      
-      if (mfaClearError) {
-        console.error("[AUTH_TRACE] verifyOtp - MFA Clear Update Error:", mfaClearError);
-        // We continue anyway if the session is verified, but log the warning
-      }
+      // SUCCESS — clear MFA via server RPC only (client cannot set pending_mfa=false)
+      console.log("[AUTH_TRACE] verifyOtp - Finalizing MFA via server...");
+      await completeMfaVerification();
 
       console.log("[AUTH_TRACE] verifyOtp - Syncing final profile for:", userToUse.id);
       let finalProfile: DatabaseProfile | null = null;
@@ -548,6 +629,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // to ensure the UI doesn't hang in an inconsistent state.
     } finally {
       purgeAuthStorage();
+      awaitingCaptchaAfterPasswordRef.current = false;
       setHandshakeComplete(false);
       setSession(null); 
       setUser(null); 
@@ -640,7 +722,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return (
     <AuthContext.Provider value={{
       session, user, profile, authLoading, stepLoading, pendingMfa, authStep, handshakeComplete, error, idleWarning,
-      login, verifyOtp, logout, abortHandshake, signUp, refreshProfile, optimisticUpdateCredits
+      loginThroughPassword, sendLoginOtp, verifyOtp, logout, abortHandshake, signUp, refreshProfile, optimisticUpdateCredits
     }}>
       {children}
     </AuthContext.Provider>

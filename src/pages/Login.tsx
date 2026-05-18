@@ -7,9 +7,14 @@ import { useAuth, UserRole } from "@/contexts/AuthContext";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
 import GlobalBackground from "@/components/GlobalBackground";
-import { getHardwareId } from "@/lib/device";
 import logo from "@/assets/logo.png";
 import TacticalLoadingScreen from "@/components/TacticalLoadingScreen";
+import {
+  TurnstileCaptcha,
+  type TurnstileCaptchaHandle,
+} from "@/components/security/TurnstileCaptcha";
+import { sendOtpChallenge } from "@/lib/auth-api";
+import { getTurnstileSiteKey } from "@/lib/env";
 
 type AuthMode = "login" | "register" | "forgot" | "reset";
 
@@ -22,8 +27,8 @@ const Login = () => {
   const [isAborting, setIsAborting] = useState(false); // Lock for abort flow
   const navigate = useNavigate();
   const { 
-    login,
-    signUp,
+    loginThroughPassword,
+    sendLoginOtp,
     user,
     profile,
     logout,
@@ -36,6 +41,7 @@ const Login = () => {
     pendingMfa
   } = useAuth();
   const loginFormRef = useRef<HTMLFormElement>(null);
+  const turnstileRef = useRef<TurnstileCaptchaHandle>(null);
 
   // Shared States
   const [email, setEmail] = useState("");
@@ -49,6 +55,9 @@ const Login = () => {
   const [lockoutCountdown, setLockoutCountdown] = useState<string>("05:00");
   const [credentialError, setCredentialError] = useState<string | null>(null);
   const [otpError, setOtpError] = useState<string | null>(null);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaLoading, setCaptchaLoading] = useState(false);
+  const turnstileRequired = !!getTurnstileSiteKey();
 
   // Register Specific States
   const [fullName, setFullName] = useState("");
@@ -56,7 +65,6 @@ const Login = () => {
   const [role, setRole] = useState<UserRole>("student");
   const [ncsId, setNcsId] = useState("");
   const [idProof, setIdProof] = useState<File | null>(null);
-  const [nodeId, setNodeId] = useState<string>("");
   const [loginError, setLoginError] = useState<{ title: string; message: string } | null>(null);
   const [hasAcceptedTerms, setHasAcceptedTerms] = useState(false);
   const [referralCode, setReferralCode] = useState("");
@@ -68,8 +76,6 @@ const Login = () => {
   const registerSubmitLock = useRef(false);
 
   useEffect(() => {
-    getHardwareId().then(setNodeId);
-    
     // Check for recovery mode in URL
     const searchParams = new URLSearchParams(window.location.search);
     if (searchParams.get("mode") === "reset" || window.location.hash.includes("type=recovery")) {
@@ -98,9 +104,16 @@ const Login = () => {
 
   // THE ONLY navigation useEffect in this file
   useEffect(() => {
-    if (authLoading)                          return; // wait for auth to resolve
-    if (!user)                                return; // no session — stay on login
-    
+    if (authLoading)                          return;
+    if (!user)                                return;
+    if (authStep === 'error') return;
+
+    // Password verified — show CAPTCHA next, not the OTP screen yet
+    if (authStep === 'await_captcha') {
+      setIsOtpMode(false);
+      return;
+    }
+
     // 🛡️ CRITICAL: If the handshake hit an error (like rate limit), stay on current mode
     // to allow the user to see the error and retry.
     if (authStep === 'error') return;
@@ -179,12 +192,12 @@ const Login = () => {
       toast.error(`Wait ${Math.ceil(60 - secondsSinceLast)}s before requesting another OTP`);
       return;
     }
+    if (turnstileRequired && !captchaToken) {
+      throw new Error("Complete the security check before resending.");
+    }
     otpCooldownRef.current = Date.now();
-    const { error } = await supabase.auth.signInWithOtp({
-      email: targetEmail,
-      options: { shouldCreateUser: false }
-    });
-    if (error) throw error;
+    await sendOtpChallenge(targetEmail, captchaToken);
+    turnstileRef.current?.reset();
   };
 
   const handleResendOtp = async () => {
@@ -206,22 +219,44 @@ const Login = () => {
     setCredentialError(null);
     setLoginError(null);
     
-    // VERCEL CONNECTION DIAGNOSTIC
     if (!import.meta.env.VITE_SUPABASE_URL || !import.meta.env.VITE_SUPABASE_ANON_KEY) {
       toast.error("DEPLOYMENT ERROR: Missing VITE_ environment variables.");
       return;
     }
 
-    const toastId = toast.loading("Initiating identity handshake...");
+    const toastId = toast.loading("Verifying credentials...");
 
     try {
-      await login(email, password);
-      // AuthContext handles the state transitions
-      toast.success("Identity Verified. Security Code Required.", { id: toastId });
-    } catch (error: any) {
-      console.error("[LOGIN_ERROR]", error.message);
-      setCredentialError(error.message);
-      toast.error(error.message || "Credential Handshake Failed", { id: toastId });
+      await loginThroughPassword(email, password);
+      if (turnstileRequired) {
+        toast.success("Password accepted. Complete security verification to receive your code.", { id: toastId });
+      } else {
+        toast.success("Identity verified. Security code sent to your email.", { id: toastId });
+      }
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : "Credential Handshake Failed";
+      console.error("[LOGIN_ERROR]", message);
+      setCredentialError(message);
+      toast.error(message, { id: toastId });
+    }
+  };
+
+  const handleSendOtpAfterCaptcha = async () => {
+    setCredentialError(null);
+    if (turnstileRequired && !captchaToken) {
+      toast.error("Complete the security check first.");
+      return;
+    }
+    const toastId = toast.loading("Sending verification code...");
+    try {
+      await sendLoginOtp(captchaToken);
+      toast.success("Check your email for the security code.", { id: toastId });
+      setCaptchaToken(null);
+      turnstileRef.current?.reset();
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : "Failed to send code";
+      setCredentialError(message);
+      toast.error(message, { id: toastId });
     }
   };
 
@@ -419,10 +454,14 @@ const Login = () => {
     if (!email) return toast.error("Enter your email address.");
     // Managed by AuthContext
 
+    if (turnstileRequired && !captchaToken) {
+      return toast.error("Complete the security verification first.");
+    }
     const toastId = toast.loading("Initiating identity recovery...");
     try {
       const { error } = await supabase.auth.resetPasswordForEmail(email, {
         redirectTo: window.location.origin + '/login?mode=reset',
+        captchaToken: captchaToken || undefined,
       });
       if (error) throw error;
       toast.success("RECOVERY DISPATCHED", { id: toastId, description: "Check your email for the reset link." });
@@ -496,6 +535,55 @@ const Login = () => {
             {mode === "login" ? (
               <motion.div key="login" initial="hidden" animate="visible" exit="exit" className="space-y-6" >
                 {!isOtpMode ? (
+                  authStep === "await_captcha" ? (
+                    <div className="space-y-6">
+                      <p className="text-center text-[11px] text-white/70 font-bold tracking-wide px-2 leading-relaxed">
+                        Password verified. Complete the security check, then send your verification code to your email.
+                      </p>
+                      <TurnstileCaptcha
+                        ref={turnstileRef}
+                        className="flex justify-center min-h-[65px]"
+                        onToken={setCaptchaToken}
+                        onLoadingChange={setCaptchaLoading}
+                        onError={(msg) => toast.error(msg)}
+                      />
+                      {credentialError && (
+                        <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-center">
+                          <p className="text-[10px] text-red-500 font-bold uppercase tracking-widest">{credentialError}</p>
+                        </div>
+                      )}
+                      <motion.button
+                        type="button"
+                        whileHover={{ scale: 1.01 }}
+                        whileTap={{ scale: 0.99 }}
+                        disabled={stepLoading || captchaLoading || (turnstileRequired && !captchaToken)}
+                        onClick={handleSendOtpAfterCaptcha}
+                        className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] hover:brightness-110 flex items-center justify-center gap-3 shadow-[0_0_30px_rgba(182,230,206,0.2)] disabled:opacity-50"
+                      >
+                        {stepLoading ? <RefreshCcw className="w-4 h-4 animate-spin" /> : "Send verification code"}
+                      </motion.button>
+                      <button
+                        type="button"
+                        disabled={isAborting || stepLoading}
+                        onClick={async () => {
+                          setIsAborting(true);
+                          try {
+                            await abortHandshake();
+                            setIsOtpMode(false);
+                            setEmail("");
+                            setPassword("");
+                            setCaptchaToken(null);
+                            toast.info("Session cleared. You can sign in again.");
+                          } finally {
+                            setIsAborting(false);
+                          }
+                        }}
+                        className="w-full text-[9px] font-black text-white/40 hover:text-white transition-colors uppercase tracking-[0.2em] disabled:opacity-30"
+                      >
+                        {isAborting ? "Signing out…" : "Cancel — use a different account"}
+                      </button>
+                    </div>
+                  ) : (
                   <form ref={loginFormRef} onSubmit={handleLoginSubmit} className="space-y-6">
                     <div className="space-y-2">
                       <label htmlFor="login-email" className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Email</label>
@@ -532,6 +620,7 @@ const Login = () => {
                       </motion.button>
                     )}
                   </form>
+                  )
                 ) : (
                   <form onSubmit={handleOtpSubmit} className="space-y-6">
                     <div className="space-y-2">
@@ -618,7 +707,13 @@ const Login = () => {
                       <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="mail@mainframe.intel" className="w-full bg-black/60 rounded-2xl pl-12 pr-4 py-4 text-xs text-white placeholder:text-muted-foreground/30 outline-none border border-white/5 focus:border-primary/40 transition-all font-mono" required />
                     </div>
                   </div>
-                  <motion.button whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }} type="submit" disabled={stepLoading} className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] flex items-center justify-center gap-3 shadow-[0_0_30px_rgba(182,230,206,0.2)] disabled:opacity-50" >
+                  <TurnstileCaptcha
+                    className="flex justify-center min-h-[65px]"
+                    onToken={setCaptchaToken}
+                    onLoadingChange={setCaptchaLoading}
+                    onError={(msg) => toast.error(msg)}
+                  />
+                  <motion.button whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }} type="submit" disabled={stepLoading || captchaLoading || (turnstileRequired && !captchaToken)} className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] flex items-center justify-center gap-3 shadow-[0_0_30px_rgba(182,230,206,0.2)] disabled:opacity-50" >
                     {stepLoading ? <RefreshCcw className="w-4 h-4 animate-spin" /> : "Request Reset"}
                   </motion.button>
                   <button type="button" onClick={() => setMode("login")} className="w-full text-[9px] font-black text-white/40 hover:text-white transition-colors uppercase tracking-[0.2em] pt-2" >
@@ -845,7 +940,6 @@ const Login = () => {
 
         <div className="mt-4 text-center opacity-30">
           <p className="text-[8px] font-black text-white uppercase tracking-[0.5em]">Central Intelligence Command &copy; 2026</p>
-          <p className="text-[7px] text-white/50 mt-1 font-bold">Node Hardware ID: {nodeId || 'CALCULATING...'}</p>
         </div>
       </motion.div>
 

@@ -1582,7 +1582,7 @@ async function handlePreLoginCheck(req: VercelRequest, res: VercelResponse) {
     if (!deviceIdInput || String(deviceIdInput).trim() === '') {
       return res.status(400).json({
         error: "DEVICE_REQUIRED",
-        message: "Hardware identity is required for this account."
+        message: "Device verification is required for this account. Try refreshing the page.",
       });
     }
 
@@ -1626,18 +1626,20 @@ async function handlePreLoginCheck(req: VercelRequest, res: VercelResponse) {
         await supabase.from('devices').update({ mac_address: deviceIdInput }).eq('id', deviceRecord.id);
         return res.status(200).json({ success: true, message: 'Web hardware fingerprint upgraded' });
       }
-      return res.status(401).json({ 
-        error: "NODE_MISMATCH", 
-        message: "HARDWARE_VIOLATION: Access attempted from an unregistered node.",
-        registered_node: deviceRecord.mac_address,
-        current_node: deviceIdInput
+      return res.status(401).json({
+        error: "NODE_MISMATCH",
+        message:
+          "This device is not authorized for this account. Contact support if you changed devices.",
       });
     }
 
     return res.status(200).json({ success: true });
-  } catch (err: any) { 
-    console.error("[AUTH] Pre-Login Check Error:", err.message);
-    return res.status(500).json({ error: "SYSTEM_FAULT", message: err.message }); 
+  } catch (err: any) {
+    console.error("[AUTH] Pre-Login Check Error:", err?.message || err);
+    return res.status(500).json({
+      error: "SYSTEM_FAULT",
+      message: "Device verification could not be completed. Please try again.",
+    });
   }
 }
 

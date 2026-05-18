@@ -10,11 +10,27 @@ import crypto from 'crypto';
 import { google } from 'googleapis';
 import { Readable } from 'stream';
 import Redis from 'ioredis';
-
+import {
+  validateServerEnv,
+  getClientIp,
+  createRateLimiter,
+  createAbuseTracker,
+  createAuthMiddleware,
+  createOtpService,
+  securityHeaders,
+  requestTracing,
+  validateBody,
+  otpSendSchema,
+  otpFailureSchema,
+  sendApiError,
+  ApiError,
+} from './security/index.js';
 
 // Load .env.local if not in production
 const __dirname = dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: resolve(__dirname, '..', '.env') });
+
+const envConfig = validateServerEnv();
 
 // PROTCOL HARDENING: Required Security Constants
 const PII_HASH_KEY = process.env.PII_HASH_KEY;
@@ -99,34 +115,18 @@ app.use(cors({
 // (A 5MB file becomes ~7MB in base64; 15MB gives safe headroom for all allowed types)
 app.use(express.json({ limit: '15mb' }));
 app.use(express.urlencoded({ limit: '15mb', extended: true }));
-app.set('trust proxy', 1); // Resolve req.ip correctly when behind Vite proxy or nginx
+app.set('trust proxy', 1); // Cloudflare / nginx — use getClientIp() for rate limits
 
-// 🔍 REQUEST LOGGER: Trace every handshake attempt
+app.use(requestTracing());
 app.use((req, res, next) => {
-  console.log(`[REQUEST] ${req.method} ${req.url}`);
+  req.clientIp = getClientIp(req);
   next();
 });
+app.use(securityHeaders());
 
-// Content Security Policy for Production
-app.use((req, res, next) => {
-  // API responses should not be cached by intermediaries.
-  res.setHeader('Cache-Control', 'no-store');
-  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), usb=()');
-  if (process.env.NODE_ENV === 'production') {
-    res.setHeader('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload');
-  }
-  res.setHeader(
-    'Content-Security-Policy',
-    "default-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: https://*.supabase.co; font-src 'self' data: https://fonts.gstatic.com"
-  );
-  next();
-});
-
-const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-const SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const SUPABASE_URL = envConfig.supabaseUrl;
+const SERVICE_ROLE_KEY = envConfig.serviceRoleKey;
+const SUPABASE_ANON_KEY = envConfig.supabaseAnonKey;
 
 if (!SUPABASE_URL || !SERVICE_ROLE_KEY) {
   console.error('[SERVER] Critical: Missing Supabase environment variables');
@@ -139,30 +139,19 @@ const supabaseAdmin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
   }
 });
 
-/** Dashboard admin session: Bearer must map to a row in `admins`. */
-async function getAdminFromAuthHeader(req) {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
-  const token = authHeader.split(' ')[1];
-  const { data: { user }, error } = await supabaseAdmin.auth.getUser(token);
-  if (error || !user) return null;
-  const { data: adminRow } = await supabaseAdmin
-    .from('admins')
-    .select('id, full_name')
-    .eq('id', user.id)
-    .maybeSingle();
-  if (adminRow?.id) return adminRow;
+const rateLimiter = createRateLimiter(redis);
+const abuseTracker = createAbuseTracker(supabaseAdmin, redis);
+const auth = createAuthMiddleware(supabaseAdmin);
+const otpService = createOtpService({
+  supabaseAdmin,
+  supabaseUrl: SUPABASE_URL,
+  supabaseAnonKey: SUPABASE_ANON_KEY,
+  rateLimiter,
+  abuse: abuseTracker,
+  piiHashKey: PII_HASH_KEY || 'dev-only-hash-key',
+});
 
-  // Fallback: accept if profiles has is_admin flag (in case admins row isn't populated)
-  const { data: profileRow } = await supabaseAdmin
-    .from('profiles')
-    .select('id, full_name, is_admin')
-    .eq('id', user.id)
-    .maybeSingle();
-  if (profileRow?.id && profileRow?.is_admin === true) return { id: profileRow.id, full_name: profileRow.full_name };
-
-  return null;
-}
+const getAdminFromAuthHeader = (req) => auth.getAdminFromAuthHeader(req);
 
 function matchesUploadSignature(fileBuffer, contentType) {
   if (!Buffer.isBuffer(fileBuffer) || fileBuffer.length < 4) return false;
@@ -808,7 +797,7 @@ app.post('/api/admin/phone-change-reject', async (req, res) => {
   }
 });
 
-app.post('/api/admin/delete-user', async (req, res) => {
+app.post('/api/admin/delete-user', auth.requireAdmin(), async (req, res) => {
   try {
     const { userId } = req.body;
     if (!userId) return res.status(400).json({ error: 'Identity ID required' });
@@ -1834,7 +1823,7 @@ app.post('/api/auth/pre-login-check', async (req, res) => {
     if (!deviceIdInput || String(deviceIdInput).trim() === '') {
       return res.status(400).json({
         error: 'DEVICE_REQUIRED',
-        message: 'Hardware identity is required for this account.'
+        message: 'Device verification is required for this account. Try refreshing the page.',
       });
     }
 
@@ -1881,11 +1870,10 @@ app.post('/api/auth/pre-login-check', async (req, res) => {
         await supabaseAdmin.from('devices').update({ mac_address: deviceIdInput }).eq('id', deviceRecord.id);
         return res.status(200).json({ success: true, message: 'Web hardware fingerprint upgraded' });
       }
+      // Never expose device fingerprints to the client (enumeration / OSINT risk).
       return res.status(401).json({
         error: 'NODE_MISMATCH',
-        message: 'HARDWARE_VIOLATION: Access attempted from an unregistered node.',
-        registered_node: deviceRecord.mac_address,
-        current_node: deviceIdInput
+        message: 'This device is not authorized for this account. Contact support if you changed devices.',
       });
     }
 
@@ -1893,44 +1881,15 @@ app.post('/api/auth/pre-login-check', async (req, res) => {
   } catch (err) {
     const errMsg = err?.message || String(err);
     console.error('[SERVER] Pre-login critical fault:', errMsg);
-    return res.status(500).json({ 
-      error: 'SYSTEM_FAULT', 
-      message: `Hardware verification failed (Internal Error: ${errMsg})` 
+    return res.status(500).json({
+      error: 'SYSTEM_FAULT',
+      message: 'Device verification could not be completed. Please try again.',
     });
   }
 });
 
-// ─── AUTH PROTOCOL: OTP DISPATCH ──────────────────────────────────
-const otpLimitMap = new Map(); // Local fallback
-
-async function checkRateLimit(key, limit, windowSeconds) {
-  if (redis) {
-    const count = await redis.incr(key);
-    if (count === 1) {
-      await redis.expire(key, windowSeconds);
-    }
-    return count > limit;
-  } else {
-    const now = Date.now();
-    const record = otpLimitMap.get(key) || { count: 0, expiresAt: now + (windowSeconds * 1000) };
-    if (now > record.expiresAt) {
-      record.count = 1;
-      record.expiresAt = now + (windowSeconds * 1000);
-    } else {
-      record.count++;
-    }
-    otpLimitMap.set(key, record);
-    return record.count > limit;
-  }
-}
-
-// FAILSAFE: Capture interval for manual cleanup if needed
-const cleanupIntervalId = setInterval(() => {
-  const now = Date.now();
-  for (const [key, record] of otpLimitMap.entries()) {
-    if (now > record.expiresAt) otpLimitMap.delete(key);
-  }
-}, 60000);
+// ─── AUTH PROTOCOL: OTP + MFA (server-enforced) ───────────────────
+const cleanupIntervalId = setInterval(() => {}, 60000);
 
 // GRACEFUL SHUTDOWN HANDLER
 const shutdown = async (signal) => {
@@ -1947,30 +1906,32 @@ const shutdown = async (signal) => {
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('SIGINT', () => shutdown('SIGINT'));
 
-app.post('/api/auth/otp/send', async (req, res) => {
+app.post('/api/auth/otp/send', validateBody(otpSendSchema), async (req, res) => {
   try {
-    const { email } = req.body;
-    const clientIp = req.ip || req.connection.remoteAddress;
-    const limitKey = `otp_limit:${email}_${clientIp}`;
-    
-    // HARDENED RATE LIMITING: 3 attempts per minute
-    const isLimited = await checkRateLimit(limitKey, 3, 60);
-    
-    if (isLimited) {
-      return res.status(429).json({ 
-        error: 'RATE_LIMIT_EXCEEDED',
-        message: 'Security Protocol: Too many OTP requests. Please wait 60 seconds.' 
-      });
-    }
-
-    const { error } = await supabaseAdmin.auth.signInWithOtp({ 
-       email,
-       options: { shouldCreateUser: false }
-    });
-    if (error) throw error;
+    const { email, captchaToken } = req.validated;
+    await otpService.sendOtp({ email, captchaToken, ip: req.clientIp });
     return res.status(200).json({ success: true });
   } catch (err) {
-    return res.status(500).json({ error: err.message });
+    return sendApiError(res, err, '[OTP_SEND]');
+  }
+});
+
+/** After client verifyOtp — clear pending_mfa via service RPC (never trust client UPDATE). */
+app.post('/api/auth/mfa/complete', auth.requireAuth(), async (req, res) => {
+  try {
+    await otpService.completeMfa({ userId: req.authUser.id, ip: req.clientIp });
+    return res.status(200).json({ success: true });
+  } catch (err) {
+    return sendApiError(res, err, '[MFA_COMPLETE]');
+  }
+});
+
+app.post('/api/auth/otp/failure', auth.requireAuth(), validateBody(otpFailureSchema), async (req, res) => {
+  try {
+    await otpService.recordVerifyFailure({ userId: req.authUser.id, ip: req.clientIp });
+    return res.status(200).json({ success: true });
+  } catch (err) {
+    return sendApiError(res, err, '[OTP_FAILURE]');
   }
 });
 
@@ -2050,12 +2011,19 @@ app.post('/api/admin/unbinding/request', async (req, res) => {
   }
 });
 
-app.post('/api/admin/unbinding/approved', async (req, res) => {
+app.post('/api/admin/unbinding/approved', auth.requireAdmin(), async (req, res) => {
   try {
-    const { requestId, userId } = req.body;
-    // 🛡️ HARDENED PURGE: Delete from devices and clear hardware_uid
-    await supabaseAdmin.from('devices').delete().eq('user_id', userId);
-    await supabaseAdmin.from('profiles').update({ failed_otp_attempts: 0, hardware_uid: null }).eq('id', userId);
+    const { requestId } = req.body;
+    if (!requestId) return res.status(400).json({ error: 'requestId required' });
+    const { data: row } = await supabaseAdmin
+      .from('unbinding_requests')
+      .select('user_id')
+      .eq('id', requestId)
+      .maybeSingle();
+    if (!row?.user_id) return res.status(404).json({ error: 'Request not found' });
+    const targetUserId = row.user_id;
+    await supabaseAdmin.from('devices').delete().eq('user_id', targetUserId);
+    await supabaseAdmin.from('profiles').update({ failed_otp_attempts: 0, hardware_uid: null }).eq('id', targetUserId);
     await supabaseAdmin.from('unbinding_requests').update({ status: 'approved', resolved_at: new Date().toISOString() }).eq('id', requestId);
     return res.status(200).json({ success: true });
   } catch (err) {
@@ -2063,15 +2031,12 @@ app.post('/api/admin/unbinding/approved', async (req, res) => {
   }
 });
 
-app.post('/api/admin/unbind-direct', async (req, res) => {
+app.post('/api/admin/unbind-direct', auth.requireAdmin(), async (req, res) => {
   try {
     const { userId } = req.body;
     if (!userId) return res.status(400).json({ error: 'Identity ID required' });
-    
-    // 🛡️ DIRECT REVOCATION: Atomic purge
     await supabaseAdmin.from('devices').delete().eq('user_id', userId);
     await supabaseAdmin.from('profiles').update({ hardware_uid: null }).eq('id', userId);
-    
     return res.status(200).json({ success: true, message: 'Node access revoked.' });
   } catch (err) {
     return res.status(400).json({ error: err.message });
@@ -2219,9 +2184,11 @@ app.post('/api/admin/resolve-verification-doc', async (req, res) => {
 app.get('/api/health', (req, res) => {
   res.json({ 
     status: 'ONLINE',
-    version: '5.0.2-hardened',
+    version: '6.0.0-security',
     razorpay: !!process.env.RAZORPAY_KEY_ID ? 'CONFIGURED' : 'MISSING',
-    admin_key_present: !!ADMIN_API_KEY
+    admin_key_present: !!ADMIN_API_KEY,
+    captcha: !!process.env.TURNSTILE_SECRET_KEY,
+    redis: !!redis,
   });
 });
 
