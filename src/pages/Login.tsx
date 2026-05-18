@@ -116,7 +116,7 @@ const Login = () => {
 
     // 🛡️ CRITICAL: If the handshake hit an error (like rate limit), stay on current mode
     // to allow the user to see the error and retry.
-    if (authStep === 'error') return;
+    // (Already checked above)
 
     if (pendingMfa || authStep !== 'complete') {
       // Partially authenticated session detected, restoring OTP challenge...

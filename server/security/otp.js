@@ -64,11 +64,8 @@ export function createOtpService(deps) {
       throw new ApiError(400, 'Security verification required.', 'CAPTCHA_REQUIRED');
     }
 
-    const client = anonClient();
     const options = { shouldCreateUser: false };
-    if (captchaToken) options.captchaToken = captchaToken;
-
-    const { error } = await client.auth.signInWithOtp({ email: normalized, options });
+    const { error } = await supabaseAdmin.auth.signInWithOtp({ email: normalized, options });
     if (error) {
       await abuse.incrementScore(abuseKey, 2);
       await abuse.recordSecurityEvent({

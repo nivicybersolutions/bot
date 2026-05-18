@@ -1628,8 +1628,7 @@ async function handlePreLoginCheck(req: VercelRequest, res: VercelResponse) {
       }
       return res.status(401).json({
         error: "NODE_MISMATCH",
-        message:
-          "This device is not authorized for this account. Contact support if you changed devices.",
+        message: "HARDWARE_VIOLATION: Access attempted from an unregistered node.",
       });
     }
 

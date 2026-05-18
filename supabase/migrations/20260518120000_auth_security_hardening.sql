@@ -34,8 +34,7 @@ BEGIN
   UPDATE public.profiles
   SET
     pending_mfa = false,
-    failed_otp_attempts = 0,
-    updated_at = now()
+    failed_otp_attempts = 0
   WHERE id = p_user_id
     AND pending_mfa = true;
   IF NOT FOUND THEN
@@ -62,7 +61,7 @@ BEGIN
     RAISE EXCEPTION 'mfa_clear_forbidden_use_server';
   END IF;
   UPDATE public.profiles
-  SET pending_mfa = true, updated_at = now()
+  SET pending_mfa = true
   WHERE id = auth.uid();
 END;
 $$;
