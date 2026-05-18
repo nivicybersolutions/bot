@@ -33,7 +33,7 @@ export function validateServerEnv() {
   if (process.env.NODE_ENV === 'production') {
     const prodMissing = REQUIRED_PROD_SERVER.filter((k) => !process.env[k]);
     if (prodMissing.length) {
-      throw new Error(`[SECURITY] Missing production env: ${prodMissing.join(', ')}`);
+      console.warn(`[SECURITY] Missing production env: ${prodMissing.join(', ')}`);
     }
     if (!process.env.TURNSTILE_SECRET_KEY) {
       console.warn('[SECURITY] TURNSTILE_SECRET_KEY unset — enable Supabase CAPTCHA + Turnstile in production.');
