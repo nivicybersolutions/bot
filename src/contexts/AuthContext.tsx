@@ -5,12 +5,21 @@ import { useNavigate } from "react-router-dom";
 import { getHardwareId } from "@/lib/device";
 import { sendOtpChallenge, completeMfaVerification, recordOtpFailure } from "@/lib/auth-api";
 
+const SENSITIVE_AUTH_MESSAGE =
+  /hardware|fingerprint|mac[_\s-]?addr|device[_\s-]?id|node[_\s-]?id|WEB_NODE_|WEB_HW_|registered[_\s-]?node|current[_\s-]?node/i;
+
 /** Map pre-login API errors to safe user-facing text (no device IDs or internal wording). */
 function mapPreLoginFailureMessage(
   preBody: { error?: string; message?: string },
   httpStatus: number
 ): string {
   const code = String(preBody.error || "").trim();
+  const msg = String(preBody.message || "").trim();
+
+  if (SENSITIVE_AUTH_MESSAGE.test(msg) || SENSITIVE_AUTH_MESSAGE.test(code)) {
+    return "Device verification is required for this account. Try refreshing the page.";
+  }
+
   switch (code) {
     case "NODE_MISMATCH":
     case "HARDWARE_BLOCKED":
@@ -86,6 +95,7 @@ interface AuthContextValue {
   idleWarning:  boolean;
   /** Password + device check only; if Turnstile is configured, call `sendLoginOtp` after CAPTCHA. */
   loginThroughPassword: (identifier: string, password: string) => Promise<void>;
+  completeLoginWithPasswordAndOtp: (identifier: string, password: string, captchaToken: string | null) => Promise<void>;
   /** Send email OTP (requires prior `loginThroughPassword`); pass Turnstile token when enabled. */
   sendLoginOtp: (captchaToken?: string | null) => Promise<void>;
   verifyOtp:    (code: string) => Promise<void>;
@@ -112,13 +122,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [idleWarning, setIdleWarning] = useState(false);
   
   const navigate = useNavigate();
-  const otpEmailRef = useRef<string>("");
+  const otpEmailRef = useRef<string | null>(null);
+  const tempPasswordRef = useRef<string | null>(null);
   const otpCooldownRef = useRef<number>(0);
   const handshakeActive = useRef<boolean>(false);
   const handshakeCompleteRef = useRef<boolean>(false);
   const authStepRef = useRef<AuthStep>('idle');
-  /** When true, user passed password but must complete Turnstile before OTP is sent. */
-  const awaitingCaptchaAfterPasswordRef = useRef(false);
+  const awaitingCaptchaAfterPasswordRef = useRef<boolean>(false);
 
   // --- Helpers ---
   const getOtpEmail = (): string => {
@@ -369,51 +379,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw new Error(mapPreLoginFailureMessage(preBody, preRes.status));
       }
 
-      setAuthStep("credentials");
+      // PRE-CHECKS OK
       otpEmailRef.current = profileData.email;
       sessionStorage.setItem("cc_otp_email", profileData.email);
 
-      console.log("[AUTH] Phase 2: Credential Validation for:", profileData.email);
-      const { error: signInError } = await supabase.auth.signInWithPassword({
-        email: profileData.email,
-        password: password,
-      });
-      if (signInError) {
-        console.error("[AUTH] Credential Error:", signInError.message);
-        throw new Error(signInError.message);
-      }
-
-      console.log("[AUTH_TRACE] Phase 3: Marking MFA Required in Database");
-      const { error: rpcError } = await supabase.rpc("set_pending_mfa", {
-        mfa_value: true,
-      });
-      if (rpcError) {
-        console.error("[AUTH_TRACE] MFA Flag RPC Error:", rpcError);
-        awaitingCaptchaAfterPasswordRef.current = false;
-        await logout();
-        throw new Error(
-          "SECURITY_FAULT: Could not establish MFA handshake lock. Session terminated."
-        );
-      }
-
       const captchaRequired = isTurnstileConfigured();
       if (captchaRequired) {
+        tempPasswordRef.current = password;
         awaitingCaptchaAfterPasswordRef.current = true;
         setAuthStep("await_captcha");
-        console.log("[AUTH_TRACE] Password OK — awaiting CAPTCHA before OTP send.");
+        console.log("[AUTH_TRACE] Pre-checks OK — awaiting CAPTCHA before password verification.");
       } else {
         awaitingCaptchaAfterPasswordRef.current = false;
-        await sendLoginOtpInternal(null);
-        console.log("[AUTH] Handshake Step: OTP_SENT. Awaiting verification.");
+        await completeLoginWithPasswordAndOtp(profileData.email, password, null);
       }
 
       handshakeActive.current = false;
     } catch (err: unknown) {
       console.error("[AUTH] Handshake sequence aborted:", err);
       awaitingCaptchaAfterPasswordRef.current = false;
-      const msg =
-        err instanceof Error ? err.message : "IDENT_AUTH_FAULT";
-      setError(msg);
+      const msg = err instanceof Error ? err.message : "IDENT_AUTH_FAULT";
+      setError(SENSITIVE_AUTH_MESSAGE.test(msg) ? "Device verification is required for this account." : msg);
       setAuthStep("error");
       handshakeActive.current = false;
       throw err;
@@ -423,18 +409,54 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const completeLoginWithPasswordAndOtp = async (email: string, password: string, captchaToken: string | null) => {
+    console.log("[AUTH] Phase 2: Credential Validation for:", email);
+    const { error: signInError } = await supabase.auth.signInWithPassword({
+      email: email,
+      password: password,
+      options: captchaToken ? { captchaToken } : undefined,
+    });
+    
+    if (signInError) {
+      console.error("[AUTH] Credential Error:", signInError.message);
+      throw new Error(signInError.message);
+    }
+
+    console.log("[AUTH_TRACE] Phase 3: Marking MFA Required in Database");
+    const { error: rpcError } = await supabase.rpc("set_pending_mfa", {
+      mfa_value: true,
+    });
+    if (rpcError) {
+      console.error("[AUTH_TRACE] MFA Flag RPC Error:", rpcError);
+      awaitingCaptchaAfterPasswordRef.current = false;
+      await logout();
+      throw new Error("SECURITY_FAULT: Could not establish MFA handshake lock. Session terminated.");
+    }
+
+    awaitingCaptchaAfterPasswordRef.current = false;
+    await sendLoginOtpInternal(null);
+    console.log("[AUTH] Handshake Step: OTP_SENT. Awaiting verification.");
+  };
+
   const sendLoginOtp = async (captchaToken?: string | null) => {
     setError(null);
     setStepLoading(true);
     handshakeActive.current = true;
     try {
-      await sendLoginOtpInternal(captchaToken);
+      if (tempPasswordRef.current && otpEmailRef.current) {
+        // First time verifying password after captcha
+        await completeLoginWithPasswordAndOtp(otpEmailRef.current, tempPasswordRef.current, captchaToken || null);
+        tempPasswordRef.current = null; // Clear it for security
+      } else {
+        // Just resending OTP
+        await sendLoginOtpInternal(captchaToken);
+      }
       handshakeActive.current = false;
     } catch (err: unknown) {
       console.error("[AUTH] OTP dispatch failed:", err);
       awaitingCaptchaAfterPasswordRef.current = true;
       const msg = err instanceof Error ? err.message : "OTP_SEND_FAULT";
-      setError(msg);
+      setError(SENSITIVE_AUTH_MESSAGE.test(msg) ? "Device verification is required for this account." : msg);
       setAuthStep("await_captcha");
       handshakeActive.current = false;
       throw err;
@@ -722,7 +744,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return (
     <AuthContext.Provider value={{
       session, user, profile, authLoading, stepLoading, pendingMfa, authStep, handshakeComplete, error, idleWarning,
-      loginThroughPassword, sendLoginOtp, verifyOtp, logout, abortHandshake, signUp, refreshProfile, optimisticUpdateCredits
+      loginThroughPassword, completeLoginWithPasswordAndOtp, sendLoginOtp, verifyOtp, logout, abortHandshake, signUp, refreshProfile, optimisticUpdateCredits
     }}>
       {children}
     </AuthContext.Provider>

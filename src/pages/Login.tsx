@@ -538,7 +538,7 @@ const Login = () => {
                   authStep === "await_captcha" ? (
                     <div className="space-y-6">
                       <p className="text-center text-[11px] text-white/70 font-bold tracking-wide px-2 leading-relaxed">
-                        Password verified. Complete the security check, then send your verification code to your email.
+                        Identity confirmed. Complete the security check, then send your verification code to your email.
                       </p>
                       <TurnstileCaptcha
                         ref={turnstileRef}
