@@ -25,6 +25,7 @@ const SubModuleLaunch = () => {
   const [caseId, setCaseId] = useState("");
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<any>(null);
+  const [activeRecordIndex, setActiveRecordIndex] = useState(0);
   const [errorDisplay, setErrorDisplay] = useState<{title: string, msg: string} | null>(null);
   const [base64Logo, setBase64Logo] = useState<string | null>(null);
 
@@ -147,6 +148,7 @@ const SubModuleLaunch = () => {
     setLoading(true);
     isLoadingRef.current = true; // Keep ref in sync for visibilitychange handler
     setErrorDisplay(null);
+    setActiveRecordIndex(0);
 
     // 🛡️ SAFETY TIMEOUT: If Supabase queries hang after tab inactivity,
     // this ensures loading never stays stuck forever.
@@ -327,7 +329,7 @@ const SubModuleLaunch = () => {
       ]);
       
       // NEW: Explicit Failure Detection for Node-Level Errors
-      if (executionData && (executionData.status === 'failed' || executionData.status === 'error' || executionData.success === false)) {
+      if (executionData && (executionData.status === 'failed' || executionData.status === 'error' || executionData.success === false || executionData.error === true)) {
         throw new Error(executionData.message || "No data breach found for this target.");
       }
 
@@ -443,7 +445,13 @@ const SubModuleLaunch = () => {
 
   const renderDossier = () => {
     if (!result?.data) return null;
-    const data = result.data;
+    
+    // Normalize to an array of records
+    const records = Array.isArray(result.data) ? result.data : [result.data];
+    if (records.length === 0) return null;
+    
+    const activeIndex = activeRecordIndex >= records.length ? 0 : activeRecordIndex;
+    const data = records[activeIndex];
     
     const identityKeys = ['name', 'full_name', 'father_name', 'father', 'id_number', 'pan', 'aadhar', 'dob', 'gender', 'first_name', 'last_name', 'age', 'id', 'id_type', 'uid', 'identification', 'profile_name', 'mother_name', 'marital_status', 'religion', 'category', 'blood_group', 'epic', 'voter', 'fname', 'mname', 'lname'];
     const contactKeys = ['mobile', 'alt_mobile', 'alt', 'email', 'phone', 'telephone', 'gsm', 'contact', 'whatsapp', 'phone_number', 'contact_number', 'secondary_contact', 'fax', 'social', 'telegram', 'signal', 'carrier', 'circle', 'operator'];
@@ -556,6 +564,34 @@ const SubModuleLaunch = () => {
       <div className="relative p-1 md:p-2">
         <div className="absolute inset-0 scanline-active opacity-10 pointer-events-none" />
         
+        {/* MULTIPLE MATCHED DOSSIERS TAB SELECTION */}
+        {records.length > 1 && (
+          <div className="flex flex-wrap items-center justify-center gap-2 md:gap-3 mb-8 bg-black/60 backdrop-blur-xl border border-white/5 p-2 rounded-2xl md:rounded-[1.5rem] max-w-4xl mx-auto shadow-[0_10px_40px_rgba(0,0,0,0.5)]">
+            <span className="text-[8px] font-black uppercase tracking-[0.2em] text-muted-foreground pl-3 pr-3 border-r border-white/10 hidden sm:inline-block">
+              Matched Dossiers
+            </span>
+            {records.map((rec: any, idx: number) => {
+              const label = rec.name || rec.full_name || rec.mobile || `Dossier #${idx + 1}`;
+              // Clean label formatting if it contains !! or excessive details
+              const cleanLabel = String(label).split(/[!#]/)[0].trim();
+              const active = idx === activeIndex;
+              return (
+                <button
+                  key={idx}
+                  onClick={() => setActiveRecordIndex(idx)}
+                  className={`px-4 py-2 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all duration-300 ${
+                    active
+                      ? "bg-foreground text-background shadow-[0_0_20px_rgba(255,255,255,0.15)] scale-105"
+                      : "text-muted-foreground hover:text-foreground hover:bg-white/5"
+                  }`}
+                >
+                  {cleanLabel} ({rec.circle || `Record ${idx + 1}`})
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         {/* SELF-BALANCING SYMMETRICAL GRID */}
         <div className={`w-full flex ${hasLeftData && hasRightData ? 'justify-center' : 'justify-start'}`}>
           <div className={`grid grid-cols-1 ${hasLeftData && hasRightData ? 'lg:grid-cols-2 lg:max-w-none' : 'max-w-5xl'} gap-8 md:gap-12 items-start w-full`}>
@@ -604,8 +640,7 @@ const SubModuleLaunch = () => {
       </div>
 
       {!result ? (
-        <div className="bg-[#0a0a0f]/95 backdrop-blur-2xl rounded-3xl p-5 md:p-8 border border-white/10 shadow-2xl relative overflow-hidden group">
-          <div className="absolute top-0 left-0 w-1 h-full bg-primary/20 group-focus-within:bg-primary transition-all" />
+        <div className="bg-[#0b0c10] rounded-3xl p-5 md:p-8 border border-white/5 shadow-2xl relative overflow-hidden group">
           <form onSubmit={handleLaunch} className="space-y-4 md:space-y-6">
             <div className="space-y-2">
               <label htmlFor="target-input" className="text-[9px] md:text-[10px] font-black text-white uppercase tracking-widest flex items-center gap-2">
@@ -619,7 +654,7 @@ const SubModuleLaunch = () => {
                   value={query} 
                   onChange={(e) => setQuery(e.target.value)} 
                   placeholder="Insert Phone, ID, Email or Vehicle ID..." 
-                  className="w-full bg-black/85 rounded-2xl pl-12 md:pl-14 pr-5 md:pr-6 py-4 md:py-5 text-base font-medium text-white outline-none border border-white/10 focus:border-primary/40 focus:ring-1 focus:ring-primary/10 transition-all placeholder:text-xs md:placeholder:text-sm" 
+                  className="w-full bg-black/95 rounded-2xl pl-12 md:pl-14 pr-5 md:pr-6 py-4 md:py-5 text-base font-medium text-white outline-none border border-white/5 focus:border-primary/20 transition-all placeholder:text-xs md:placeholder:text-sm" 
                   autoFocus
                   required 
                 />
@@ -635,7 +670,7 @@ const SubModuleLaunch = () => {
                    value={caseId} 
                    onChange={(e) => setCaseId(e.target.value)} 
                    placeholder="CASE-REF-2025-XXX" 
-                   className="w-full bg-black/40 rounded-2xl px-4 md:px-5 py-3 md:py-4 text-base md:text-xs text-white outline-none border border-white/5 focus:border-primary/40 transition-all font-mono" 
+                   className="w-full bg-black/95 rounded-2xl px-4 md:px-5 py-3 md:py-4 text-base md:text-xs text-white outline-none border border-white/5 focus:border-primary/20 transition-all font-mono" 
                  />
                </div>
             )}

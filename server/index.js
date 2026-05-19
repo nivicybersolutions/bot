@@ -493,9 +493,9 @@ app.post('/api/admin/approve-user', async (req, res) => {
     if (authHeader && authHeader.startsWith('Bearer ')) {
       try {
         const token = authHeader.split(' ')[1];
-        const { data: authUser, error: authErr } = await supabaseAdmin.auth.getUser(token);
-        if (!authErr && authUser?.id) {
-          reviewerId = authUser.id;
+        const { data: { user }, error: authErr } = await supabaseAdmin.auth.getUser(token);
+        if (!authErr && user?.id) {
+          reviewerId = user.id;
           const { data: adminRow } = await supabaseAdmin
             .from('admins')
             .select('full_name')
@@ -1586,12 +1586,12 @@ app.post('/api/execute', async (req, res) => {
       return res.status(401).json({ error: 'Unauthorized: Missing token' });
     }
     const token = authHeader.split(' ')[1];
-    const { data: authUser, error: authError } = await supabaseAdmin.auth.getUser(token);
-    if (authError || !authUser) {
+    const { data: { user }, error: authError } = await supabaseAdmin.auth.getUser(token);
+    if (authError || !user) {
       return res.status(401).json({ error: 'Unauthorized: Invalid session' });
     }
 
-    const verifiedUserId = authUser.id;
+    const verifiedUserId = user.id;
     const { data: profileRow, error: profileErr } = await supabaseAdmin
       .from('profiles')
       .select('pending_mfa, status')
