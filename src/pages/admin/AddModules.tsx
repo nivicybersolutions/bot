@@ -59,6 +59,8 @@ interface SubModule {
   path?: string;
   sort_order: number;
   input_type?: string;
+  custom_format?: string;
+  input_explanation?: string;
 }
 
 const AddModules = () => {
@@ -90,12 +92,20 @@ const AddModules = () => {
     avg_time: "1.5s",
     access_key: "",
     sort_order: 0,
-    input_type: "text"
+    input_type: "text",
+    custom_format: "",
+    input_explanation: ""
   });
 
   // Editing State
   const [editingSubId, setEditingSubId] = useState<string | null>(null);
-  const [editSubData, setEditSubData] = useState<{ name: string; cost: number }>({ name: "", cost: 0 });
+  const [editSubData, setEditSubData] = useState<{ 
+    name: string; 
+    cost: number;
+    input_type: string;
+    custom_format: string;
+    input_explanation: string;
+  }>({ name: "", cost: 0, input_type: "text", custom_format: "", input_explanation: "" });
   const { data: modules = [], isLoading: loadingModules, refetch: refetchModules } = useQuery({
     queryKey: ['modules'],
     queryFn: async () => {
@@ -160,6 +170,8 @@ const AddModules = () => {
         avg_time: newSub.avg_time || "1.5s",
         access_key: newSub.access_key || subId,
         input_type: newSub.input_type || 'text',
+        custom_format: newSub.input_type === 'custom' ? newSub.custom_format : null,
+        input_explanation: newSub.input_explanation || null,
         sort_order: subModules.filter(s => s.module_id === moduleId).length
       };
       
@@ -185,7 +197,9 @@ const AddModules = () => {
         avg_time: "1.5s",
         access_key: "",
         sort_order: 0,
-        input_type: "text"
+        input_type: "text",
+        custom_format: "",
+        input_explanation: ""
       });
       setShowAddSub(null);
       await refetchSub();
@@ -209,7 +223,10 @@ const AddModules = () => {
         .from('sub_modules')
         .update({
           name: editSubData.name,
-          cost: editSubData.cost
+          cost: editSubData.cost,
+          input_type: editSubData.input_type,
+          custom_format: editSubData.input_type === 'custom' ? editSubData.custom_format : null,
+          input_explanation: editSubData.input_explanation || null
         })
         .eq('id', id);
       
@@ -496,7 +513,31 @@ const AddModules = () => {
                                          <option value="upi">UPI ID</option>
                                          <option value="mac">MAC ADDRESS</option>
                                          <option value="ip">IP ADDRESS</option>
+                                         <option value="custom">CUSTOM</option>
                                       </select>
+                                      {newSub.input_type === 'custom' && (
+                                        <Input
+                                          id="sub-custom-format"
+                                          name="sub_custom_format"
+                                          value={newSub.custom_format || ""}
+                                          onChange={e => setNewSub({...newSub, custom_format: e.target.value})}
+                                          className="bg-black/60 border-info/20 h-9 text-xs mt-2"
+                                          placeholder="e.g. 91+{input} or CC-{input}"
+                                          required
+                                        />
+                                      )}
+                                      <div className="space-y-1 mt-2">
+                                        <label htmlFor="sub-input-explanation" className="text-[8px] font-black uppercase tracking-widest text-info/60">Visible Input Explanation</label>
+                                        <Input
+                                          id="sub-input-explanation"
+                                          name="sub_input_explanation"
+                                          value={newSub.input_explanation || ""}
+                                          onChange={e => setNewSub({...newSub, input_explanation: e.target.value})}
+                                          className="bg-black/60 border-info/20 h-9 text-xs"
+                                          placeholder="e.g. Enter 10-digit mobile number with 91 prefix"
+                                          maxLength={100}
+                                        />
+                                      </div>
                                   </div>
                                   <div className="md:col-span-1 flex items-end h-full">
                                       <Button 
@@ -522,30 +563,71 @@ const AddModules = () => {
                              <div className="flex items-center gap-6 flex-1">
                                 <ChevronRight className="w-3 h-3 text-zinc-700" />
                                 {editingSubId === sub.id ? (
-                                   <div className="flex items-center gap-3 flex-1 bg-black/40 p-2 rounded-xl border border-primary/20 animate-in fade-in slide-in-from-left-2 duration-300">
-                                      <div className="flex-1">
-                                         <label className="text-[7px] font-black uppercase tracking-widest text-primary/40 ml-2 mb-1 block">Vector Name</label>
-                                         <Input 
-                                           value={editSubData.name}
-                                           onChange={e => setEditSubData({ ...editSubData, name: e.target.value })}
-                                           className="bg-transparent border-none h-7 text-[11px] uppercase font-black text-white focus-visible:ring-0 placeholder:text-zinc-700"
-                                           placeholder="VECTOR_IDENTITY"
-                                         />
-                                      </div>
-                                      <div className="w-px h-8 bg-white/5" />
-                                      <div className="w-24">
-                                         <label className="text-[7px] font-black uppercase tracking-widest text-primary/40 ml-2 mb-1 block">Credit Cost</label>
-                                         <div className="flex items-center">
-                                            <span className="text-[10px] font-black text-primary/30 mr-1">¢</span>
-                                            <Input 
-                                              type="number"
-                                              value={editSubData.cost}
-                                              onChange={e => setEditSubData({ ...editSubData, cost: parseInt(e.target.value) || 0 })}
-                                              className="bg-transparent border-none h-7 text-[11px] font-black text-primary p-0 focus-visible:ring-0"
-                                            />
-                                         </div>
-                                      </div>
-                                   </div>
+                                    <div className="flex flex-wrap md:flex-nowrap items-end gap-4 flex-1 bg-black/40 p-3 rounded-xl border border-primary/20 animate-in fade-in slide-in-from-left-2 duration-300">
+                                       <div className="flex-1 min-w-[150px]">
+                                          <label className="text-[7px] font-black uppercase tracking-widest text-primary/40 ml-2 mb-1 block">Vector Name</label>
+                                          <Input 
+                                            value={editSubData.name}
+                                            onChange={e => setEditSubData({ ...editSubData, name: e.target.value })}
+                                            className="bg-[#0a0a0a] border-white/5 h-8 text-[11px] uppercase font-black text-white focus-visible:ring-1 focus-visible:ring-primary/40 placeholder:text-zinc-700 rounded-lg px-2"
+                                            placeholder="VECTOR_IDENTITY"
+                                          />
+                                       </div>
+                                       <div className="w-px h-8 bg-white/5 hidden md:block" />
+                                       <div className="w-20">
+                                          <label className="text-[7px] font-black uppercase tracking-widest text-primary/40 ml-2 mb-1 block">Credit Cost</label>
+                                          <Input 
+                                            type="number"
+                                            value={editSubData.cost}
+                                            onChange={e => setEditSubData({ ...editSubData, cost: parseInt(e.target.value) || 0 })}
+                                            className="bg-[#0a0a0a] border-white/5 h-8 text-[11px] font-black text-primary focus-visible:ring-1 focus-visible:ring-primary/40 rounded-lg px-2"
+                                          />
+                                       </div>
+                                       <div className="w-px h-8 bg-white/5 hidden md:block" />
+                                       <div className="w-36">
+                                          <label className="text-[7px] font-black uppercase tracking-widest text-primary/40 ml-2 mb-1 block">Input Data Type</label>
+                                          <select 
+                                            value={editSubData.input_type}
+                                            onChange={e => setEditSubData({ ...editSubData, input_type: e.target.value })}
+                                            className="w-full bg-[#0a0a0a] border border-white/5 rounded-lg h-8 px-2 text-[10px] text-white uppercase font-bold outline-none focus:ring-1 focus:ring-primary/40"
+                                          >
+                                             <option value="text">TEXT / GENERAL</option>
+                                             <option value="phone">PHONE NUMBER</option>
+                                             <option value="mail">EMAIL ADDRESS</option>
+                                             <option value="number">NUMERIC ID</option>
+                                             <option value="upi">UPI ID</option>
+                                             <option value="mac">MAC ADDRESS</option>
+                                             <option value="ip">IP ADDRESS</option>
+                                             <option value="custom">CUSTOM</option>
+                                          </select>
+                                       </div>
+                                       {editSubData.input_type === 'custom' && (
+                                         <>
+                                           <div className="w-px h-8 bg-white/5 hidden md:block" />
+                                           <div className="flex-1 min-w-[150px]">
+                                              <label className="text-[7px] font-black uppercase tracking-widest text-primary/40 ml-2 mb-1 block">Custom Format</label>
+                                              <Input 
+                                                value={editSubData.custom_format || ""}
+                                                onChange={e => setEditSubData({ ...editSubData, custom_format: e.target.value })}
+                                                className="bg-[#0a0a0a] border-white/5 h-8 text-[11px] text-white focus-visible:ring-1 focus-visible:ring-primary/40 placeholder:text-zinc-600 rounded-lg px-2"
+                                                placeholder="e.g. 91+{input} or CC-{input}"
+                                                required
+                                              />
+                                           </div>
+                                         </>
+                                       )}
+                                       <div className="w-px h-8 bg-white/5 hidden md:block" />
+                                       <div className="flex-1 min-w-[200px]">
+                                          <label className="text-[7px] font-black uppercase tracking-widest text-primary/40 ml-2 mb-1 block">Visible Input Explanation</label>
+                                          <Input 
+                                            value={editSubData.input_explanation || ""}
+                                            onChange={e => setEditSubData({ ...editSubData, input_explanation: e.target.value.slice(0, 100) })}
+                                            className="bg-[#0a0a0a] border-white/5 h-8 text-[11px] text-white focus-visible:ring-1 focus-visible:ring-primary/40 placeholder:text-zinc-600 rounded-lg px-2"
+                                            placeholder="e.g. Enter 10-digit mobile number with 91 prefix"
+                                            maxLength={100}
+                                          />
+                                       </div>
+                                    </div>
                                 ) : (
                                    <div className="flex flex-col gap-1 group/text">
                                       <span className="text-[11px] font-black uppercase tracking-widest text-foreground group-hover/text:text-primary transition-colors">{sub.name}</span>
@@ -584,7 +666,13 @@ const AddModules = () => {
                                       <button 
                                         onClick={() => {
                                           setEditingSubId(sub.id);
-                                          setEditSubData({ name: sub.name, cost: sub.cost });
+                                          setEditSubData({ 
+                                            name: sub.name, 
+                                            cost: sub.cost,
+                                            input_type: sub.input_type || "text",
+                                            custom_format: sub.custom_format || "",
+                                            input_explanation: sub.input_explanation || ""
+                                          });
                                         }}
                                         className="w-9 h-9 flex items-center justify-center text-zinc-600 hover:text-primary hover:bg-primary/5 rounded-xl transition-all"
                                         title="Edit Parameters"

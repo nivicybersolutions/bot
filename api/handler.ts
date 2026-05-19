@@ -344,137 +344,157 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
     }
     const keywords = node.no_data_keywords || ['not found', 'no data', 'no result'];
     
-    const method = node.method || 'GET';
-    const primaryUrl = buildFinalUrl(node.url, node.key, node.base_url, node.node_type, node.key_param || 'key', node.input_param || 'term', input, method);
-    const primaryHeaders = buildHeaders(node.headers, node.auth_type, node.key, primaryUrl);
-    const primaryBody = resolveBody(node.body_template, input, node.key);
-    
-    console.log(`[PROXY_DEBUG] Node ID: ${nodeId} | Input: ${input.substring(0, 4)}...`);
-    console.log(`[PROXY_HANDSHAKE] Node Name: ${node.name} | Module: ${node.module} | Method: ${method}`);
-    console.log(`[PROXY_TARGET] Vector: ${primaryUrl.split('?')[0]}`);
-    console.log(`[PROXY_HEADERS] Keys: ${Object.keys(primaryHeaders).join(', ')}`);
-    
+    // Construct the list of configs to try sequentially!
+    const configs = [
+      {
+        key: node.key,
+        url: node.url,
+        base_url: node.base_url
+      }
+    ];
+
+    if (node.backup_key || node.backup_url) {
+      configs.push({
+        key: node.backup_key,
+        url: node.backup_url || node.url,
+        base_url: node.backup_base_url || node.base_url
+      });
+    }
+
+    let backupsArray: any[] = [];
+    if (node.backups) {
+      try {
+        backupsArray = typeof node.backups === 'string' ? JSON.parse(node.backups) : node.backups;
+      } catch (e) {
+        console.warn("Backups parse error:", e);
+      }
+    }
+
+    if (Array.isArray(backupsArray)) {
+      backupsArray.forEach((b: any) => {
+        if (b && (b.key || b.url)) {
+          configs.push({
+            key: b.key,
+            url: b.url || node.url,
+            base_url: b.base_url || node.base_url
+          });
+        }
+      });
+    }
+
     let finalData: any = null;
     let shouldChargeCredits = true;
     let latency = 0;
-    let primaryFailed = false;
+    let executionSuccess = false;
+    let lastError: any = null;
 
-    const controller = new AbortController();
     const isVercel = !!process.env.VERCEL;
     const timeoutDuration = isVercel ? 8000 : 25000; // 8s on Vercel, 25s locally
-    const timeout = setTimeout(() => controller.abort(), timeoutDuration);
 
-    try {
-      const hasBody = ['POST', 'PUT', 'PATCH'].includes(method.toUpperCase());
-      const primaryRes = await fetch(primaryUrl, { 
-        method,
-        headers: {
-          ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
-          ...primaryHeaders
-        },
-        body: hasBody ? primaryBody : undefined,
-        signal: controller.signal
-      });
-      clearTimeout(timeout);
-
-      console.log(`[PROXY_RESPONSE] ${node.name} -> HTTP ${primaryRes.status}`);
-      console.log(`[PROXY_HEADERS_IN] Content-Type: ${primaryRes.headers.get('content-type')} | Server: ${primaryRes.headers.get('server')}`);
-
-      let text = "";
-      if (primaryRes.ok) {
-        try {
-          text = await primaryRes.text();
-          try {
-            finalData = JSON.parse(text);
-          } catch (jsonErr) {
-            // ROBUST LOOSE JSON PARSING (Handles APIs returning extra text or BOM)
-            const startObj = text.indexOf('{'), endObj = text.lastIndexOf('}');
-            const startArr = text.indexOf('['), endArr = text.lastIndexOf(']');
-            
-            const start = (startObj !== -1 && (startArr === -1 || startObj < startArr)) ? startObj : startArr;
-            const end = (endObj !== -1 && (endArr === -1 || endObj > endArr)) ? endObj : endArr;
-
-            if (start !== -1 && end !== -1 && end > start) {
-              finalData = JSON.parse(text.substring(start, end + 1));
-            } else {
-              primaryFailed = true;
-            }
-          }
-        } catch (readErr) {
-          console.error("[HANDLER] Extraction failed:", readErr);
-          primaryFailed = true;
-        }
-      } else {
-        console.error(`[HANDLER] Fetch failed: HTTP ${primaryRes.status} for ${primaryUrl.split('?')[0]}`);
-        primaryFailed = true;
-        // Include partial error context for debugging
-        finalData = { error: `Node error ${primaryRes.status}`, details: text.substring(0, 100) };
-      }
+    for (let configIndex = 0; configIndex < configs.length; configIndex++) {
+      const activeConfig = configs[configIndex];
+      const isBackup = configIndex > 0;
       
-      latency = Date.now() - startTime;
+      const configStartTime = Date.now();
+      const method = node.method || 'GET';
+      const activeUrl = buildFinalUrl(activeConfig.url || node.url, activeConfig.key || node.key, activeConfig.base_url || node.base_url, node.node_type, node.key_param || 'key', node.input_param || 'term', input, method);
+      const activeHeaders = buildHeaders(node.headers, node.auth_type, activeConfig.key || node.key, activeUrl);
+      const activeBody = resolveBody(node.body_template, input, activeConfig.key || node.key);
 
-      if (primaryFailed || isNoData(finalData, keywords)) {
-        if (node.backup_key || node.backup_url) {
-          console.log(`[PROXY] Primary vector yielded no results. Engaging backup node...`);
-          const backupUrl = buildFinalUrl(node.backup_url || node.url, node.backup_key || node.key, node.backup_base_url || node.base_url, node.node_type, node.key_param || 'key', node.input_param || 'term', input);
-          const backupHeaders = buildHeaders(node.headers, node.auth_type, node.backup_key || node.key);
-          const backupBody = resolveBody(node.body_template, input, node.backup_key || node.key);
+      console.log(`[PROXY_HANDSHAKE] Try ${configIndex + 1}/${configs.length} (Backup: ${isBackup}): Key=${activeConfig.key ? '***' + String(activeConfig.key).slice(-4) : 'NONE'}`);
+      console.log(`[PROXY_TARGET] Vector: ${activeUrl.split('?')[0]}`);
 
-          const backupController = new AbortController();
-          const backupTimeout = setTimeout(() => backupController.abort(), 10000); 
-          
-          const backupMethod = node.method || 'GET';
-          const backupHasBody = ['POST', 'PUT', 'PATCH'].includes(backupMethod.toUpperCase());
-          const backupRes = await fetch(backupUrl, { 
-            method: backupMethod,
-            headers: {
-              ...(backupHasBody ? { 'Content-Type': 'application/json' } : {}),
-              ...backupHeaders
-            },
-            body: backupHasBody ? backupBody : undefined,
-            signal: backupController.signal
-          });
-          clearTimeout(backupTimeout);
-          
-          let backupData;
-          if (backupRes.ok) {
-            const bText = await backupRes.text();
-            try { backupData = JSON.parse(bText); } catch { backupData = { error: 'Invalid JSON' }; }
-          } else {
-            backupData = { error: `Backup failed with HTTP ${backupRes.status}` };
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), timeoutDuration);
+
+      let configFailed = false;
+      let responseData: any = null;
+
+      try {
+        const hasBody = ['POST', 'PUT', 'PATCH'].includes(method.toUpperCase());
+        const resObj = await fetch(activeUrl, { 
+          method,
+          headers: {
+            ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
+            ...activeHeaders
+          },
+          body: hasBody ? activeBody : undefined,
+          signal: controller.signal
+        });
+        clearTimeout(timeout);
+
+        console.log(`[PROXY_RESPONSE] Try ${configIndex + 1} -> HTTP ${resObj.status}`);
+
+        let text = "";
+        if (resObj.ok) {
+          try {
+            text = await resObj.text();
+            try {
+              responseData = JSON.parse(text);
+            } catch (jsonErr) {
+              const startObj = text.indexOf('{'), endObj = text.lastIndexOf('}');
+              const startArr = text.indexOf('['), endArr = text.lastIndexOf(']');
+              const start = (startObj !== -1 && (startArr === -1 || startObj < startArr)) ? startObj : startArr;
+              const end = (endObj !== -1 && (endArr === -1 || endObj > endArr)) ? endObj : endArr;
+
+              if (start !== -1 && end !== -1 && end > start) {
+                try {
+                  responseData = JSON.parse(text.substring(start, end + 1));
+                } catch (innerJsonErr) {
+                  configFailed = true;
+                }
+              } else {
+                configFailed = true;
+              }
+            }
+          } catch (readErr) {
+            console.error("[HANDLER] Extraction failed:", readErr);
+            configFailed = true;
           }
-
-          latency = Date.now() - startTime;
-          if (isNoData(backupData, keywords)) {
-            shouldChargeCredits = false;
-            await supabase.from('search_history').insert({
-              user_id: userId, module: node.module, action: node.action, query: input,
-              case_id: caseId || null, cost: 0, status: 'failed', node_id: nodeId,
-              latency: latency, result_summary: { preview: 'No data (Primary & Backup)', fields: 0 },
-              mac_address: deviceId || 'UNKNOWN', ip_address: req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '0.0.0.0'
-            });
-            return res.status(200).json({ noData: true, message: 'No intelligence found.', creditsCharged: 0 });
-          }
-          finalData = backupData;
         } else {
-          // No backup available. If it was an actual failure (not just empty data), report it.
-          if (primaryFailed) {
-            return res.status(502).json({ 
-              error: 'INTELLIGENCE_NODE_FAULT', 
-              message: 'The primary intelligence node is currently unresponsive. No backup vector available.' 
-            });
-          }
-
-          shouldChargeCredits = false;
-          await supabase.from('search_history').insert({
-            user_id: userId, module: node.module, action: node.action, query: input,
-            case_id: caseId || null, cost: 0, status: 'failed', node_id: nodeId,
-            latency: latency, result_summary: { preview: 'No data found', fields: 0 },
-            mac_address: deviceId || 'UNKNOWN', ip_address: req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '0.0.0.0'
-          });
-          return res.status(200).json({ noData: true, message: 'No intelligence found.', creditsCharged: 0 });
+          console.error(`[HANDLER] Fetch failed: HTTP ${resObj.status} for ${activeUrl.split('?')[0]}`);
+          configFailed = true;
+          responseData = { error: `Node error ${resObj.status}`, details: text.substring(0, 100) };
         }
+      } catch (apiErr: any) {
+        clearTimeout(timeout);
+        console.error(`[PROXY_FETCH_FAULT] Try ${configIndex + 1} error:`, apiErr.message);
+        configFailed = true;
+        responseData = { error: apiErr.message };
       }
+
+      const configLatency = Date.now() - configStartTime;
+      latency += configLatency;
+
+      if (!configFailed && !isNoData(responseData, keywords)) {
+        // Success! We found valid data.
+        finalData = responseData;
+        executionSuccess = true;
+        break;
+      } else {
+        // If it failed or yielded "no data", record the last error/result and continue to the next backup config
+        lastError = responseData || { error: 'Unknown connection fault or empty data' };
+      }
+    }
+
+    if (!executionSuccess) {
+      shouldChargeCredits = false;
+      await supabase.from('search_history').insert({
+        user_id: userId, module: node.module, action: node.action, query: input,
+        case_id: caseId || null, cost: 0, status: 'failed', node_id: nodeId,
+        latency: latency, result_summary: { preview: 'All nodes failed or returned no data', fields: 0 },
+        mac_address: deviceId || 'UNKNOWN', ip_address: req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '0.0.0.0'
+      });
+
+      if (lastError && lastError.error && !lastError.error.toLowerCase().includes('no data') && !lastError.error.toLowerCase().includes('not found')) {
+        return res.status(502).json({ 
+          error: 'INTELLIGENCE_NODE_FAULT', 
+          message: `The intelligence nodes are currently unresponsive. Details: ${lastError.error || 'All backup vectors failed.'}`
+        });
+      }
+
+      return res.status(200).json({ noData: true, message: 'No intelligence found.', creditsCharged: 0 });
+    }
 
       if (shouldChargeCredits && userId && executionCredits > 0) {
         const { error: deductError } = await supabase.rpc('deduct_credits', { p_user_id: userId, p_amount: executionCredits });
@@ -513,6 +533,180 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
   } catch (err: any) {
     return res.status(500).json({ error: 'Internal server error' });
   }
+}
+
+async function handleTestNode(req: VercelRequest, res: VercelResponse) {
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return res.status(500).json({ error: 'Missing environment variables.' });
+
+  // Security gate
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return res.status(401).json({ error: 'Unauthorized: Missing token' });
+  }
+  const token = authHeader.split(' ')[1];
+  const { data: authUser, error: authError } = await supabase.auth.getUser(token);
+  if (authError || !authUser) {
+    return res.status(401).json({ error: 'Unauthorized: Invalid session' });
+  }
+
+  // Check if admin
+  const { data: adminRow, error: adminErr } = await supabase
+    .from('admins')
+    .select('id')
+    .eq('id', authUser.user.id)
+    .maybeSingle();
+
+  if (adminErr || !adminRow) {
+    return res.status(403).json({ error: 'Forbidden: Admin access required' });
+  }
+
+  const { node, input } = req.body;
+  if (!node || !input) {
+    return res.status(400).json({ error: 'Missing node data or test input target.' });
+  }
+
+  console.log(`[TEST_VECTOR] Serverless testing node. Input: ${input}`);
+
+  // Re-use logic for testing from handleProxy
+  const keywords = node.no_data_keywords || ['not found', 'no data', 'no result'];
+  const configs = [
+    {
+      key: node.key,
+      url: node.url,
+      base_url: node.base_url
+    }
+  ];
+
+  if (node.backup_key || node.backup_url) {
+    configs.push({
+      key: node.backup_key,
+      url: node.backup_url || node.url,
+      base_url: node.backup_base_url || node.base_url
+    });
+  }
+
+  let backupsArray: any[] = [];
+  if (node.backups) {
+    try {
+      backupsArray = typeof node.backups === 'string' ? JSON.parse(node.backups) : node.backups;
+    } catch (e) {
+      console.warn("Backups parse error:", e);
+    }
+  }
+
+  if (Array.isArray(backupsArray)) {
+    backupsArray.forEach((b: any) => {
+      if (b && (b.key || b.url)) {
+        configs.push({
+          key: b.key,
+          url: b.url || node.url,
+          base_url: b.base_url || node.base_url
+        });
+      }
+    });
+  }
+
+  let finalData: any = null;
+  let latency = 0;
+  let executionSuccess = false;
+  let lastError: any = null;
+
+  const timeoutDuration = 8000; // 8s timeout on serverless
+
+  for (let configIndex = 0; configIndex < configs.length; configIndex++) {
+    const activeConfig = configs[configIndex];
+    const isBackup = configIndex > 0;
+    
+    const configStartTime = Date.now();
+    const method = node.method || 'GET';
+    const activeUrl = buildFinalUrl(activeConfig.url || node.url, activeConfig.key || node.key, activeConfig.base_url || node.base_url, node.node_type, node.key_param || 'key', node.input_param || 'term', input, method);
+    const activeHeaders = buildHeaders(node.headers, node.auth_type, activeConfig.key || node.key, activeUrl);
+    const activeBody = resolveBody(node.body_template, input, activeConfig.key || node.key);
+
+    console.log(`[TEST_VECTOR_HANDSHAKE] Try ${configIndex + 1}/${configs.length} (Backup: ${isBackup}): Key=${activeConfig.key ? '***' + String(activeConfig.key).slice(-4) : 'NONE'}`);
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), timeoutDuration);
+
+    let configFailed = false;
+    let responseData: any = null;
+
+    try {
+      const hasBody = ['POST', 'PUT', 'PATCH'].includes(method.toUpperCase());
+      const resObj = await fetch(activeUrl, { 
+        method,
+        headers: {
+          ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
+          ...activeHeaders
+        },
+        body: hasBody ? activeBody : undefined,
+        signal: controller.signal
+      });
+      clearTimeout(timeout);
+
+      console.log(`[TEST_VECTOR_RESPONSE] Try ${configIndex + 1} -> HTTP ${resObj.status}`);
+
+      let text = "";
+      if (resObj.ok) {
+        try {
+          text = await resObj.text();
+          try {
+            responseData = JSON.parse(text);
+          } catch (jsonErr) {
+            const startObj = text.indexOf('{'), endObj = text.lastIndexOf('}');
+            const startArr = text.indexOf('['), endArr = text.lastIndexOf(']');
+            const start = (startObj !== -1 && (startArr === -1 || startObj < startArr)) ? startObj : startArr;
+            const end = (endObj !== -1 && (endArr === -1 || endObj > endArr)) ? endObj : endArr;
+
+            if (start !== -1 && end !== -1 && end > start) {
+              try {
+                responseData = JSON.parse(text.substring(start, end + 1));
+              } catch (innerJsonErr) {
+                configFailed = true;
+              }
+            } else {
+              configFailed = true;
+            }
+          }
+        } catch (readErr) {
+          configFailed = true;
+        }
+      } else {
+        configFailed = true;
+        text = await resObj.text().catch(() => "");
+        responseData = { error: `Node error ${resObj.status}`, details: text.substring(0, 100) };
+      }
+    } catch (apiErr: any) {
+      clearTimeout(timeout);
+      configFailed = true;
+      responseData = { error: apiErr.message };
+    }
+
+    const configLatency = Date.now() - configStartTime;
+    latency += configLatency;
+
+    if (!configFailed && !isNoData(responseData, keywords)) {
+      finalData = responseData;
+      executionSuccess = true;
+      break;
+    } else {
+      lastError = responseData || { error: 'Unknown connection fault or empty data' };
+    }
+  }
+
+  if (!executionSuccess) {
+    return res.status(502).json({ 
+      error: 'TEST_VECTOR_FAILED', 
+      message: lastError?.error || 'All configured backup and primary vectors returned error or no data.' 
+    });
+  }
+
+  return res.status(200).json({ 
+    success: true, 
+    data: finalData, 
+    latency 
+  });
 }
 
 async function handleApproveUser(req: VercelRequest, res: VercelResponse) {
@@ -1961,6 +2155,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   if (isPath('/api/health') || isPath('/health')) return handleHealthCheck(req, res);
   if (isPath('/api/proxy') || isPath('/api/execute')) return handleProxy(req, res);
+  if (isPath('/api/admin/test-node')) return handleTestNode(req, res);
   if (isPath('/api/admin/approve-user')) return handleApproveUser(req, res);
   if (isPath('/api/admin/create-user')) return handleCreateUser(req, res);
   if (isPath('/api/admin/delete-user')) return handleDeleteUser(req, res);

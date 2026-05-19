@@ -452,6 +452,14 @@ const SubModuleLaunch = () => {
     
     const activeIndex = activeRecordIndex >= records.length ? 0 : activeRecordIndex;
     const data = records[activeIndex];
+
+    const cleanKeyName = (keyName: string) => {
+      // 1. Remove initial array noise like RESULT[0], [0], RESULT
+      let clean = keyName.replace(/^(RESULT\[\d+\]|\[\d+\]|RESULT)\s*-\s*/i, '');
+      // 2. Remove numeric prefixes like "0 - ", "1 - ", "0-", "1-"
+      clean = clean.replace(/^\d+\s*-\s*/, '');
+      return clean.replace(/_/g, ' ');
+    };
     
     const identityKeys = ['name', 'full_name', 'father_name', 'father', 'id_number', 'pan', 'aadhar', 'dob', 'gender', 'first_name', 'last_name', 'age', 'id', 'id_type', 'uid', 'identification', 'profile_name', 'mother_name', 'marital_status', 'religion', 'category', 'blood_group', 'epic', 'voter', 'fname', 'mname', 'lname'];
     const contactKeys = ['mobile', 'alt_mobile', 'alt', 'email', 'phone', 'telephone', 'gsm', 'contact', 'whatsapp', 'phone_number', 'contact_number', 'secondary_contact', 'fax', 'social', 'telegram', 'signal', 'carrier', 'circle', 'operator'];
@@ -516,7 +524,7 @@ const SubModuleLaunch = () => {
         <div className="grid grid-cols-1 gap-y-5 w-full mt-2">
           {Object.entries(data).map(([k, v]) => (
              <div key={k} className="flex flex-col gap-1.5 min-w-0">
-               <span className="text-[8px] text-muted-foreground/50 uppercase font-black tracking-[0.15em] mb-1">{k.replace(/_/g, ' ')}</span>
+               <span className="text-[8px] text-muted-foreground/50 uppercase font-black tracking-[0.15em] mb-1">{cleanKeyName(k)}</span>
                <div className="w-full pl-0.5">
                  <RecursiveRenderer data={v} />
                </div>
@@ -546,7 +554,7 @@ const SubModuleLaunch = () => {
           <div className="grid grid-cols-1 gap-y-6">
             {items.map(([key, val]) => (
               <div key={key} className="flex flex-col gap-1.5 min-w-0">
-                <span className="text-[9px] text-muted-foreground/60 uppercase font-black tracking-[0.2em]">{key.replace(/_/g, ' ')}</span>
+                <span className="text-[9px] text-muted-foreground/60 uppercase font-black tracking-[0.2em]">{cleanKeyName(key)}</span>
                 <div className="w-full pl-0.5">
                    {typeof val === 'object' ? <RecursiveRenderer data={val} /> : <span className={`text-[13px] md:text-[14px] font-bold tracking-tight text-white/90`}>{String(val || 'Not Available')}</span>}
                 </div>
@@ -653,7 +661,7 @@ const SubModuleLaunch = () => {
                   name="target"
                   value={query} 
                   onChange={(e) => setQuery(e.target.value)} 
-                  placeholder="Insert Phone, ID, Email or Vehicle ID..." 
+                  placeholder={dbSubModule?.input_explanation || "Insert Phone, ID, Email or Vehicle ID..."} 
                   className="w-full bg-black/95 rounded-2xl pl-12 md:pl-14 pr-5 md:pr-6 py-4 md:py-5 text-base font-medium text-white outline-none border border-white/5 focus:border-primary/20 transition-all placeholder:text-xs md:placeholder:text-sm" 
                   autoFocus
                   required 

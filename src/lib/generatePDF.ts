@@ -24,9 +24,13 @@ const flattenObject = (obj: any, prefix = ''): [string, string][] => {
    * Cleans internal metadata noise from keys.
    */
   const formatKey = (p: string) => {
-    return p.replace(/^(RESULT\[0\]|\[0\]|RESULT)\s*-\s*/i, '')
-            .toUpperCase()
-            .replace(/_/g, ' ')
+    // 1. Remove initial array noise like RESULT[0], [0], RESULT
+    let clean = p.replace(/^(RESULT\[\d+\]|\[\d+\]|RESULT)\s*-\s*/i, '');
+    
+    // 2. Remove numeric prefixes like "0 - ", "1 - ", "0-", "1-"
+    clean = clean.replace(/^\d+\s*-\s*/, '');
+    
+    return clean.toUpperCase().replace(/_/g, ' ');
   }
 
   // Handle Arrays safely including sparse arrays
@@ -103,23 +107,23 @@ const addClassicElements = (doc: jsPDF, pageW: number, pageH: number, logoBase64
 
   // TITLE
   doc.setFont('times', 'bold')
-  doc.setFontSize(18)
+  doc.setFontSize(17)
   doc.setTextColor(255, 255, 255)
-  doc.text('CYBER CHITRAGUPTA', pageW/2 + 10, 16, { align: 'center' })
+  doc.text('CYBER CHITRAGUPTA', pageW/2 + 6, 16, { align: 'center' })
   
   doc.setFont('helvetica', 'normal')
-  doc.setFontSize(8.5)
+  doc.setFontSize(7.5)
   doc.setTextColor(...GOLD)
-  doc.text('CLASSIC INTELLIGENCE DOSSIER  |  SUPREME EXECUTIVE PROTOCOL', pageW/2 + 10, 23, { align: 'center' })
+  doc.text('CLASSIC INTELLIGENCE DOSSIER  |  SUPREME EXECUTIVE PROTOCOL', pageW/2 + 6, 23, { align: 'center' })
 
   // TOP SECRET SEAL
   doc.setDrawColor(...GOLD)
   doc.setLineWidth(0.5)
-  doc.roundedRect(pageW - 48, 10, 38, 12, 1, 1, 'S')
-  doc.setFontSize(9)
+  doc.roundedRect(pageW - 38, 12, 28, 8, 1, 1, 'S')
+  doc.setFontSize(7)
   doc.setTextColor(...GOLD)
   doc.setFont('helvetica', 'bold')
-  doc.text('TOP SECRET', pageW - 29, 17.5, { align: 'center' })
+  doc.text('TOP SECRET', pageW - 24, 17.5, { align: 'center' })
 
   // 5. FOOTER (Hard Margin Fix)
   doc.setFillColor(248, 247, 242)

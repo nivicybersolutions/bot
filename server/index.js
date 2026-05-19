@@ -1130,17 +1130,75 @@ const buildFinalUrl = (node, input) => {
   return url.replace(/([^:])\/\//g, '$1/');
 };
 
-async function executeNode(node, input) {
+async function executeNode(node, input, triedBackupsCount = 0) {
   const startTime = Date.now();
   const method = node.method || 'GET';
-  
   let normalizedInput = input.trim();
 
-  try {
-    const finalUrl = buildFinalUrl(node, normalizedInput);
-    if (!finalUrl) throw new Error('MALFORMED_URL: Node configuration missing URL or BaseURL.');
+  // Create list of all key configurations to try:
+  // 1. Primary config
+  const configs = [
+    {
+      key: node.key,
+      url: node.url,
+      base_url: node.base_url
+    }
+  ];
+
+  // 2. Legacy backup column config
+  if (node.backup_key || node.backup_url) {
+    configs.push({
+      key: node.backup_key,
+      url: node.backup_url || node.url,
+      base_url: node.backup_base_url || node.base_url
+    });
+  }
+
+  // 3. Array backups config from JSONB column
+  let backupsArray = [];
+  if (node.backups) {
+    try {
+      backupsArray = typeof node.backups === 'string' ? JSON.parse(node.backups) : node.backups;
+    } catch (e) {
+      console.warn("Backups parse error:", e);
+    }
+  }
+
+  if (Array.isArray(backupsArray)) {
+    backupsArray.forEach(b => {
+      if (b && (b.key || b.url)) {
+        configs.push({
+          key: b.key,
+          url: b.url || node.url,
+          base_url: b.base_url || node.base_url
+        });
+      }
+    });
+  }
+
+  let lastError = null;
+  let hasNoDataFailure = false;
+  
+  for (let configIndex = triedBackupsCount; configIndex < configs.length; configIndex++) {
+    const activeConfig = configs[configIndex];
+    const isBackup = configIndex > 0;
     
-    console.log(`[HANDSHAKE] Routing through REST Proxy: ${node.name} -> ${finalUrl}`);
+    // Create a temporary node object with the active key/url
+    const activeNode = {
+      ...node,
+      key: activeConfig.key || node.key,
+      url: activeConfig.url || node.url,
+      base_url: activeConfig.base_url || node.base_url
+    };
+
+    console.log(`[HANDSHAKE] Trying Config ${configIndex + 1}/${configs.length} (Backup: ${isBackup}): Key=${activeNode.key ? '***' + String(activeNode.key).slice(-4) : 'NONE'}`);
+
+    const configStartTime = Date.now();
+    const finalUrl = buildFinalUrl(activeNode, normalizedInput);
+    if (!finalUrl) {
+      lastError = { error: `MALFORMED_URL: Node configuration missing URL or BaseURL.`, latency: Date.now() - configStartTime };
+      continue;
+    }
 
     let fetchHeaders = { 
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36',
@@ -1152,21 +1210,20 @@ async function executeNode(node, input) {
       'Upgrade-Insecure-Requests': '1'
     };
 
-    // 🛡️ SECURE AUTH PROXIFICATION
-    const authType = String(node.auth_type || '').toLowerCase();
-    if (authType === 'bearer' && node.key) {
-      fetchHeaders['Authorization'] = `Bearer ${node.key}`;
-    } else if (authType === 'x-api-key' && node.key) {
-      fetchHeaders['X-API-Key'] = node.key;
-    } else if (authType === 'apikey' && node.key) {
-      fetchHeaders['apikey'] = node.key;
+    const authType = String(activeNode.auth_type || '').toLowerCase();
+    if (authType === 'bearer' && activeNode.key) {
+      fetchHeaders['Authorization'] = `Bearer ${activeNode.key}`;
+    } else if (authType === 'x-api-key' && activeNode.key) {
+      fetchHeaders['X-API-Key'] = activeNode.key;
+    } else if (authType === 'apikey' && activeNode.key) {
+      fetchHeaders['apikey'] = activeNode.key;
     }
     
-    if (node.headers) {
+    if (activeNode.headers) {
       try {
-        const customHeaders = typeof node.headers === 'string' ? JSON.parse(node.headers) : node.headers;
+        const customHeaders = typeof activeNode.headers === 'string' ? JSON.parse(activeNode.headers) : activeNode.headers;
         Object.entries(customHeaders).forEach(([k, v]) => {
-          fetchHeaders[k] = String(v).replace(/\{key\}|\{token\}|\{api_key\}/g, node.key || '');
+          fetchHeaders[k] = String(v).replace(/\{key\}|\{token\}|\{api_key\}/g, activeNode.key || '');
         });
       } catch (e) {
         console.warn("[SERVER] Custom headers parse fault:", e.message);
@@ -1179,70 +1236,54 @@ async function executeNode(node, input) {
       signal: AbortSignal.timeout(30000)
     };
 
-    if (method === 'POST' && node.body_template) {
-      fetchOptions.body = node.body_template
-        .replace(/\{term\}|\{input\}|\{mobile\}|\{query\}|\{phone\}/g, input)
-        .replace(/\{key\}|\{api_key\}|\{token\}/g, node.key || '');
+    if (method === 'POST' && activeNode.body_template) {
+      fetchOptions.body = activeNode.body_template
+        .replace(/\{term\}|\{input\}|\{mobile\}|\{query\}|\{phone\}/g, normalizedInput)
+        .replace(/\{key\}|\{api_key\}|\{token\}/g, activeNode.key || '');
     }
 
     let response;
     let attempts = 0;
     const maxAttempts = 2;
+    let networkFault = false;
 
     while (attempts < maxAttempts) {
       try {
         response = await fetch(finalUrl, fetchOptions);
-        break; // Success or non-network error
+        networkFault = false;
+        break;
       } catch (fetchErr) {
         attempts++;
-        console.error(`[HANDSHAKE_FETCH_FAULT] Attempt ${attempts}/${maxAttempts} failed for ${finalUrl.split('?')[0]}:`, fetchErr.message);
-        
-        if (attempts >= maxAttempts) {
-          if (node.backup_url || node.backup_key) {
-            console.log(`[SERVER] Network Fault. Attempting backup...`);
-            const backupNode = { 
-              ...node, 
-              url: node.backup_url || node.url, 
-              key: node.backup_key || node.key,
-              base_url: node.backup_base_url || node.base_url 
-            };
-            return executeNode(backupNode, normalizedInput);
-          }
-          return { error: `NETWORK_FAULT: ${fetchErr.message}`, latency: Date.now() - startTime };
+        console.error(`[HANDSHAKE_FETCH_FAULT] Config ${configIndex + 1} Attempt ${attempts}/${maxAttempts} failed:`, fetchErr.message);
+        networkFault = true;
+        if (attempts < maxAttempts) {
+          await new Promise(r => setTimeout(r, 1000));
         }
-        // Small delay before retry
-        await new Promise(r => setTimeout(r, 1000));
       }
+    }
+
+    if (networkFault) {
+      lastError = { error: `NETWORK_FAULT: Connection failed`, latency: Date.now() - startTime };
+      console.log(`[SERVER] Config ${configIndex + 1} experienced network fault. Rolling over...`);
+      continue;
     }
 
     const latency = Date.now() - startTime;
     const text = await response.text().catch(() => "");
     
-    // 🔍 DEBUG: Print raw response to diagnose parsing/hit issues
-    console.log(`[HANDSHAKE_RESPONSE] Raw Payload (${text.length} bytes): ${text.substring(0, 500)}${text.length > 500 ? '...' : ''}`);
+    console.log(`[HANDSHAKE_RESPONSE] Config ${configIndex + 1} Raw Payload (${text.length} bytes): ${text.substring(0, 500)}`);
 
     if (!response.ok) {
-      console.warn(`[HANDSHAKE_FAIL] Upstream error: HTTP ${response.status} from ${finalUrl.split('?')[0]}...`);
+      console.warn(`[HANDSHAKE_FAIL] Config ${configIndex + 1} Upstream error: HTTP ${response.status}`);
       
-      // 🛡️ SELF-HEALING: If +91 failed, try the raw 10-digit number (some regional APIs are picky)
+      // Self-healing retry for regional formatting issues
       if (normalizedInput.startsWith('+91') && (response.status === 502 || response.status === 404 || response.status === 429)) {
-        console.log(`[SERVER] Standardized format failed (HTTP ${response.status}). Re-attempting with raw input: ${input.trim()}`);
-        return executeNode({ ...node, status: 'CONNECTED' }, input.trim());
+        console.log(`[SERVER] Retrying without +91 regional prefix on same Config ${configIndex + 1}...`);
+        return executeNode({ ...node, status: 'CONNECTED' }, input.trim(), configIndex);
       }
 
-      // Handle failover to backup if primary fails
-      if (node.backup_url || node.backup_key) {
-        console.log(`[SERVER] Primary failed (HTTP ${response.status}). Attempting backup...`);
-        const backupNode = { 
-          ...node, 
-          url: node.backup_url || node.url, 
-          key: node.backup_key || node.key,
-          base_url: node.backup_base_url || node.base_url 
-        };
-        return executeNode(backupNode, normalizedInput);
-      }
-      
-      return { error: `HTTP ${response.status} (${text.substring(0, 100) || "Unknown Error"})`, latency };
+      lastError = { error: `HTTP ${response.status} (${text.substring(0, 100) || "Unknown Error"})`, latency };
+      continue;
     }
 
     let data;
@@ -1251,17 +1292,45 @@ async function executeNode(node, input) {
     } catch (e) {
       const start = text.indexOf('{'), end = text.lastIndexOf('}');
       if (start !== -1 && end !== -1) {
-        data = JSON.parse(text.substring(start, end + 1));
+        try {
+          data = JSON.parse(text.substring(start, end + 1));
+        } catch (innerErr) {
+          lastError = { error: 'INVALID_RESPONSE: Node returned malformed HTML/non-JSON payload.', latency };
+          continue;
+        }
       } else {
-        throw new Error('INVALID_RESPONSE: Node returned non-JSON payload.');
+        lastError = { error: 'INVALID_RESPONSE: Node returned non-JSON payload.', latency };
+        continue;
       }
     }
 
-    console.log(`[HANDSHAKE_SUCCESS] Data resolved. Latency: ${latency}ms`);
-    return { data, latency };
-  } catch (err) {
-    return { error: err.message, latency: Date.now() - startTime };
+    if (data && (data.error === true || data.error === 'true' || data.success === false)) {
+      console.warn(`[HANDSHAKE_FAIL] Config ${configIndex + 1} returned error payload:`, data);
+      lastError = { error: data.message || 'Node returned error state payload.', latency };
+      continue;
+    }
+
+    // STEP 2 & 4: Check if the response contains no usable data fields
+    const keywords = node.no_data_keywords || [];
+    const noData = isNoData(data, keywords);
+    
+    if (noData) {
+      console.warn(`[HANDSHAKE_FAIL] Config ${configIndex + 1} successfully queried but returned empty or no-data payload.`);
+      lastError = { error: 'No data found.', latency };
+      hasNoDataFailure = true;
+      continue;
+    }
+
+    console.log(`[HANDSHAKE_SUCCESS] Config ${configIndex + 1} resolved successfully. Latency: ${latency}ms`);
+    return { data, latency, success: true };
   }
+
+  return { 
+    error: (lastError && lastError.error) || 'All primary and backup key configurations failed.', 
+    latency: Date.now() - startTime,
+    success: false,
+    noData: hasNoDataFailure || (lastError && lastError.error && (lastError.error.toLowerCase().includes('no data') || lastError.error.toLowerCase().includes('not found')))
+  };
 }
 
 // ─── ADMIN PROTOCOL: LIST SUBJECTS (RLS BYPASS) ─────────────────────
@@ -1677,17 +1746,24 @@ app.post('/api/execute', async (req, res) => {
     // Execute
     const result = await executeNode(node, input);
     
-    if (result.error) {
+    if (!result.success) {
       console.error(`[EXECUTE_FETCH_FAULT] Handshake failed for ${node.name}:`, result.error);
-      return res.status(500).json({ error: `Node Handshake Failed: ${result.error}`, latency: result.latency });
-    }
+      
+      // Log failed search history
+      await supabaseAdmin.from('search_history').insert({
+        user_id: userId, module: node.module, action: node.action, query: input.trim(),
+        case_id: caseId || null, cost: 0, status: 'failed', 
+        node_id: nodeId, latency: result.latency,
+        ip_address: (req.ip || req.socket?.remoteAddress || '0.0.0.0').replace('::ffff:', ''), mac_address: deviceId || 'UNKNOWN',
+        result_summary: { preview: `All nodes failed: ${result.error}`, type: inputType, pii_masked: false }
+      });
 
-    const keywords = node.no_data_keywords || [];
-    const noData = isNoData(result.data, keywords);
-    
-    if (noData) {
-      console.log(`[EXECUTE_NO_DATA] Node: ${node.name} | Query: ${input}`);
-      return res.status(404).json({ noData: true, message: 'No intelligence found for this target.', latency: result.latency });
+      if (result.noData) {
+        console.log(`[EXECUTE_NO_DATA] Node: ${node.name} | Query: ${input}`);
+        return res.status(404).json({ noData: true, message: 'No intelligence found for this target.', latency: result.latency });
+      } else {
+        return res.status(502).json({ error: `Node Handshake Failed: ${result.error}`, latency: result.latency });
+      }
     }
 
     console.log(`[EXECUTE_SUCCESS] Node: ${node.name} | Data Fields: ${Object.keys(result.data || {}).length}`);
@@ -1720,6 +1796,36 @@ app.post('/api/execute', async (req, res) => {
   } catch (err) {
     console.error('[SERVER_EXECUTE_FAULT]', err.message);
     return res.status(500).json({ error: 'Internal Neural Pathway Fault' });
+  }
+});
+
+// ─── ADMIN PROTOCOL: TEST UNSAVED NODE CONFIGURATION ───────────────
+app.post('/api/admin/test-node', async (req, res) => {
+  try {
+    const adminCaller = await getAdminFromAuthHeader(req);
+    if (!adminCaller) return res.status(401).json({ error: 'Unauthorized: Admin access required' });
+
+    const { node, input } = req.body;
+    if (!node || !input) {
+      return res.status(400).json({ error: 'Missing node data or test input target.' });
+    }
+
+    console.log(`[TEST_VECTOR] Testing vector for unsaved node. Target input: ${input}`);
+    const result = await executeNode(node, input);
+    
+    if (!result.success) {
+      console.warn(`[TEST_VECTOR_FAILED] All configs failed testing:`, result.error);
+      return res.status(502).json({ error: result.error, latency: result.latency });
+    }
+
+    return res.status(200).json({ 
+      success: true,
+      data: result.data, 
+      latency: result.latency
+    });
+  } catch (err) {
+    console.error('[TEST_VECTOR_FAULT]', err.message);
+    return res.status(500).json({ error: `Test vector execution fault: ${err.message}` });
   }
 });
 
