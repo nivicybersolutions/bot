@@ -288,6 +288,129 @@
   .tech-border-tr::after { top: -1px; right: -1px; border-left: none; border-bottom: none; }
   .tech-border-bl::before { bottom: -1px; left: -1px; border-right: none; border-top: none; }
   .tech-border-br::after { bottom: -1px; right: -1px; border-left: none; border-top: none; }
+
+  /* Platform Architecture Page — neon cyber enterprise aesthetic */
+  .arch-page {
+    --arch-cyan: #22d3ee;
+    --arch-purple: #8b5cf6;
+    --arch-blue: #3b82f6;
+  }
+
+  .arch-bg-grid {
+    background-image:
+      linear-gradient(rgba(34, 211, 238, 0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(34, 211, 238, 0.03) 1px, transparent 1px);
+    background-size: 48px 48px;
+    mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, black 20%, transparent 70%);
+  }
+
+  .arch-gradient-text {
+    background: linear-gradient(135deg, var(--arch-cyan) 0%, var(--arch-purple) 50%, var(--arch-blue) 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  .arch-neon-badge {
+    padding: 4px 12px;
+    border-radius: 9999px;
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: rgba(34, 211, 238, 0.9);
+    background: rgba(34, 211, 238, 0.08);
+    border: 1px solid rgba(34, 211, 238, 0.25);
+  }
+
+  .arch-glass {
+    background: rgba(8, 8, 16, 0.65);
+    backdrop-filter: blur(24px) saturate(150%);
+    -webkit-backdrop-filter: blur(24px) saturate(150%);
+  }
+
+  .arch-glow-border {
+    border-color: rgba(34, 211, 238, 0.25);
+    box-shadow:
+      0 0 0 1px rgba(139, 92, 246, 0.1),
+      0 0 40px -10px rgba(34, 211, 238, 0.15),
+      inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  }
+
+  .arch-flow-pulse {
+    animation: arch-flow-pulse 2s ease-in-out infinite;
+  }
+
+  @keyframes arch-flow-pulse {
+    0%, 100% { opacity: 0.4; }
+    50% { opacity: 1; }
+  }
+
+  .arch-flow-line {
+    animation: arch-flow-line 1.5s ease-in-out infinite;
+  }
+
+  @keyframes arch-flow-line {
+    0%, 100% { opacity: 0.5; transform: scaleY(1); }
+    50% { opacity: 1; transform: scaleY(1.2); }
+  }
+
+  .arch-layer-block {
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(0, 0, 0, 0.4);
+  }
+
+  .arch-layer-cyan { border-left: 3px solid var(--arch-cyan); }
+  .arch-layer-blue { border-left: 3px solid var(--arch-blue); }
+  .arch-layer-indigo { border-left: 3px solid #6366f1; }
+  .arch-layer-purple { border-left: 3px solid var(--arch-purple); }
+  .arch-layer-violet { border-left: 3px solid #7c3aed; }
+  .arch-layer-fuchsia { border-left: 3px solid #d946ef; }
+  .arch-layer-pink { border-left: 3px solid #ec4899; }
+  .arch-layer-sky { border-left: 3px solid #0ea5e9; }
+
+  .arch-diagram-box {
+    background: linear-gradient(160deg, rgba(34, 211, 238, 0.05) 0%, rgba(139, 92, 246, 0.05) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  .arch-orchestration-grid {
+    background: radial-gradient(ellipse at center, rgba(34, 211, 238, 0.06) 0%, transparent 70%);
+  }
+
+  .arch-service-node:hover {
+    border-color: rgba(34, 211, 238, 0.4);
+    box-shadow: 0 0 20px rgba(34, 211, 238, 0.1);
+  }
+
+  .arch-infra-map {
+    background: linear-gradient(180deg, rgba(15, 15, 25, 0.9) 0%, rgba(5, 5, 12, 0.95) 100%);
+  }
+
+  .arch-infra-node {
+    padding: 10px 16px;
+    border-radius: 12px;
+    font-size: 10px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+    border: 1px solid rgba(34, 211, 238, 0.25);
+    background: rgba(0, 0, 0, 0.5);
+    color: rgba(255, 255, 255, 0.8);
+  }
+
+  .arch-security-shield:hover {
+    box-shadow: 0 0 30px rgba(34, 211, 238, 0.12);
+  }
+
+  .arch-pulse-dot {
+    animation: arch-pulse-dot 1.5s ease-in-out infinite;
+  }
+
+  @keyframes arch-pulse-dot {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.5; transform: scale(0.85); }
+  }
 }
 
 /* Custom scrollbar */

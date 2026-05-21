@@ -1,6 +1,6 @@
 import { lazy, Suspense, useState, useEffect } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Route, Routes, Navigate } from "react-router-dom";
+import { BrowserRouter, Route, Routes, Navigate, useLocation } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -50,6 +50,7 @@ const UserDossier = lazy(() => import("./pages/admin/UserDossier"));
 const AdminSettings = lazy(() => import("./pages/admin/AdminSettings"));
 const ReferralManagement = lazy(() => import("./pages/admin/ReferralManagement"));
 const DynamicModule = lazy(() => import("./pages/DynamicModule"));
+const PlatformArchitecture = lazy(() => import("./pages/PlatformArchitecture"));
 
 import { AdminGuard } from "./components/AdminGuard";
 import GlobalBackground from "@/components/GlobalBackground";
@@ -137,9 +138,11 @@ const ProtectedGuard = ({ children }: { children: React.ReactNode }) => {
 }
 
 const AppContent = () => {
+  const location = useLocation();
+  const isArchitecturePage = location.pathname === "/architecture";
   const { authLoading, stepLoading, authStep } = useAuth();
-  const [introFinished, setIntroFinished] = useState(false);
-  const [isAppVisible, setIsAppVisible] = useState(false);
+  const [introFinished, setIntroFinished] = useState(isArchitecturePage);
+  const [isAppVisible, setIsAppVisible] = useState(isArchitecturePage);
 
   // Synchronize Intro Animation with Auth Handshake
   const { handshakeComplete, user } = useAuth();
@@ -171,6 +174,7 @@ const AppContent = () => {
           <Route path="/terms" element={<Terms />} />
           <Route path="/privacy" element={<Privacy />} />
           <Route path="/refund-policy" element={<RefundPolicy />} />
+          <Route path="/architecture" element={<PlatformArchitecture />} />
           
           <Route element={<ProtectedGuard><DashboardLayout /></ProtectedGuard>}>
             <Route path="/dashboard" element={<Dashboard />} />

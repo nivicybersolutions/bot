@@ -1,0 +1,164 @@
+import { supabase } from '../database/supabase.js';
+import { BotContext } from '../types/index.js';
+import { executeIntelligenceQuery } from '../execution-engine/engine.js';
+import { formatIntelligenceResult } from '../formatters/response.js';
+import { generateMainMenu } from '../menus/keyboards.js';
+
+/**
+ * Handles incoming text messages for search inputs
+ */
+export async function handleTextMessage(ctx: BotContext, next: () => Promise<void>) {
+  if (!ctx.message || !('text' in ctx.message) || !ctx.session || !ctx.profile || !ctx.chat) {
+    return next();
+  }
+
+  // Bypass processing if it's a command
+  if (ctx.message.text.startsWith('/')) {
+    return next();
+  }
+
+  // Check if we are waiting for search input
+  if (ctx.session.searchState !== 'awaiting_input' || !ctx.session.currentSubModuleId) {
+    // If not in search state, prompt them to use the menu console
+    const keyboard = await generateMainMenu(ctx.profile);
+    await ctx.reply(
+      `⚠️ *Unrecognized Command*\n\n` +
+      `Please select an option from the menu console below to begin a query.`,
+      {
+        parse_mode: 'Markdown',
+        reply_markup: keyboard?.reply_markup
+      }
+    );
+    return;
+  }
+
+  const queryInput = ctx.message.text.trim();
+  const subModuleId = ctx.session.currentSubModuleId;
+
+  // Reset state immediately to prevent double submissions
+  ctx.session.searchState = 'idle';
+  ctx.session.currentSubModuleId = null;
+
+  let progressMsg;
+  try {
+    // 1. Fetch SubModule configuration
+    const { data: subModule, error: smErr } = await supabase
+      .from('sub_modules')
+      .select('*')
+      .eq('id', subModuleId)
+      .maybeSingle();
+
+    if (smErr || !subModule) {
+      await ctx.reply(`❌ *Operational Fault:* Sub-module configuration offline.`);
+      return;
+    }
+
+    // 2. Fetch Parent Module name
+    const { data: moduleRow, error: modErr } = await supabase
+      .from('modules')
+      .select('*')
+      .eq('id', subModule.module_id)
+      .maybeSingle();
+
+    if (modErr || !moduleRow) {
+      await ctx.reply(`❌ *Operational Fault:* Parent module offline.`);
+      return;
+    }
+
+    // 3. Re-verify user balance
+    if (ctx.profile.credits < subModule.cost) {
+      await ctx.reply(
+        `❌ *Uplink Request Aborted*\n\n` +
+        `Insufficient credits for this intelligence scan.\n` +
+        `Required: \`${subModule.cost}\` | Available: \`${ctx.profile.credits}\``,
+        { parse_mode: 'Markdown' }
+      );
+      return;
+    }
+
+    // 4. Send progress notification
+    progressMsg = await ctx.reply(
+      `⚡ *Establishing Secure Uplink...*\n` +
+      `Executing vector: *${subModule.name}*\n` +
+      `Target search query: \`${queryInput}\``,
+      { parse_mode: 'Markdown' }
+    );
+
+    // 5. Execute intelligence search
+    const result = await executeIntelligenceQuery(
+      ctx.profile,
+      moduleRow.label,
+      subModule.name,
+      queryInput
+    );
+
+    if (result.success && result.data) {
+      // 6. Format and send findings
+      const report = formatIntelligenceResult(
+        subModule.name,
+        result.data,
+        result.creditsCharged,
+        result.latency
+      );
+
+      // In-memory credit deduction sync
+      ctx.profile.credits = Math.max(0, ctx.profile.credits - result.creditsCharged);
+
+      // Edit progress message with the final OSINT report
+      await ctx.telegram.editMessageText(
+        ctx.chat.id,
+        progressMsg.message_id,
+        undefined,
+        report,
+        { parse_mode: 'Markdown' }
+      );
+    } else {
+      // 7. Format scan failure
+      const errorMsg = 
+        `❌ *Operational Scan Failure*\n\n` +
+        `*Reason:* _${result.error || 'Upstream Server Timeout'}_\n` +
+        `*Latency:* ${result.latency}ms\n\n` +
+        `No credits were deducted from your wallet ledger.`;
+
+      await ctx.telegram.editMessageText(
+        ctx.chat.id,
+        progressMsg.message_id,
+        undefined,
+        errorMsg,
+        { parse_mode: 'Markdown' }
+      );
+    }
+
+    // Show menu console again for subsequent operations
+    const freshProfile = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', ctx.profile.id)
+      .single();
+
+    if (freshProfile.data) {
+      ctx.profile = freshProfile.data as any;
+    }
+    
+    const menuKeyboard = await generateMainMenu(ctx.profile!);
+    if (menuKeyboard) {
+      await ctx.reply('🌐 *Operational Command Console*', {
+        reply_markup: menuKeyboard.reply_markup
+      });
+    }
+
+  } catch (err: any) {
+    console.error('[MESSAGE_HANDLER_FATAL_ERROR]', err.message);
+    if (progressMsg) {
+      await ctx.telegram.editMessageText(
+        ctx.chat.id,
+        progressMsg.message_id,
+        undefined,
+        `❌ *Internal Engine Pipeline Error:* ${err.message}`,
+        { parse_mode: 'Markdown' }
+      );
+    } else {
+      await ctx.reply(`❌ *Internal Engine Pipeline Error:* ${err.message}`, { parse_mode: 'Markdown' });
+    }
+  }
+}

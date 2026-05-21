@@ -99,9 +99,13 @@ const MACBinding = () => {
   const resolveRequest = async (requestId: string, userId: string, status: 'approved' | 'rejected') => {
     const toastId = toast.loading(`${status === 'approved' ? 'CLEARING' : 'REJECTING'} HARDWARE BINDING...`);
     try {
+      const { data: { session } } = await supabase.auth.getSession();
       const res = await fetch(`/api/admin/unbinding/${status}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session?.access_token || ''}`
+        },
         body: JSON.stringify({ requestId, userId })
       });
       const data = await res.json();
@@ -123,9 +127,13 @@ const MACBinding = () => {
       onConfirm: async () => {
         const toastId = toast.loading("Unbinding node access...");
         try {
+          const { data: { session } } = await supabase.auth.getSession();
           const res = await fetch('/api/admin/unbind-direct', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${session?.access_token || ''}`
+            },
             body: JSON.stringify({ userId })
           });
           const data = await res.json();

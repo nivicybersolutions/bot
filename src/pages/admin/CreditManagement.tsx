@@ -189,9 +189,13 @@ const CreditManagement = () => {
 
     try {
       setIsBulkLoading(true);
+      const { data: { session } } = await supabase.auth.getSession();
       const response = await fetch('/api/admin/bulk-credits', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session?.access_token || ''}`
+        },
         body: JSON.stringify({
           amount: Number(amount),
           reason: "Bulk allocation by admin",

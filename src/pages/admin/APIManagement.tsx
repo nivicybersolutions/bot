@@ -66,7 +66,12 @@ const APIManagement = () => {
     queryKey: ['reports-stats'],
     queryFn: async () => {
       try {
-        const res = await fetch('/api/admin/reports-stats');
+        const { data: { session } } = await supabase.auth.getSession();
+        const res = await fetch('/api/admin/reports-stats', {
+          headers: {
+            'Authorization': `Bearer ${session?.access_token || ''}`
+          }
+        });
         if (res.ok) return await res.json();
       } catch (e) {}
       return null;

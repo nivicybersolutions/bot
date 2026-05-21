@@ -110,9 +110,13 @@ const UserDossier = () => {
       // 🔐 REAL-TIME VERIFICATION SYNC: Always verify against Drive to ensure if a file is deleted there, it disappears here.
       if (finalProfile.email && finalProfile.id) {
         try {
+          const { data: { session } } = await supabase.auth.getSession();
           const syncRes = await fetch('/api/admin/resolve-verification-doc', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${session?.access_token || ''}`
+            },
             body: JSON.stringify({ email: finalProfile.email, userId: finalProfile.id })
           });
           const syncData = await syncRes.json().catch(() => ({}));

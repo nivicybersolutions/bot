@@ -10,7 +10,16 @@ import crypto from 'crypto';
 import { google } from 'googleapis';
 import { Readable } from 'stream';
 import Redis from 'ioredis';
-
+import QRCode from 'qrcode';
+import { 
+  verifyTOTP, 
+  encryptSecret, 
+  decryptSecret, 
+  signDeviceToken, 
+  verifyDeviceToken, 
+  generateRecoveryCodes, 
+  hashRecoveryCode 
+} from './security.js';
 
 // Load .env.local if not in production
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -92,7 +101,7 @@ app.use(cors({
     return callback(null, isAllowedBrowserOrigin(origin));
   },
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Admin-Key'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Admin-Key', 'X-Device-Token'],
   credentials: false,
 }));
 // ⚠️ Body limit set to 15MB to accommodate base64-encoded ID proof documents
@@ -163,6 +172,99 @@ async function getAdminFromAuthHeader(req) {
 
   return null;
 }
+
+/** Middleware/Helper to verify session and device signature */
+async function verifySessionAndDevice(req, res) {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    res.status(401).json({ error: 'Unauthorized: Missing token' });
+    return null;
+  }
+  const token = authHeader.split(' ')[1];
+  const { data: { user }, error: authError } = await supabaseAdmin.auth.getUser(token);
+  if (authError || !user) {
+    res.status(401).json({ error: 'Unauthorized: Invalid session' });
+    return null;
+  }
+
+  // Get user profile to check admin status and pending MFA
+  const { data: profile, error: profileErr } = await supabaseAdmin
+    .from('profiles')
+    .select('id, is_admin, role, pending_mfa, status')
+    .eq('id', user.id)
+    .maybeSingle();
+
+  if (profileErr || !profile) {
+    res.status(403).json({ error: 'Forbidden: Profile not available' });
+    return null;
+  }
+
+  if (profile.pending_mfa === true) {
+    res.status(403).json({ error: 'Forbidden: OTP/MFA verification pending' });
+    return null;
+  }
+
+  if (profile.status !== 'active') {
+    res.status(403).json({ error: `Forbidden: Account is ${profile.status}` });
+    return null;
+  }
+
+  // Admin bypasses device check
+  const isAdmin = profile.is_admin === true || String(profile.role).toLowerCase().includes('admin') || String(profile.role).toLowerCase().includes('officer');
+  if (isAdmin) {
+    return { user, profile };
+  }
+
+  // Device check for non-admins
+  const deviceToken = req.headers['x-device-token'];
+  if (!deviceToken) {
+    res.status(401).json({ error: 'DEVICE_UNAUTHORIZED', message: 'Access denied: Device signature is missing.' });
+    return null;
+  }
+
+  const payload = verifyDeviceToken(deviceToken, process.env.SUPABASE_SERVICE_ROLE_KEY);
+  if (!payload || payload.user_id !== user.id) {
+    res.status(401).json({ error: 'DEVICE_UNAUTHORIZED', message: 'Access denied: Device signature is invalid.' });
+    return null;
+  }
+
+  // Look up device record in DB
+  const { data: deviceRecord, error: devError } = await supabaseAdmin
+    .from('devices')
+    .select('*')
+    .eq('user_id', user.id)
+    .maybeSingle();
+
+  if (devError || !deviceRecord) {
+    res.status(401).json({ error: 'DEVICE_UNAUTHORIZED', message: 'Access denied: Device is not registered.' });
+    return null;
+  }
+
+  if (deviceRecord.fingerprint_hash !== payload.fingerprint_hash || deviceRecord.device_token !== deviceToken) {
+    res.status(401).json({ error: 'DEVICE_UNAUTHORIZED', message: 'Access denied: Device signature mismatch.' });
+    return null;
+  }
+
+  if (!deviceRecord.trusted) {
+    res.status(403).json({ error: 'DEVICE_BLOCKED', message: 'Access denied: This device is restricted.' });
+    return null;
+  }
+
+  // Update last seen and last IP/browser/OS
+  const clientIp = (req.ip || req.socket?.remoteAddress || '0.0.0.0').replace('::ffff:', '');
+  const userAgent = req.headers['user-agent'] || '';
+  await supabaseAdmin
+    .from('devices')
+    .update({ 
+      last_seen: new Date().toISOString(),
+      ip_address: clientIp,
+      browser: userAgent
+    })
+    .eq('id', deviceRecord.id);
+
+  return { user, profile };
+}
+
 
 function matchesUploadSignature(fileBuffer, contentType) {
   if (!Buffer.isBuffer(fileBuffer) || fileBuffer.length < 4) return false;
