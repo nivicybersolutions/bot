@@ -1,6 +1,6 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useAuth } from "@/contexts/AuthContext";
-import { User, Mail, Phone, Shield, MonitorSmartphone, Lock, Edit2, Check, X, RefreshCcw, Gift, Copy, Users, Share2, Loader2 } from "lucide-react";
+import { User, Mail, Phone, Shield, MonitorSmartphone, Lock, Check, X, RefreshCcw, Gift, Copy, Users, Share2, Loader2, MessageCircle, Link, Unlink, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
 import avatar from "@/assets/avatar.png";
@@ -13,6 +13,12 @@ const Profile = () => {
   const [newPhoneDigits, setNewPhoneDigits] = useState("");
   const [phoneReason, setPhoneReason] = useState("");
   const [phoneSubmitting, setPhoneSubmitting] = useState(false);
+
+  // --- TELEGRAM LINKING STATE ---
+  const [telegramLoading, setTelegramLoading] = useState(false);
+  const [telegramUnlinkLoading, setTelegramUnlinkLoading] = useState(false);
+  const [telegramPairingLink, setTelegramPairingLink] = useState<string | null>(null);
+  const [telegramLinkCopied, setTelegramLinkCopied] = useState(false);
 
   useEffect(() => {
     if (!phoneDialogOpen) return;
@@ -180,6 +186,71 @@ const Profile = () => {
   const handlePasswordChange = async (e: React.FormEvent) => {
     e.preventDefault();
   };
+
+  // --- TELEGRAM HANDLERS ---
+  const generateTelegramPairingLink = useCallback(async () => {
+    if (!profile?.id) return;
+    setTelegramLoading(true);
+    setTelegramPairingLink(null);
+    try {
+      const { data, error } = await supabase
+        .from('telegram_pairing_tokens')
+        .insert({
+          user_id: profile.id,
+          token: crypto.randomUUID().replace(/-/g, '').slice(0, 24),
+          expires_at: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
+          used: false
+        })
+        .select('token')
+        .single();
+      if (error) throw error;
+      const botUsername = import.meta.env.VITE_TELEGRAM_BOT_USERNAME || 'CyberChitraguptaBot';
+      const link = `https://t.me/${botUsername}?start=${data.token}`;
+      setTelegramPairingLink(link);
+      toast.success('Pairing link generated. Valid for 15 minutes.');
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to generate pairing link.');
+    } finally {
+      setTelegramLoading(false);
+    }
+  }, [profile?.id]);
+
+  const unlinkTelegram = useCallback(async () => {
+    if (!profile?.id) return;
+    if (!confirm('Unlink your Telegram account? You can re-link anytime.')) return;
+    setTelegramUnlinkLoading(true);
+    try {
+      const { error } = await supabase
+        .from('profiles')
+        .update({
+          telegram_id: null,
+          telegram_username: null,
+          telegram_verified: false,
+          telegram_linked_at: null
+        })
+        .eq('id', profile.id);
+      if (error) throw error;
+      await refreshProfile();
+      setTelegramPairingLink(null);
+      toast.success('Telegram account unlinked successfully.');
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to unlink Telegram.');
+    } finally {
+      setTelegramUnlinkLoading(false);
+    }
+  }, [profile?.id, refreshProfile]);
+
+  const copyTelegramLink = useCallback(async () => {
+    if (!telegramPairingLink) return;
+    const ok = await copyToClipboard(telegramPairingLink);
+    if (ok) {
+      setTelegramLinkCopied(true);
+      toast.success('Pairing link copied to clipboard.');
+      setTimeout(() => setTelegramLinkCopied(false), 2500);
+    } else {
+      toast.error('Failed to copy link. Please copy it manually.');
+    }
+  }, [telegramPairingLink]);
 
   const submitPhoneChangeRequest = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -434,6 +505,146 @@ const Profile = () => {
                     ))}
                   </div>
                 </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* ─── TELEGRAM INTEGRATION SECTION ──────────────────────── */}
+        <div className="glass-panel rounded-[2.5rem] p-8 md:p-10 border border-white/5 relative overflow-hidden">
+          <div className="absolute top-0 left-0 w-56 h-56 bg-[#229ED9]/5 rounded-full blur-[120px] -translate-y-1/2 -translate-x-1/2" />
+          <div className="flex items-center gap-3 mb-6">
+            <MessageCircle className="w-4 h-4 text-[#229ED9]" />
+            <h3 className="text-sm font-bold text-white uppercase tracking-widest">Telegram Intelligence Client</h3>
+            {profile?.telegram_verified && (
+              <span className="ml-auto text-[9px] font-black uppercase tracking-widest px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center gap-1.5">
+                <Check className="w-2.5 h-2.5" /> Linked
+              </span>
+            )}
+          </div>
+
+          {profile?.telegram_verified && profile?.telegram_id ? (
+            /* ─── LINKED STATE ─── */
+            <div className="space-y-5">
+              <div className="bg-[#229ED9]/5 border border-[#229ED9]/20 rounded-2xl p-5 space-y-3">
+                <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Linked Account</p>
+                <div className="flex items-center gap-4">
+                  <div className="w-10 h-10 rounded-2xl bg-[#229ED9]/10 border border-[#229ED9]/20 flex items-center justify-center">
+                    <MessageCircle className="w-5 h-5 text-[#229ED9]" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-black text-white">
+                      {profile.telegram_username ? `@${profile.telegram_username}` : 'Telegram User'}
+                    </p>
+                    <p className="text-[9px] text-muted-foreground font-mono">
+                      ID: {profile.telegram_id} · Linked {profile.telegram_linked_at ? new Date(profile.telegram_linked_at).toLocaleDateString() : '—'}
+                    </p>
+                  </div>
+                  <a
+                    href={profile.telegram_username ? `https://t.me/${profile.telegram_username}` : '#'}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="ml-auto p-2 rounded-xl bg-white/5 hover:bg-[#229ED9]/10 border border-white/5 hover:border-[#229ED9]/30 transition-all text-muted-foreground hover:text-[#229ED9]"
+                    title="Open Telegram"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                </div>
+              </div>
+
+              <div className="bg-emerald-500/5 border border-emerald-500/10 rounded-2xl p-4">
+                <p className="text-[9px] text-emerald-400/80 font-bold uppercase tracking-widest leading-relaxed">
+                  ✓ Your account is synced with the Telegram intelligence client. You can run OSINT queries, check your wallet balance, and access intelligence modules directly from Telegram.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={unlinkTelegram}
+                disabled={telegramUnlinkLoading}
+                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-red-500/5 border border-red-500/10 text-red-400/70 hover:text-red-400 hover:border-red-500/20 transition-all text-[9px] font-black uppercase tracking-widest disabled:opacity-40"
+              >
+                {telegramUnlinkLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Unlink className="w-3.5 h-3.5" />}
+                Unlink Telegram
+              </button>
+            </div>
+          ) : (
+            /* ─── NOT LINKED STATE ─── */
+            <div className="space-y-5">
+              <div className="bg-white/[0.03] rounded-2xl p-5 border border-white/5 space-y-3">
+                <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">How to Connect</p>
+                <div className="space-y-2">
+                  {[
+                    '1. Click "Generate Pairing Link" below',
+                    '2. Click the link to open Telegram (or scan QR code)',
+                    '3. Bot will automatically link your account',
+                    '4. Access intelligence modules directly from Telegram'
+                  ].map((step, i) => (
+                    <p key={i} className="text-[10px] text-muted-foreground/70 flex items-center gap-2">
+                      <span className="w-4 h-4 rounded-full bg-[#229ED9]/10 border border-[#229ED9]/20 flex items-center justify-center text-[8px] font-black text-[#229ED9] flex-shrink-0">{i + 1}</span>
+                      {step.slice(3)}
+                    </p>
+                  ))}
+                </div>
+              </div>
+
+              {telegramPairingLink ? (
+                <div className="space-y-3">
+                  <div className="bg-[#229ED9]/5 border border-[#229ED9]/20 rounded-2xl p-4 space-y-3">
+                    <p className="text-[10px] font-bold text-[#229ED9] uppercase tracking-widest flex items-center gap-2">
+                      <Check className="w-3 h-3" /> Pairing Link Ready · Expires in 15 min
+                    </p>
+                    <div className="bg-black/40 rounded-xl px-4 py-3 border border-white/5">
+                      <p className="text-[9px] font-mono text-white/60 break-all">{telegramPairingLink}</p>
+                    </div>
+                    <div className="flex gap-3">
+                      <a
+                        href={telegramPairingLink}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex-1 flex items-center justify-center gap-2 py-3 rounded-xl bg-[#229ED9]/20 border border-[#229ED9]/40 text-[#229ED9] text-[9px] font-black uppercase tracking-widest hover:bg-[#229ED9]/30 transition-all"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        Open in Telegram
+                      </a>
+                      <button
+                        type="button"
+                        onClick={copyTelegramLink}
+                        className={`flex items-center gap-2 px-4 py-3 rounded-xl border transition-all text-[9px] font-black uppercase tracking-widest ${
+                          telegramLinkCopied
+                            ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
+                            : 'bg-white/5 border-white/10 text-muted-foreground hover:text-white hover:border-white/20'
+                        }`}
+                      >
+                        {telegramLinkCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                        {telegramLinkCopied ? 'Copied!' : 'Copy'}
+                      </button>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={generateTelegramPairingLink}
+                    disabled={telegramLoading}
+                    className="w-full text-[9px] font-black uppercase tracking-widest text-muted-foreground/50 hover:text-muted-foreground transition-colors"
+                  >
+                    Generate new link
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  id="telegram-pairing-btn"
+                  onClick={generateTelegramPairingLink}
+                  disabled={telegramLoading}
+                  className="w-full py-4 rounded-2xl bg-[#229ED9]/10 border border-[#229ED9]/30 text-[#229ED9] text-[10px] font-black uppercase tracking-widest flex items-center justify-center gap-3 hover:bg-[#229ED9]/20 transition-all disabled:opacity-50"
+                >
+                  {telegramLoading ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Link className="w-4 h-4" />
+                  )}
+                  {telegramLoading ? 'Generating Secure Link...' : 'Generate Pairing Link'}
+                </button>
               )}
             </div>
           )}

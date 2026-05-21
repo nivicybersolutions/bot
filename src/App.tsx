@@ -49,6 +49,7 @@ const AddModules = lazy(() => import("./pages/admin/AddModules"));
 const UserDossier = lazy(() => import("./pages/admin/UserDossier"));
 const AdminSettings = lazy(() => import("./pages/admin/AdminSettings"));
 const ReferralManagement = lazy(() => import("./pages/admin/ReferralManagement"));
+const SecurityCenter = lazy(() => import("./pages/admin/SecurityCenter"));
 const DynamicModule = lazy(() => import("./pages/DynamicModule"));
 const PlatformArchitecture = lazy(() => import("./pages/PlatformArchitecture"));
 
@@ -204,6 +205,7 @@ const AppContent = () => {
             <Route path="/admin/add-modules" element={<AdminGuard><AddModules /></AdminGuard>} />
             <Route path="/admin/settings" element={<AdminGuard><AdminSettings /></AdminGuard>} />
             <Route path="/admin/referrals" element={<AdminGuard><ReferralManagement /></AdminGuard>} />
+            <Route path="/admin/security" element={<AdminGuard><SecurityCenter /></AdminGuard>} />
           </Route>
           
           <Route path="*" element={<Navigate to="/dashboard" replace />} />

@@ -6,7 +6,7 @@ import { motion } from "framer-motion";
 import {
   LayoutDashboard, Phone, Mail, Car, Building2, Cpu, Wrench,
   History, User, Wallet, LogOut, Shield, Users, Key, FileText,
-  BarChart3, Settings, MonitorSmartphone, Zap, Palette, Layers, SlidersHorizontal
+  BarChart3, Settings, MonitorSmartphone, Zap, Palette, Layers, SlidersHorizontal, Lock
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useAccessControl } from "@/hooks/useAccessControl";
@@ -43,6 +43,7 @@ const adminNav: NavItem[] = [
   { icon: Palette, label: "Themes", path: "/admin/themes" },
   { icon: Layers, label: "Add Modules", path: "/admin/add-modules" },
   { icon: Zap, label: "Referrals", path: "/admin/referrals" },
+  { icon: Lock, label: "Security", path: "/admin/security" },
   { icon: Settings, label: "Settings", path: "/admin/settings" },
 ];
 

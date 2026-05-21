@@ -27,6 +27,12 @@ export interface DatabaseProfile {
   hardware_uid?: string;
   referral_code?: string;
   pending_mfa: boolean;
+  telegram_id?: number | null;
+  telegram_username?: string | null;
+  telegram_verified?: boolean;
+  telegram_linked_at?: string | null;
+  mfa_enabled?: boolean;
+  mfa_migration_completed?: boolean;
 }
 
 export type AuthStep = 'idle' | 'pre_check' | 'credentials' | 'otp_sent' | 'otp_verify' | 'complete' | 'error';
