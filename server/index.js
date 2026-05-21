@@ -90,31 +90,227 @@ function detectInputType(input) {
 }
 
 
+// ─── STABILIZED SECURITY SERVICES & HELPERS ──────────────────────────
+const failedAttemptsStore = new Map();
+
+function checkLoginLockout(email) {
+  if (!email) return { locked: false };
+  const cleanEmail = String(email).trim().toLowerCase();
+  const record = failedAttemptsStore.get(cleanEmail);
+  if (record) {
+    const now = Date.now();
+    if (record.lockTime && now < record.lockTime) {
+      const remainingMin = Math.ceil((record.lockTime - now) / 60000);
+      return { locked: true, remainingMin };
+    }
+    if (record.lockTime && now >= record.lockTime) {
+      failedAttemptsStore.delete(cleanEmail);
+    }
+  }
+  return { locked: false };
+}
+
+function incrementFailedAttempts(email) {
+  if (!email) return;
+  const cleanEmail = String(email).trim().toLowerCase();
+  const record = failedAttemptsStore.get(cleanEmail) || { count: 0, lockTime: null };
+  record.count += 1;
+  if (record.count >= 5) {
+    record.lockTime = Date.now() + 15 * 60000; // 15 minutes lock
+  }
+  failedAttemptsStore.set(cleanEmail, record);
+}
+
+function clearFailedAttempts(email) {
+  if (!email) return;
+  const cleanEmail = String(email).trim().toLowerCase();
+  failedAttemptsStore.delete(cleanEmail);
+}
+
+const ipEmailStore = new Map();
+
+function checkIpEmailLockout(ip, email) {
+  if (!email) return { locked: false };
+  const key = `${ip}|${String(email).trim().toLowerCase()}`;
+  const record = ipEmailStore.get(key);
+  if (record) {
+    const now = Date.now();
+    if (record.lockTime && now < record.lockTime) {
+      const remainingMin = Math.ceil((record.lockTime - now) / 60000);
+      return { locked: true, remainingMin };
+    }
+    if (record.lockTime && now >= record.lockTime) {
+      ipEmailStore.delete(key);
+    }
+  }
+  return { locked: false };
+}
+
+function incrementIpEmailFailed(ip, email) {
+  if (!email) return;
+  const key = `${ip}|${String(email).trim().toLowerCase()}`;
+  const record = ipEmailStore.get(key) || { count: 0, lockTime: null };
+  record.count += 1;
+  if (record.count >= 5) {
+    record.lockTime = Date.now() + 15 * 60000; // 15 minutes lock
+  }
+  ipEmailStore.set(key, record);
+}
+
+function clearIpEmailFailed(ip, email) {
+  if (!email) return;
+  const key = `${ip}|${String(email).trim().toLowerCase()}`;
+  ipEmailStore.delete(key);
+}
+
+const ipRateStore = new Map();
+
+function ipAuthRateLimiter() {
+  return (req, res, next) => {
+    const ip = req.clientIp || getClientIp(req) || '0.0.0.0';
+    const now = Date.now();
+    const windowStart = now - 60000;
+    let attempts = ipRateStore.get(ip) || [];
+    attempts = attempts.filter(t => t > windowStart);
+    if (attempts.length >= 20) {
+      return res.status(429).json({
+        error: 'TOO_MANY_REQUESTS',
+        message: 'Rate limit exceeded: Max 20 authentication requests per minute from this IP address.'
+      });
+    }
+    attempts.push(now);
+    ipRateStore.set(ip, attempts);
+    next();
+  };
+}
+
+function authResponseDelay() {
+  return (req, res, next) => {
+    const start = Date.now();
+    const originalJson = res.json;
+    const originalSend = res.send;
+    const delayResponse = (originalFn) => {
+      return function(...args) {
+        const elapsed = Date.now() - start;
+        const remaining = 300 - elapsed;
+        if (remaining > 0) {
+          setTimeout(() => originalFn.apply(res, args), remaining);
+        } else {
+          originalFn.apply(res, args);
+        }
+      };
+    };
+    res.json = delayResponse(originalJson);
+    res.send = delayResponse(originalSend);
+    next();
+  };
+}
+
+function getCookie(req, name) {
+  const cookieHeader = req.headers.cookie;
+  if (!cookieHeader) return null;
+  const cookies = cookieHeader.split(';');
+  for (const cookie of cookies) {
+    const parts = cookie.split('=');
+    const key = parts[0].trim();
+    if (key === name) {
+      const val = parts.slice(1).join('=');
+      return val ? decodeURIComponent(val) : null;
+    }
+  }
+  return null;
+}
+
+function maskEmail(email) {
+  if (!email || typeof email !== 'string') return '';
+  const parts = email.split('@');
+  if (parts.length !== 2) return email;
+  const [local, domain] = parts;
+  if (local.length <= 2) {
+    return `${local.slice(0, 1)}**@${domain}`;
+  }
+  return `${local.slice(0, 2)}**@${domain}`;
+}
+
+function maskPhone(phone) {
+  if (!phone || typeof phone !== 'string') return '';
+  const cleaned = phone.replace(/\s+/g, '');
+  if (cleaned.length < 4) return phone;
+  return `${cleaned.slice(0, 2)}XXXXXX${cleaned.slice(-2)}`;
+}
+
+const SQL_INJECTION_PATTERNS = [
+  "'",
+  '"',
+  ";",
+  "--",
+  "/*",
+  "*/",
+  "xp_",
+  "DROP",
+  "SELECT",
+  "INSERT"
+];
+
+function containsSqlInjection(val, path = '') {
+  if (typeof val === 'string') {
+    if (path.toLowerCase().includes('file') || val.startsWith('data:')) {
+      return false;
+    }
+    const upper = val.toUpperCase();
+    for (const pattern of SQL_INJECTION_PATTERNS) {
+      if (pattern === "'" || pattern === '"' || pattern === ';') {
+        if (val.includes(pattern)) return true;
+      } else if (pattern === '--' || pattern === '/*' || pattern === '*/') {
+        if (val.includes(pattern)) return true;
+      } else {
+        if (upper.includes(pattern)) return true;
+      }
+    }
+  } else if (typeof val === 'object' && val !== null) {
+    for (const key of Object.keys(val)) {
+      if (containsSqlInjection(val[key], key)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function sqlInjectionSanitizer() {
+  return (req, res, next) => {
+    if (containsSqlInjection(req.body) || containsSqlInjection(req.query) || containsSqlInjection(req.params)) {
+      console.warn('[SECURITY] SQL Injection attempt blocked.', {
+        ip: req.clientIp,
+        path: req.path,
+        query: req.query,
+        params: req.params,
+      });
+      return res.status(400).json({ error: 'Bad Request', message: 'Malicious inputs detected and blocked.' });
+    }
+    next();
+  };
+}
+
 const app = express();
 app.disable('x-powered-by');
-const configuredOrigins = String(process.env.ALLOWED_ORIGINS || '')
-  .split(',')
-  .map((o) => o.trim())
-  .filter(Boolean);
-const isAllowedBrowserOrigin = (origin) => {
-  if (!origin) return true;
-  if (origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:')) return true;
-  if (origin.endsWith('.vercel.app')) return true;
-  return configuredOrigins.includes(origin);
-};
 app.use(cors({
   origin: (origin, callback) => {
     if (process.env.NODE_ENV !== 'production') return callback(null, true);
-    return callback(null, isAllowedBrowserOrigin(origin));
+    if (!origin || origin === 'https://osint.cyberchitragupta.com') {
+      return callback(null, true);
+    }
+    return callback(new Error('Not allowed by CORS'));
   },
-  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Admin-Key'],
+  methods: ['GET', 'POST', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
   credentials: false,
 }));
 // ⚠️ Body limit set to 15MB to accommodate base64-encoded ID proof documents
 // (A 5MB file becomes ~7MB in base64; 15MB gives safe headroom for all allowed types)
 app.use(express.json({ limit: '15mb' }));
 app.use(express.urlencoded({ limit: '15mb', extended: true }));
+app.use(sqlInjectionSanitizer());
 app.set('trust proxy', 1); // Cloudflare / nginx — use getClientIp() for rate limits
 
 app.use(requestTracing());
@@ -265,7 +461,7 @@ app.post('/api/admin/create-user', async (req, res) => {
         email,
         phone: phone || '',
         password,
-        role: role || 'student',
+        role: 'student',
         level: resolvedLevel,
         ncs_id: ncs_id || null,
         id_proof_url: id_proof_url || null,
@@ -424,9 +620,9 @@ app.post('/api/referral/validate', async (req, res) => {
 });
 
 // Endpoint to register a new user securely via admin API
-app.post('/api/auth/register', async (req, res) => {
+app.post('/api/auth/register', ipAuthRateLimiter(), authResponseDelay(), async (req, res) => {
   try {
-    const payload = req.body;
+    const payload = { ...req.body, role: 'student' };
     const { email, password, full_name, role } = payload;
 
     if (!email || !password || !full_name) {
@@ -463,7 +659,7 @@ app.post('/api/auth/register', async (req, res) => {
 });
 
 // Endpoint to fetch pending registrations
-app.get('/api/admin/pending-users', async (req, res) => {
+app.get('/api/admin/pending-users', auth.requireAdmin(), async (req, res) => {
   try {
     const { data, error } = await supabaseAdmin
       .from('pending_registrations')
@@ -471,7 +667,12 @@ app.get('/api/admin/pending-users', async (req, res) => {
       .order('created_at', { ascending: false });
     
     if (error) throw error;
-    return res.status(200).json({ data });
+    const masked = (data || []).map(u => ({
+      ...u,
+      email: maskEmail(u.email),
+      phone: maskPhone(u.phone),
+    }));
+    return res.status(200).json({ data: masked });
   } catch (err) {
     console.error('[SERVER] Pending Fetch Fault:', err.message);
     return res.status(500).json({ error: err.message });
@@ -479,7 +680,7 @@ app.get('/api/admin/pending-users', async (req, res) => {
 });
 
 // Endpoint to APPROVE a user and synchronize their identity
-app.post('/api/admin/approve-user', async (req, res) => {
+app.post('/api/admin/approve-user', auth.requireAdmin(), async (req, res) => {
   try {
     const { pendingId } = req.body;
     if (!pendingId) return res.status(400).json({ error: 'Pending ID required' });
@@ -659,7 +860,7 @@ app.post('/api/admin/approve-user', async (req, res) => {
 });
 
 // Endpoint to REJECT and purge a pending registration
-app.post('/api/admin/reject-user', async (req, res) => {
+app.post('/api/admin/reject-user', auth.requireAdmin(), async (req, res) => {
   try {
     const { pendingId } = req.body;
     await supabaseAdmin.from('pending_registrations').delete().eq('id', pendingId);
@@ -671,11 +872,8 @@ app.post('/api/admin/reject-user', async (req, res) => {
 });
 
 // Endpoint to ADMIN: list phone change requests (reliable on Vercel)
-app.get('/api/admin/phone-change-queue', async (req, res) => {
+app.get('/api/admin/phone-change-queue', auth.requireAdmin(), async (req, res) => {
   try {
-    const adminCaller = await getAdminFromAuthHeader(req);
-    if (!adminCaller) return res.status(401).json({ error: 'Unauthorized' });
-
     const { data: queueRows, error } = await supabaseAdmin
       .from('phone_change_requests')
       .select('*')
@@ -699,10 +897,21 @@ app.get('/api/admin/phone-change-queue', async (req, res) => {
       return acc;
     }, {});
 
-    const finalRows = (queueRows || []).map(r => ({
-      ...r,
-      profiles: profileById[r.user_id] || null
-    }));
+    const callerId = req.authUser?.id;
+    const finalRows = (queueRows || []).map(r => {
+      const profile = profileById[r.user_id] || null;
+      const isOwner = r.user_id === callerId;
+      return {
+        ...r,
+        old_phone: isOwner ? r.old_phone : maskPhone(r.old_phone),
+        new_phone: isOwner ? r.new_phone : maskPhone(r.new_phone),
+        profiles: profile ? {
+          ...profile,
+          email: isOwner ? profile.email : maskEmail(profile.email),
+          phone: isOwner ? profile.phone : maskPhone(profile.phone)
+        } : null
+      };
+    });
 
     return res.status(200).json(finalRows);
   } catch (err) {
@@ -710,10 +919,9 @@ app.get('/api/admin/phone-change-queue', async (req, res) => {
   }
 });
 
-app.post('/api/admin/phone-change-approve', async (req, res) => {
+app.post('/api/admin/phone-change-approve', auth.requireAdmin(), async (req, res) => {
   try {
-    const adminCaller = await getAdminFromAuthHeader(req);
-    if (!adminCaller) return res.status(401).json({ error: 'Unauthorized' });
+    const adminCaller = req.adminCaller;
 
     const { requestId } = req.body;
     if (!requestId) return res.status(400).json({ error: 'Missing requestId' });
@@ -772,10 +980,9 @@ app.post('/api/admin/phone-change-approve', async (req, res) => {
   }
 });
 
-app.post('/api/admin/phone-change-reject', async (req, res) => {
+app.post('/api/admin/phone-change-reject', auth.requireAdmin(), async (req, res) => {
   try {
-    const adminCaller = await getAdminFromAuthHeader(req);
-    if (!adminCaller) return res.status(401).json({ error: 'Unauthorized' });
+    const adminCaller = req.adminCaller;
 
     const { requestId } = req.body;
     if (!requestId) return res.status(400).json({ error: 'Missing requestId' });
@@ -1334,11 +1541,8 @@ async function executeNode(node, input, triedBackupsCount = 0) {
 }
 
 // ─── ADMIN PROTOCOL: LIST SUBJECTS (RLS BYPASS) ─────────────────────
-app.get('/api/admin/list-subjects', async (req, res) => {
+app.get('/api/admin/list-subjects', auth.requireAdmin(), async (req, res) => {
   try {
-    const adminCaller = await getAdminFromAuthHeader(req);
-    if (!adminCaller) return res.status(401).json({ error: 'Unauthorized: Admin access required' });
-
     const { level } = req.query;
     let query = supabaseAdmin.from('profiles').select('*').order('created_at', { ascending: false });
     if (level && level !== 'all') {
@@ -1346,34 +1550,45 @@ app.get('/api/admin/list-subjects', async (req, res) => {
     }
     const { data, error } = await query;
     if (error) throw error;
-    return res.status(200).json(data || []);
+    
+    const callerId = req.authUser?.id;
+    const masked = (data || []).map(p => {
+      if (p.id === callerId) return p;
+      return {
+        ...p,
+        email: maskEmail(p.email),
+        phone: maskPhone(p.phone)
+      };
+    });
+    return res.status(200).json(masked);
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }
 });
 
 // ─── ADMIN PROTOCOL: LIST ADMINS (SYSTEM NODES) ─────────────────────
-app.get('/api/admin/list-admins', async (req, res) => {
+app.get('/api/admin/list-admins', auth.requireAdmin(), async (req, res) => {
   try {
-    const adminCaller = await getAdminFromAuthHeader(req);
-    if (!adminCaller) return res.status(401).json({ error: 'Unauthorized: Admin access required' });
-
     const { data, error } = await supabaseAdmin.from('admins').select('*').order('created_at', { ascending: false });
     if (error) throw error;
-    return res.status(200).json(data || []);
+    
+    const callerId = req.authUser?.id;
+    const masked = (data || []).map(a => {
+      if (a.id === callerId) return a;
+      return {
+        ...a,
+        email: maskEmail(a.email)
+      };
+    });
+    return res.status(200).json(masked || []);
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }
 });
 
 // ─── ADMIN PROTOCOL: REFERRAL INTELLIGENCE (matches api/handler handleAdminReferrals) ─────
-app.get('/api/admin/referrals', async (req, res) => {
+app.get('/api/admin/referrals', auth.requireAdmin(), async (req, res) => {
   try {
-    const adminCaller = await getAdminFromAuthHeader(req);
-    if (!adminCaller) {
-      return res.status(401).json({ error: 'Unauthorized' });
-    }
-
     const { data: referrals, error } = await supabaseAdmin
       .from('referrals')
       .select('*')
@@ -1395,13 +1610,18 @@ app.get('/api/admin/referrals', async (req, res) => {
       (profiles || []).forEach((p) => { profileMap[p.id] = p; });
     }
 
-    const enrichedReferrals = (referrals || []).map((r) => ({
-      ...r,
-      referrer_name: profileMap[r.referrer_user_id]?.full_name || 'Unknown',
-      referrer_email: profileMap[r.referrer_user_id]?.email || '',
-      referred_name: profileMap[r.referred_user_id]?.full_name || 'Unknown',
-      referred_email: profileMap[r.referred_user_id]?.email || ''
-    }));
+    const callerId = req.authUser?.id;
+    const enrichedReferrals = (referrals || []).map((r) => {
+      const isReferrerOwner = r.referrer_user_id === callerId;
+      const isReferredOwner = r.referred_user_id === callerId;
+      return {
+        ...r,
+        referrer_name: profileMap[r.referrer_user_id]?.full_name || 'Unknown',
+        referrer_email: isReferrerOwner ? (profileMap[r.referrer_user_id]?.email || '') : maskEmail(profileMap[r.referrer_user_id]?.email || ''),
+        referred_name: profileMap[r.referred_user_id]?.full_name || 'Unknown',
+        referred_email: isReferredOwner ? (profileMap[r.referred_user_id]?.email || '') : maskEmail(profileMap[r.referred_user_id]?.email || '')
+      };
+    });
 
     const totalReferrals = enrichedReferrals.length;
     const totalRewardsDistributed = enrichedReferrals.reduce(
@@ -1437,12 +1657,15 @@ app.get('/api/admin/referrals', async (req, res) => {
     });
     const suspicious = Object.entries(recentByReferrer)
       .filter(([, count]) => count > 5)
-      .map(([id, count]) => ({
-        user_id: id,
-        name: profileMap[id]?.full_name || 'Unknown',
-        email: profileMap[id]?.email || '',
-        referrals_in_24h: count
-      }));
+      .map(([id, count]) => {
+        const isOwner = id === callerId;
+        return {
+          user_id: id,
+          name: profileMap[id]?.full_name || 'Unknown',
+          email: isOwner ? (profileMap[id]?.email || '') : maskEmail(profileMap[id]?.email || ''),
+          referrals_in_24h: count
+        };
+      });
 
     return res.status(200).json({
       total_referrals: totalReferrals,
@@ -1603,7 +1826,7 @@ app.post('/api/admin/upload-verification', async (req, res) => {
 });
 
 // ─── ADMIN PROTOCOL: BULK CREDITS ───────────────────────────────────
-app.post('/api/admin/bulk-credits', async (req, res) => {
+app.post('/api/admin/bulk-credits', auth.requireAdmin(), async (req, res) => {
   try {
     const { amount, reason, targetType, targetValue } = req.body;
     const parsedAmount = Number(amount);
@@ -1628,7 +1851,7 @@ app.post('/api/admin/bulk-credits', async (req, res) => {
 });
 
 // ─── ADMIN PROTOCOL: SEARCH AUDIT ───────────────────────────────────
-app.get('/api/admin/search-audit', async (req, res) => {
+app.get('/api/admin/search-audit', auth.requireAdmin(), async (req, res) => {
   try {
     const { data, error } = await supabaseAdmin
       .from('search_history')
@@ -1712,28 +1935,30 @@ app.post('/api/execute', async (req, res) => {
       if (costCached && nowMs - costCached.createdAt < EXECUTION_CREDITS_CACHE_TTL_MS) {
         executionCredits = costCached.credits;
       } else if (moduleLabel) {
-        const { data: modRow, error: modErr } = await supabaseAdmin
+        const { data: modules, error: modErr } = await supabaseAdmin
           .from('modules')
-          .select('id')
-          .ilike('label', moduleLabel)
-          .maybeSingle();
+          .select('id, label');
         if (modErr) {
           console.error('[EXECUTE] modules lookup failed:', modErr.message || modErr);
-        } else if (modRow?.id && actionName) {
-          const { data: sm, error: smErr } = await supabaseAdmin
-            .from('sub_modules')
-            .select('cost')
-            .eq('module_id', modRow.id)
-            .ilike('name', actionName)
-            .maybeSingle();
-          if (smErr) {
-            console.error('[EXECUTE] sub_modules lookup failed:', smErr.message || smErr);
-          } else if (sm && typeof sm.cost === 'number') {
-            executionCredits = sm.cost;
+        } else {
+          const modRow = modules?.find(m => String(m.label || '').trim().toLowerCase() === moduleLabel.toLowerCase());
+          if (modRow?.id && actionName) {
+            const { data: subModules, error: smErr } = await supabaseAdmin
+              .from('sub_modules')
+              .select('id, name, cost')
+              .eq('module_id', modRow.id);
+            if (smErr) {
+              console.error('[EXECUTE] sub_modules lookup failed:', smErr.message || smErr);
+            } else {
+              const sm = subModules?.find(s => String(s.name || '').trim().toLowerCase() === actionName.toLowerCase());
+              if (sm && typeof sm.cost === 'number') {
+                executionCredits = sm.cost;
+              }
+            }
           }
-        }
-        if (!modErr) {
-          executionCreditsCache.set(costCacheKey, { credits: executionCredits, createdAt: nowMs });
+          if (!modErr) {
+            executionCreditsCache.set(costCacheKey, { credits: executionCredits, createdAt: nowMs });
+          }
         }
       }
     } catch (costErr) {
@@ -1800,10 +2025,9 @@ app.post('/api/execute', async (req, res) => {
 });
 
 // ─── ADMIN PROTOCOL: TEST UNSAVED NODE CONFIGURATION ───────────────
-app.post('/api/admin/test-node', async (req, res) => {
+app.post('/api/admin/test-node', auth.requireAdmin(), async (req, res) => {
   try {
-    const adminCaller = await getAdminFromAuthHeader(req);
-    if (!adminCaller) return res.status(401).json({ error: 'Unauthorized: Admin access required' });
+    const adminCaller = req.adminCaller;
 
     const { node, input } = req.body;
     if (!node || !input) {
@@ -1830,7 +2054,7 @@ app.post('/api/admin/test-node', async (req, res) => {
 });
 
 // ─── ADMIN PROTOCOL: SYSTEM AUDIT LOGS ─────────────────────────────
-app.get('/api/admin/system-logs', async (req, res) => {
+app.get('/api/admin/system-logs', auth.requireAdmin(), async (req, res) => {
   try {
     const { data: logs, error: logsError } = await supabaseAdmin
       .from('search_history')
@@ -1865,12 +2089,30 @@ app.get('/api/admin/system-logs', async (req, res) => {
 });
 
 // ─── AUTH PROTOCOL: PRE-LOGIN HARDWARE CHECK ──────────────────────
-app.post('/api/auth/pre-login-check', async (req, res) => {
+app.post('/api/auth/pre-login-check', ipAuthRateLimiter(), authResponseDelay(), async (req, res) => {
   const emailInput = String(req.body.email || '').trim();
-  const deviceIdInput = req.body.deviceId;
+  const ip = req.clientIp || getClientIp(req) || '0.0.0.0';
+  const userAgent = req.headers['user-agent'] || 'UNKNOWN_UA';
+  const derivedDeviceFingerprint = crypto.createHash('sha256').update(ip + '|' + userAgent).digest('hex');
 
   if (!emailInput) {
     return res.status(400).json({ error: 'Email required', message: 'Email required' });
+  }
+
+  const lockout = checkLoginLockout(emailInput);
+  if (lockout.locked) {
+    return res.status(429).json({
+      error: 'TOO_MANY_REQUESTS',
+      message: `Too many failed login attempts. Access is locked for another ${lockout.remainingMin} minute(s).`
+    });
+  }
+
+  const ipEmailLock = checkIpEmailLockout(ip, emailInput);
+  if (ipEmailLock.locked) {
+    return res.status(429).json({
+      error: 'TOO_MANY_REQUESTS',
+      message: `Too many failed login attempts from this device for this account. Access is locked for another ${ipEmailLock.remainingMin} minute(s).`
+    });
   }
 
   try {
@@ -1897,6 +2139,9 @@ app.post('/api/auth/pre-login-check', async (req, res) => {
         .ilike('email', emailInput)
         .maybeSingle();
 
+      incrementFailedAttempts(emailInput);
+      incrementIpEmailFailed(ip, emailInput);
+
       if (pending) {
         return res.status(403).json({
           error: 'IDENTITY_PENDING_APPROVAL',
@@ -1915,6 +2160,8 @@ app.post('/api/auth/pre-login-check', async (req, res) => {
     }
 
     if (profileData.status !== 'active') {
+      incrementFailedAttempts(emailInput);
+      incrementIpEmailFailed(ip, emailInput);
       return res.status(403).json({
         error: 'IDENTITY_INACTIVE',
         message: `Access Denied: Your account status is '${profileData.status}'. Contact admin.`
@@ -1926,13 +2173,6 @@ app.post('/api/auth/pre-login-check', async (req, res) => {
       return res.status(500).json({ error: 'CRITICAL_MAPPING_FAILURE', message: 'Profile mapping failed' });
     }
 
-    if (!deviceIdInput || String(deviceIdInput).trim() === '') {
-      return res.status(400).json({
-        error: 'DEVICE_REQUIRED',
-        message: 'Device verification is required for this account. Try refreshing the page.',
-      });
-    }
-
     const { data: deviceRecord, error: devError } = await supabaseAdmin
       .from('devices')
       .select('*')
@@ -1942,45 +2182,75 @@ app.post('/api/auth/pre-login-check', async (req, res) => {
     if (devError) throw devError;
 
     if (!deviceRecord) {
+      const generatedToken = crypto.randomUUID();
       await supabaseAdmin.from('devices').insert({
         user_id: targetId,
-        mac_address: deviceIdInput,
-        device_name: 'Primary Node',
+        mac_address: derivedDeviceFingerprint,
+        device_name: generatedToken,
         status: 'active'
+      });
+      res.cookie('device_token', generatedToken, {
+        httpOnly: true,
+        secure: true,
+        sameSite: 'strict',
+        maxAge: 365 * 24 * 60 * 60 * 1000
       });
       return res.status(200).json({ success: true, message: 'Hardware Verified (New Node Bound)' });
     }
 
     if (deviceRecord.status === 'blocked') {
+      incrementFailedAttempts(emailInput);
+      incrementIpEmailFailed(ip, emailInput);
       return res.status(403).json({
         error: 'HARDWARE_BLOCKED',
         message: 'This node has been blacklisted for security violations.'
       });
     }
 
-    const isLegacyNode = deviceRecord.mac_address === 'SERVER_NODE';
-    const isNewWebNode =
-      String(deviceIdInput).startsWith('WEB_NODE_') || String(deviceIdInput).startsWith('WEB_HW_');
-    if (isLegacyNode && isNewWebNode) {
-      await supabaseAdmin.from('devices').update({ mac_address: deviceIdInput }).eq('id', deviceRecord.id);
+    const cookieToken = getCookie(req, 'device_token') || (req.cookies && req.cookies.device_token);
+    const storedToken = deviceRecord.device_name;
+
+    if (!storedToken || storedToken === 'Primary Node' || storedToken === '') {
+      const generatedToken = crypto.randomUUID();
+      await supabaseAdmin.from('devices').update({ 
+        mac_address: derivedDeviceFingerprint,
+        device_name: generatedToken
+      }).eq('id', deviceRecord.id);
+      res.cookie('device_token', generatedToken, {
+        httpOnly: true,
+        secure: true,
+        sameSite: 'strict',
+        maxAge: 365 * 24 * 60 * 60 * 1000
+      });
       return res.status(200).json({ success: true, message: 'Web Identity Upgraded' });
     }
 
-    if (deviceRecord.mac_address !== deviceIdInput) {
-      const isStoredWeb =
-        String(deviceRecord.mac_address).startsWith('WEB_NODE_') ||
-        String(deviceRecord.mac_address).startsWith('WEB_HW_');
-      const isIncomingWeb =
-        String(deviceIdInput).startsWith('WEB_NODE_') || String(deviceIdInput).startsWith('WEB_HW_');
-      if (isStoredWeb && isIncomingWeb) {
-        await supabaseAdmin.from('devices').update({ mac_address: deviceIdInput }).eq('id', deviceRecord.id);
-        return res.status(200).json({ success: true, message: 'Web hardware fingerprint upgraded' });
-      }
-      // Never expose device fingerprints to the client (enumeration / OSINT risk).
+    if (cookieToken !== storedToken) {
+      await supabaseAdmin.from('auth_security_events').insert({
+        user_id: targetId,
+        event_type: 'device_binding_mismatch',
+        ip_address: ip,
+        metadata: {
+          expected: storedToken,
+          received: cookieToken,
+          derived_fingerprint: derivedDeviceFingerprint
+        }
+      }).catch(err => console.error('[SECURITY_EVENT_ERR] Failed to log device mismatch:', err.message));
+
+      incrementFailedAttempts(emailInput);
+      incrementIpEmailFailed(ip, emailInput);
+
       return res.status(401).json({
-        error: 'NODE_MISMATCH',
-        message: 'This device is not authorized for this account. Contact support if you changed devices.',
+        error: 'DEVICE_TOKEN_MISMATCH',
+        message: 'Device verification token mismatch. Access denied.'
       });
+    }
+
+    // Token matches! Update fingerprint dynamically if IP/UA shifted
+    if (deviceRecord.mac_address !== derivedDeviceFingerprint) {
+      await supabaseAdmin.from('devices').update({
+        mac_address: derivedDeviceFingerprint
+      }).eq('id', deviceRecord.id);
     }
 
     return res.status(200).json({ success: true });
@@ -2012,9 +2282,27 @@ const shutdown = async (signal) => {
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('SIGINT', () => shutdown('SIGINT'));
 
-app.post('/api/auth/otp/send', validateBody(otpSendSchema), async (req, res) => {
+app.post('/api/auth/otp/send', ipAuthRateLimiter(), authResponseDelay(), validateBody(otpSendSchema), async (req, res) => {
   try {
     const { email, captchaToken } = req.validated;
+    const ip = req.clientIp || getClientIp(req) || '0.0.0.0';
+
+    const lockout = checkLoginLockout(email);
+    if (lockout.locked) {
+      return res.status(429).json({
+        error: 'TOO_MANY_REQUESTS',
+        message: `Too many failed login attempts. Access is locked for another ${lockout.remainingMin} minute(s).`
+      });
+    }
+
+    const ipEmailLock = checkIpEmailLockout(ip, email);
+    if (ipEmailLock.locked) {
+      return res.status(429).json({
+        error: 'TOO_MANY_REQUESTS',
+        message: `Too many failed login attempts from this device for this account. Access is locked for another ${ipEmailLock.remainingMin} minute(s).`
+      });
+    }
+
     await otpService.sendOtp({ email, captchaToken, ip: req.clientIp });
     return res.status(200).json({ success: true });
   } catch (err) {
@@ -2023,8 +2311,14 @@ app.post('/api/auth/otp/send', validateBody(otpSendSchema), async (req, res) => 
 });
 
 /** After client verifyOtp — clear pending_mfa via service RPC (never trust client UPDATE). */
-app.post('/api/auth/mfa/complete', auth.requireAuth(), async (req, res) => {
+app.post('/api/auth/mfa/complete', ipAuthRateLimiter(), authResponseDelay(), auth.requireAuth(), async (req, res) => {
   try {
+    const email = req.authUser?.email;
+    if (email) {
+      clearFailedAttempts(email);
+      const ip = req.clientIp || getClientIp(req) || '0.0.0.0';
+      clearIpEmailFailed(ip, email);
+    }
     await otpService.completeMfa({ userId: req.authUser.id, ip: req.clientIp });
     return res.status(200).json({ success: true });
   } catch (err) {
@@ -2032,8 +2326,14 @@ app.post('/api/auth/mfa/complete', auth.requireAuth(), async (req, res) => {
   }
 });
 
-app.post('/api/auth/otp/failure', auth.requireAuth(), validateBody(otpFailureSchema), async (req, res) => {
+app.post('/api/auth/otp/failure', ipAuthRateLimiter(), authResponseDelay(), auth.requireAuth(), validateBody(otpFailureSchema), async (req, res) => {
   try {
+    const email = req.authUser?.email || req.body?.email;
+    if (email) {
+      incrementFailedAttempts(email);
+      const ip = req.clientIp || getClientIp(req) || '0.0.0.0';
+      incrementIpEmailFailed(ip, email);
+    }
     await otpService.recordVerifyFailure({ userId: req.authUser.id, ip: req.clientIp });
     return res.status(200).json({ success: true });
   } catch (err) {
@@ -2042,7 +2342,7 @@ app.post('/api/auth/otp/failure', auth.requireAuth(), validateBody(otpFailureSch
 });
 
 // ─── ADMIN PROTOCOL: SYSTEM REPORTS STATS ──────────────────────────
-app.get('/api/admin/reports-stats', async (req, res) => {
+app.get('/api/admin/reports-stats', auth.requireAdmin(), async (req, res) => {
   try {
     const { data: history, error: hError } = await supabaseAdmin
       .from('search_history')
@@ -2104,16 +2404,26 @@ app.get('/api/admin/reports-stats', async (req, res) => {
 });
 
 // ─── ADMIN PROTOCOL: UNBINDING REQUESTS ────────────────────────────
-app.post('/api/admin/unbinding/request', async (req, res) => {
+app.post('/api/admin/unbinding/request', auth.requireAuth(), async (req, res) => {
   try {
     const { email } = req.body;
-    const { data: profile } = await supabaseAdmin.from('profiles').select('id').eq('email', email).single();
-    if (!profile) throw new Error("IDENT_NOT_FOUND");
+    if (!email) return res.status(400).json({ error: 'Email is required' });
+    const { data: profile } = await supabaseAdmin.from('profiles').select('id').eq('email', email).maybeSingle();
+    if (!profile) {
+      return res.status(404).json({ error: 'Resource not found' });
+    }
+    
+    const callerId = req.authUser.id;
+    const admin = await getAdminFromAuthHeader(req);
+    if (!admin && callerId !== profile.id) {
+      return res.status(404).json({ error: 'Resource not found' });
+    }
+    
     const { error } = await supabaseAdmin.from('unbinding_requests').insert({ user_id: profile.id, status: 'pending' });
     if (error) throw error;
     return res.status(200).json({ success: true });
   } catch (err) {
-    return res.status(400).json({ error: err.message });
+    return res.status(404).json({ error: 'Resource not found' });
   }
 });
 
@@ -2149,7 +2459,7 @@ app.post('/api/admin/unbind-direct', auth.requireAdmin(), async (req, res) => {
   }
 });
 
-app.post('/api/admin/unbinding/rejected', async (req, res) => {
+app.post('/api/admin/unbinding/rejected', auth.requireAdmin(), async (req, res) => {
   try {
     const { requestId } = req.body;
     await supabaseAdmin.from('unbinding_requests').update({ status: 'rejected', resolved_at: new Date().toISOString() }).eq('id', requestId);
@@ -2205,7 +2515,7 @@ const safeAuthParse = (str) => {
   }
 };
 
-app.post('/api/admin/resolve-verification-doc', async (req, res) => {
+app.post('/api/admin/resolve-verification-doc', auth.requireAdmin(), async (req, res) => {
   const { email, userId } = req.body || {};
   const normalizedEmail = String(email || '').trim().toLowerCase();
   if (!normalizedEmail || !userId) return res.status(400).json({ error: 'Missing email or userId' });
@@ -2289,12 +2599,7 @@ app.post('/api/admin/resolve-verification-doc', async (req, res) => {
 
 app.get('/api/health', (req, res) => {
   res.json({ 
-    status: 'ONLINE',
-    version: '6.0.0-security',
-    razorpay: !!process.env.RAZORPAY_KEY_ID ? 'CONFIGURED' : 'MISSING',
-    admin_key_present: !!ADMIN_API_KEY,
-    captcha: !!process.env.TURNSTILE_SECRET_KEY,
-    redis: !!redis,
+    status: 'ONLINE'
   });
 });
 

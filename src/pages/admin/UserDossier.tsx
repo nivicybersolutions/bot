@@ -46,6 +46,28 @@ interface Transaction {
   created_at: string;
 }
 
+const SafeIdentityProofImage = ({ url }: { url: string }) => {
+  const [hasError, setHasError] = useState(false);
+  
+  if (hasError) {
+    return (
+      <div className="flex flex-col items-center gap-3 py-16 w-full">
+        <p className="text-[10px] font-black text-white/40 uppercase tracking-widest">Image Load Failed</p>
+        <a href={url} target="_blank" rel="noreferrer" className="px-6 py-2 bg-primary text-black text-[9px] font-black uppercase tracking-widest rounded-xl">Open Original</a>
+      </div>
+    );
+  }
+
+  return (
+    <img 
+      src={url} 
+      alt="Verification document" 
+      className="w-full max-h-[500px] object-contain p-4 transition-all hover:scale-105"
+      onError={() => setHasError(true)}
+    />
+  );
+};
+
 const UserDossier = () => {
   const lastRefreshed = useAppRefresh();
 
@@ -410,19 +432,7 @@ const UserDossier = () => {
                      </div>
                      <div className="relative min-h-[350px] bg-black/60 flex items-center justify-center overflow-hidden">
                        {isImage ? (
-                         <img 
-                           src={proofUrl} 
-                           alt="Verification document" 
-                           className="w-full max-h-[500px] object-contain p-4 transition-all hover:scale-105" 
-                           onError={(e) => {
-                             (e.target as HTMLImageElement).parentElement!.innerHTML = `
-                               <div class="flex flex-col items-center gap-3 py-16">
-                                 <p class="text-[10px] font-black text-white/40 uppercase tracking-widest">Image Load Failed</p>
-                                 <a href="${proofUrl}" target="_blank" rel="noreferrer" class="px-6 py-2 bg-primary text-black text-[9px] font-black uppercase tracking-widest rounded-xl">Open Original</a>
-                               </div>
-                             `;
-                           }}
-                         />
+                         <SafeIdentityProofImage url={proofUrl} />
                        ) : (
                          <iframe
                            key={proofUrl}

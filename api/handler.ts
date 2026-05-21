@@ -55,15 +55,7 @@ const getAllowedOrigin = (origin?: string) => {
 
 const handleHealthCheck = (req: VercelRequest, res: VercelResponse) => {
   return res.status(200).json({
-    status: 'ACTIVE',
-    version: '1.2.0-hardened',
-    environment: process.env.NODE_ENV,
-    features: {
-      supabase: !!process.env.SUPABASE_URL,
-      googleDrive: !!(process.env.GOOGLE_SERVICE_ACCOUNT_KEY || process.env.GOOGLE_REFRESH_TOKEN),
-      razorpay: !!process.env.RAZORPAY_KEY_ID
-    },
-    timestamp: new Date().toISOString()
+    status: 'ONLINE'
   });
 };
 
@@ -315,28 +307,30 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
       if (cached && nowMs - cached.createdAt < EXECUTION_CREDITS_CACHE_TTL_MS) {
         executionCredits = cached.credits;
       } else if (moduleLabel) {
-        const { data: modRow, error: modErr } = await supabase
+        const { data: modules, error: modErr } = await supabase
           .from('modules')
-          .select('id')
-          .ilike('label', moduleLabel)
-          .maybeSingle();
+          .select('id, label');
         if (modErr) {
           console.error('[PROXY] modules lookup failed:', { moduleLabel, error: modErr });
-        } else if (modRow?.id && actionName) {
-          const { data: sm, error: smErr } = await supabase
-            .from('sub_modules')
-            .select('cost')
-            .eq('module_id', modRow.id)
-            .ilike('name', actionName)
-            .maybeSingle();
-          if (smErr) {
-            console.error('[PROXY] sub_modules lookup failed:', { moduleId: modRow.id, actionName, error: smErr });
-          } else if (sm && typeof sm.cost === 'number') {
-            executionCredits = sm.cost;
+        } else {
+          const modRow = modules?.find(m => String(m.label || '').trim().toLowerCase() === moduleLabel.toLowerCase());
+          if (modRow?.id && actionName) {
+            const { data: subModules, error: smErr } = await supabase
+              .from('sub_modules')
+              .select('id, name, cost')
+              .eq('module_id', modRow.id);
+            if (smErr) {
+              console.error('[PROXY] sub_modules lookup failed:', { moduleId: modRow.id, actionName, error: smErr });
+            } else {
+              const sm = subModules?.find(s => String(s.name || '').trim().toLowerCase() === actionName.toLowerCase());
+              if (sm && typeof sm.cost === 'number') {
+                executionCredits = sm.cost;
+              }
+            }
           }
-        }
-        if (!modErr) {
-          executionCreditsCache.set(cacheKey, { credits: executionCredits, createdAt: nowMs });
+          if (!modErr) {
+            executionCreditsCache.set(cacheKey, { credits: executionCredits, createdAt: nowMs });
+          }
         }
       }
     } catch (err) {
@@ -1045,7 +1039,7 @@ async function handleCreateUser(req: VercelRequest, res: VercelResponse) {
       password,
       full_name,
       phone,
-      role: role || 'student',
+      role: 'student',
       level: resolvedLevel,
       ncs_id: ncs_id || null,
       id_proof_url: id_proof_url || null,
@@ -1068,7 +1062,7 @@ async function handleCreateUser(req: VercelRequest, res: VercelResponse) {
       if (pError.message?.includes('column "level"')) {
         console.warn('[CREATE_USER] Retrying minimal insert (no level column):', pError.message);
         const { data: fallbackData, error: fallbackErr } = await supabase.from('pending_registrations').insert({
-          email, password, full_name, phone, role: role || 'student', ncs_id: ncs_id || null, id_proof_url: id_proof_url || null,
+          email, password, full_name, phone, role: 'student', ncs_id: ncs_id || null, id_proof_url: id_proof_url || null,
           id_proof_drive_id: id_proof_drive_id || null, referral_code_used: referral_code_used || null
         }).select().single();
         if (fallbackErr) {
@@ -1601,59 +1595,257 @@ async function handleResolveVerificationDoc(req: VercelRequest, res: VercelRespo
 }
 
 async function handleUnbindingApproved(req: VercelRequest, res: VercelResponse) {
-  const { requestId, userId } = req.body;
   const supabase = getSupabaseAdmin();
   if (!supabase) return res.status(500).json({ error: 'Supabase configuration error' });
+  const isAdmin = await verifyAdminSession(req, supabase);
+  if (!isAdmin) return res.status(403).json({ error: 'Forbidden: Admin access required' });
   try {
-    await supabase.from('devices').delete().eq('user_id', userId);
-    // Reset failed attempts as well during unbinding
-    await supabase.from('profiles').update({ failed_otp_attempts: 0 }).eq('id', userId);
+    const { requestId } = req.body;
+    if (!requestId) return res.status(400).json({ error: 'requestId required' });
+    const { data: row } = await supabase
+      .from('unbinding_requests')
+      .select('user_id')
+      .eq('id', requestId)
+      .maybeSingle();
+    if (!row?.user_id) return res.status(404).json({ error: 'Request not found' });
+    const targetUserId = row.user_id;
+    await supabase.from('devices').delete().eq('user_id', targetUserId);
+    await supabase.from('profiles').update({ failed_otp_attempts: 0, hardware_uid: null }).eq('id', targetUserId);
     await supabase.from('unbinding_requests').update({ status: 'approved', resolved_at: new Date().toISOString() }).eq('id', requestId);
     return res.status(200).json({ success: true });
-  } catch (err: any) { return res.status(400).json({ error: err.message }); }
+  } catch (err: any) { 
+    return res.status(400).json({ error: err.message }); 
+  }
 }
 
 async function handleManualUnbind(req: VercelRequest, res: VercelResponse) {
-  const { userId } = req.body;
   const supabase = getSupabaseAdmin();
   if (!supabase) return res.status(500).json({ error: 'Supabase configuration error' });
+  const isAdmin = await verifyAdminSession(req, supabase);
+  if (!isAdmin) return res.status(403).json({ error: 'Forbidden: Admin access required' });
   try {
-    // 1. Purge hardware bindings
+    const { userId } = req.body;
+    if (!userId) return res.status(400).json({ error: 'Identity ID required' });
     await supabase.from('devices').delete().eq('user_id', userId);
-    
-    // 2. Reset security flags and failed attempts
-    await supabase.from('profiles').update({ 
-      failed_otp_attempts: 0,
-      status: 'active' // Ensure user is not locked out
-    }).eq('id', userId);
-    
-    // 3. Clear any pending unbinding requests for this user
+    await supabase.from('profiles').update({ hardware_uid: null, failed_otp_attempts: 0 }).eq('id', userId);
     await supabase.from('unbinding_requests').delete().eq('user_id', userId);
-    
-    return res.status(200).json({ success: true });
-  } catch (err: any) { return res.status(400).json({ error: err.message }); }
+    return res.status(200).json({ success: true, message: 'Node access revoked.' });
+  } catch (err: any) { 
+    return res.status(400).json({ error: err.message }); 
+  }
 }
 
 async function handleUnbindingRejected(req: VercelRequest, res: VercelResponse) {
-  const { requestId } = req.body;
   const supabase = getSupabaseAdmin();
   if (!supabase) return res.status(500).json({ error: 'Supabase configuration error' });
+  const isAdmin = await verifyAdminSession(req, supabase);
+  if (!isAdmin) return res.status(403).json({ error: 'Forbidden: Admin access required' });
   try {
+    const { requestId } = req.body;
+    if (!requestId) return res.status(400).json({ error: 'requestId required' });
     await supabase.from('unbinding_requests').update({ status: 'rejected', resolved_at: new Date().toISOString() }).eq('id', requestId);
     return res.status(200).json({ success: true });
-  } catch (err: any) { return res.status(400).json({ error: err.message }); }
+  } catch (err: any) { 
+    return res.status(400).json({ error: err.message }); 
+  }
 }
 
 async function handleUnbindingRequest(req: VercelRequest, res: VercelResponse) {
-  const { email } = req.body;
   const supabase = getSupabaseAdmin();
   if (!supabase) return res.status(500).json({ error: 'Supabase configuration error' });
   try {
-    const { data: profile } = await supabase.from('profiles').select('id').eq('email', email).single();
-    if (!profile) throw new Error("IDENT_NOT_FOUND");
-    await supabase.from('unbinding_requests').insert({ user_id: profile.id, status: 'pending' });
+    const { email } = req.body;
+    if (!email) return res.status(400).json({ error: 'Email is required' });
+    const { data: profile } = await supabase.from('profiles').select('id').eq('email', email).maybeSingle();
+    if (!profile) {
+      return res.status(404).json({ error: 'Resource not found' });
+    }
+    
+    // Auth Check
+    const authUser = await verifyAuthSession(req, supabase);
+    if (!authUser) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+    const callerId = authUser.id;
+    const isAdmin = await verifyAdminSession(req, supabase);
+    if (!isAdmin && callerId !== profile.id) {
+      return res.status(404).json({ error: 'Resource not found' });
+    }
+
+    const { error } = await supabase.from('unbinding_requests').insert({ user_id: profile.id, status: 'pending' });
+    if (error) throw error;
     return res.status(200).json({ success: true });
-  } catch (err: any) { return res.status(400).json({ error: err.message }); }
+  } catch (err: any) { 
+    return res.status(404).json({ error: 'Resource not found' }); 
+  }
+}
+
+// ─── AUTH HARDENING MODULES ──────────────────────────────────────────
+const failedAttemptsStore = new Map<string, { count: number; lockTime: number | null }>();
+const ipEmailStore = new Map<string, { count: number; lockTime: number | null }>();
+const ipRateStore = new Map<string, number[]>();
+
+function checkLoginLockout(email: string) {
+  if (!email) return { locked: false, remainingMin: 0 };
+  const cleanEmail = String(email).trim().toLowerCase();
+  const record = failedAttemptsStore.get(cleanEmail);
+  if (record) {
+    const now = Date.now();
+    if (record.lockTime && now < record.lockTime) {
+      const remainingMin = Math.ceil((record.lockTime - now) / 60000);
+      return { locked: true, remainingMin };
+    }
+    if (record.lockTime && now >= record.lockTime) {
+      failedAttemptsStore.delete(cleanEmail);
+    }
+  }
+  return { locked: false, remainingMin: 0 };
+}
+
+function incrementFailedAttempts(email: string) {
+  if (!email) return;
+  const cleanEmail = String(email).trim().toLowerCase();
+  const record = failedAttemptsStore.get(cleanEmail) || { count: 0, lockTime: null };
+  record.count += 1;
+  if (record.count >= 5) {
+    record.lockTime = Date.now() + 15 * 60000; // 15 minutes lock
+  }
+  failedAttemptsStore.set(cleanEmail, record);
+}
+
+function clearFailedAttempts(email: string) {
+  if (!email) return;
+  const cleanEmail = String(email).trim().toLowerCase();
+  failedAttemptsStore.delete(cleanEmail);
+}
+
+function checkIpEmailLockout(ip: string, email: string) {
+  if (!email) return { locked: false, remainingMin: 0 };
+  const key = `${ip}|${String(email).trim().toLowerCase()}`;
+  const record = ipEmailStore.get(key);
+  if (record) {
+    const now = Date.now();
+    if (record.lockTime && now < record.lockTime) {
+      const remainingMin = Math.ceil((record.lockTime - now) / 60000);
+      return { locked: true, remainingMin };
+    }
+    if (record.lockTime && now >= record.lockTime) {
+      ipEmailStore.delete(key);
+    }
+  }
+  return { locked: false, remainingMin: 0 };
+}
+
+function incrementIpEmailFailed(ip: string, email: string) {
+  if (!email) return;
+  const key = `${ip}|${String(email).trim().toLowerCase()}`;
+  const record = ipEmailStore.get(key) || { count: 0, lockTime: null };
+  record.count += 1;
+  if (record.count >= 5) {
+    record.lockTime = Date.now() + 15 * 60000; // 15 minutes lock
+  }
+  ipEmailStore.set(key, record);
+}
+
+function clearIpEmailFailed(ip: string, email: string) {
+  if (!email) return;
+  const key = `${ip}|${String(email).trim().toLowerCase()}`;
+  ipEmailStore.delete(key);
+}
+
+function checkIpAuthRateLimit(ip: string): boolean {
+  const now = Date.now();
+  const windowStart = now - 60000;
+  let attempts = ipRateStore.get(ip) || [];
+  attempts = attempts.filter(t => t > windowStart);
+  if (attempts.length >= 20) {
+    return true; // Limited!
+  }
+  attempts.push(now);
+  ipRateStore.set(ip, attempts);
+  return false;
+}
+
+function getCookie(req: VercelRequest, name: string): string | null {
+  const cookieHeader = req.headers.cookie;
+  if (!cookieHeader) return null;
+  const cookies = cookieHeader.split(';');
+  for (const cookie of cookies) {
+    const parts = cookie.split('=');
+    const key = parts[0].trim();
+    if (key === name) {
+      const val = parts.slice(1).join('=');
+      return val ? decodeURIComponent(val) : null;
+    }
+  }
+  return null;
+}
+
+function getClientIp(req: VercelRequest): string {
+  const forwarded = req.headers['x-forwarded-for'];
+  if (forwarded) {
+    return String(forwarded).split(',')[0].trim();
+  }
+  return req.socket?.remoteAddress || '0.0.0.0';
+}
+
+function setupResponseDelay(res: VercelResponse) {
+  const start = Date.now();
+  const originalJson = res.json;
+  const originalSend = res.send;
+  const originalEnd = res.end;
+
+  const delayResponse = (originalFn: Function) => {
+    return function(this: any, ...args: any[]) {
+      const elapsed = Date.now() - start;
+      const remaining = 300 - elapsed;
+      if (remaining > 0) {
+        setTimeout(() => originalFn.apply(this, args), remaining);
+      } else {
+        originalFn.apply(this, args);
+      }
+      return res;
+    };
+  };
+
+  res.json = delayResponse(originalJson) as any;
+  res.send = delayResponse(originalSend) as any;
+  res.end = delayResponse(originalEnd) as any;
+}
+
+function setDeviceTokenCookie(res: VercelResponse, token: string) {
+  res.setHeader('Set-Cookie', `device_token=${encodeURIComponent(token)}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${365 * 24 * 60 * 60}`);
+}
+
+async function verifyAdminSession(req: VercelRequest, supabase: any): Promise<boolean> {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return false;
+  }
+  const token = authHeader.split(' ')[1];
+  const { data: authUser, error: authError } = await supabase.auth.getUser(token);
+  if (authError || !authUser?.user) {
+    return false;
+  }
+  const { data: adminRow } = await supabase
+    .from('admins')
+    .select('id')
+    .eq('id', authUser.user.id)
+    .maybeSingle();
+  return !!adminRow?.id;
+}
+
+async function verifyAuthSession(req: VercelRequest, supabase: any): Promise<any | null> {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return null;
+  }
+  const token = authHeader.split(' ')[1];
+  const { data: authUser, error: authError } = await supabase.auth.getUser(token);
+  if (authError || !authUser?.user) {
+    return null;
+  }
+  return authUser.user;
 }
 
 // ─── AUTH HARDENING: OTP RATE LIMIT (Vercel parity with local server) ─────
@@ -1677,14 +1869,42 @@ function checkOtpRateLimit(key: string, limit: number, windowSeconds: number) {
 }
 
 async function handleOtpSend(req: VercelRequest, res: VercelResponse) {
+  setupResponseDelay(res);
   const { email } = req.body;
   const supabase = getSupabaseAdmin();
   if (!supabase) return res.status(500).json({ error: 'Supabase configuration error' });
 
-  const clientIp = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown')
-    .split(',')[0]
-    .trim();
-  const limitKey = `otp_limit:${String(email || '').trim().toLowerCase()}_${clientIp}`;
+  const emailInput = String(email || '').trim();
+  if (!emailInput) {
+    return res.status(400).json({ error: 'Email required', message: 'Email required' });
+  }
+
+  const ip = getClientIp(req);
+
+  const lockout = checkLoginLockout(emailInput);
+  if (lockout.locked) {
+    return res.status(429).json({
+      error: 'TOO_MANY_REQUESTS',
+      message: `Too many failed login attempts. Access is locked for another ${lockout.remainingMin} minute(s).`
+    });
+  }
+
+  const ipEmailLock = checkIpEmailLockout(ip, emailInput);
+  if (ipEmailLock.locked) {
+    return res.status(429).json({
+      error: 'TOO_MANY_REQUESTS',
+      message: `Too many failed login attempts from this device for this account. Access is locked for another ${ipEmailLock.remainingMin} minute(s).`
+    });
+  }
+
+  if (checkIpAuthRateLimit(ip)) {
+    return res.status(429).json({
+      error: 'TOO_MANY_REQUESTS',
+      message: 'Rate limit exceeded: Max 20 authentication requests per minute from this IP address.'
+    });
+  }
+
+  const limitKey = `otp_limit:${emailInput.toLowerCase()}_${ip}`;
 
   // HARDENED RATE LIMITING: 3 attempts per minute
   const isLimited = checkOtpRateLimit(limitKey, 3, 60);
@@ -1695,16 +1915,44 @@ async function handleOtpSend(req: VercelRequest, res: VercelResponse) {
     });
   }
 
-  const { error } = await supabase.auth.signInWithOtp({ email, options: { shouldCreateUser: false } });
+  const { error } = await supabase.auth.signInWithOtp({ email: emailInput, options: { shouldCreateUser: false } });
   if (error) return res.status(500).json({ error: error.message });
   return res.status(200).json({ success: true });
 }
 
 async function handlePreLoginCheck(req: VercelRequest, res: VercelResponse) {
-  const emailInput = req.body.email?.trim();
-  const deviceIdInput = req.body.deviceId;
+  setupResponseDelay(res);
+  const emailInput = String(req.body.email || '').trim();
+  const ip = getClientIp(req);
+  const userAgent = req.headers['user-agent'] || 'UNKNOWN_UA';
+  const derivedDeviceFingerprint = crypto.createHash('sha256').update(ip + '|' + userAgent).digest('hex');
 
-  if (!emailInput) return res.status(400).json({ error: "Email required" });
+  if (!emailInput) {
+    return res.status(400).json({ error: 'Email required', message: 'Email required' });
+  }
+
+  const lockout = checkLoginLockout(emailInput);
+  if (lockout.locked) {
+    return res.status(429).json({
+      error: 'TOO_MANY_REQUESTS',
+      message: `Too many failed login attempts. Access is locked for another ${lockout.remainingMin} minute(s).`
+    });
+  }
+
+  const ipEmailLock = checkIpEmailLockout(ip, emailInput);
+  if (ipEmailLock.locked) {
+    return res.status(429).json({
+      error: 'TOO_MANY_REQUESTS',
+      message: `Too many failed login attempts from this device for this account. Access is locked for another ${ipEmailLock.remainingMin} minute(s).`
+    });
+  }
+
+  if (checkIpAuthRateLimit(ip)) {
+    return res.status(429).json({
+      error: 'TOO_MANY_REQUESTS',
+      message: 'Rate limit exceeded: Max 20 authentication requests per minute from this IP address.'
+    });
+  }
 
   const supabase = getSupabaseAdmin();
   if (!supabase) {
@@ -1716,7 +1964,6 @@ async function handlePreLoginCheck(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
-    // PHASE 1: Verify Identity (with retry resilience for transient faults)
     let profileData: any = null;
     let adminData: any = null;
     let attempt = 0;
@@ -1736,16 +1983,17 @@ async function handlePreLoginCheck(req: VercelRequest, res: VercelResponse) {
          return res.status(500).json({ error: "DB_HANDSHAKE_FAILED", message: "Mainframe query aborted by database driver." });
       }
       attempt++;
-      if (!profileData && !adminData && attempt < 2) await new Promise(r => setTimeout(r, 800)); // Brief pause before retry
+      if (!profileData && !adminData && attempt < 2) await new Promise(r => setTimeout(r, 800));
     }
     
-
     console.log(`[AUTH_HANDSHAKE] Querying: ${emailInput}`);
     
     if (!profileData && !adminData) {
-      // Check if it's a pending registration
       const { data: pending } = await supabase.from('pending_registrations').select('id').ilike('email', emailInput).maybeSingle();
       
+      incrementFailedAttempts(emailInput);
+      incrementIpEmailFailed(ip, emailInput);
+
       if (pending) {
         return res.status(403).json({
           error: "IDENTITY_PENDING_APPROVAL",
@@ -1759,11 +2007,11 @@ async function handlePreLoginCheck(req: VercelRequest, res: VercelResponse) {
       });
     }
     
-    // Admins bypass hardware checks
     if (adminData || profileData?.is_admin) return res.status(200).json({ success: true });
 
-    // Check profile status
     if (profileData?.status !== 'active') {
+       incrementFailedAttempts(emailInput);
+       incrementIpEmailFailed(ip, emailInput);
        return res.status(403).json({
           error: "IDENTITY_INACTIVE",
           message: `Access Denied: Your account status is '${profileData?.status}'. Contact admin.`
@@ -1773,57 +2021,65 @@ async function handlePreLoginCheck(req: VercelRequest, res: VercelResponse) {
     const targetId = profileData?.id;
     if (!targetId) throw new Error("CRITICAL_MAPPING_FAILURE");
 
-    if (!deviceIdInput || String(deviceIdInput).trim() === '') {
-      return res.status(400).json({
-        error: "DEVICE_REQUIRED",
-        message: "Device verification is required for this account. Try refreshing the page.",
-      });
-    }
-
     const { data: deviceRecord, error: devError } = await supabase.from('devices').select('*').eq('user_id', targetId).maybeSingle();
-    
     if (devError) throw devError;
 
     if (!deviceRecord) {
-      // First time registration of this hardware
+      const generatedToken = crypto.randomUUID();
       await supabase.from('devices').insert({
-        user_id: profileData.id,
-        mac_address: deviceIdInput,
-        device_name: 'Primary Node',
+        user_id: targetId,
+        mac_address: derivedDeviceFingerprint,
+        device_name: generatedToken,
         status: 'active'
       });
-      return res.status(200).json({ success: true });
+      setDeviceTokenCookie(res, generatedToken);
+      return res.status(200).json({ success: true, message: 'Hardware Verified (New Node Bound)' });
     } 
     
     if (deviceRecord.status === 'blocked') {
+      incrementFailedAttempts(emailInput);
+      incrementIpEmailFailed(ip, emailInput);
       return res.status(403).json({ error: "HARDWARE_BLOCKED", message: "This node has been blacklisted for security violations." });
     }
 
-    // IDENTITY UPGRADE LOGIC:
-    // If the record is the old generic 'SERVER_NODE' and we have a new 'WEB_NODE' pattern, allow the upgrade.
-    const isLegacyNode = deviceRecord.mac_address === 'SERVER_NODE';
-    const isNewWebNode =
-      String(deviceIdInput).startsWith('WEB_NODE_') || String(deviceIdInput).startsWith('WEB_HW_');
+    const cookieToken = getCookie(req, 'device_token');
+    const storedToken = deviceRecord.device_name;
 
-    if (isLegacyNode && isNewWebNode) {
-      await supabase.from('devices').update({ mac_address: deviceIdInput }).eq('id', deviceRecord.id);
-      return res.status(200).json({ success: true, message: "Web Identity Upgraded" });
+    if (!storedToken || storedToken === 'Primary Node' || storedToken === '') {
+      const generatedToken = crypto.randomUUID();
+      await supabase.from('devices').update({ 
+        mac_address: derivedDeviceFingerprint,
+        device_name: generatedToken
+      }).eq('id', deviceRecord.id);
+      setDeviceTokenCookie(res, generatedToken);
+      return res.status(200).json({ success: true, message: 'Web Identity Upgraded' });
     }
 
-    if (deviceRecord.mac_address !== deviceIdInput) {
-      const isStoredWeb =
-        String(deviceRecord.mac_address).startsWith('WEB_NODE_') ||
-        String(deviceRecord.mac_address).startsWith('WEB_HW_');
-      const isIncomingWeb =
-        String(deviceIdInput).startsWith('WEB_NODE_') || String(deviceIdInput).startsWith('WEB_HW_');
-      if (isStoredWeb && isIncomingWeb) {
-        await supabase.from('devices').update({ mac_address: deviceIdInput }).eq('id', deviceRecord.id);
-        return res.status(200).json({ success: true, message: 'Web hardware fingerprint upgraded' });
-      }
+    if (cookieToken !== storedToken) {
+      await supabase.from('auth_security_events').insert({
+        user_id: targetId,
+        event_type: 'device_binding_mismatch',
+        ip_address: ip,
+        metadata: {
+          expected: storedToken,
+          received: cookieToken,
+          derived_fingerprint: derivedDeviceFingerprint
+        }
+      }).catch(err => console.error('[SECURITY_EVENT_ERR] Failed to log device mismatch:', err.message));
+
+      incrementFailedAttempts(emailInput);
+      incrementIpEmailFailed(ip, emailInput);
+
       return res.status(401).json({
-        error: "NODE_MISMATCH",
-        message: "HARDWARE_VIOLATION: Access attempted from an unregistered node.",
+        error: "DEVICE_TOKEN_MISMATCH",
+        message: "Device verification token mismatch. Access denied."
       });
+    }
+
+    if (deviceRecord.mac_address !== derivedDeviceFingerprint) {
+      await supabase.from('devices').update({
+        mac_address: derivedDeviceFingerprint
+      }).eq('id', deviceRecord.id);
     }
 
     return res.status(200).json({ success: true });
@@ -1833,6 +2089,127 @@ async function handlePreLoginCheck(req: VercelRequest, res: VercelResponse) {
       error: "SYSTEM_FAULT",
       message: "Device verification could not be completed. Please try again.",
     });
+  }
+}
+
+async function handleRegister(req: VercelRequest, res: VercelResponse) {
+  setupResponseDelay(res);
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return res.status(500).json({ error: 'Missing environment variables.' });
+
+  try {
+    const payload = { ...req.body, role: 'student' };
+    const { email, password, full_name } = payload;
+
+    if (!email || !password || !full_name) {
+      return res.status(400).json({ error: 'Missing required credentials' });
+    }
+
+    const ip = getClientIp(req);
+    const lockout = checkLoginLockout(email);
+    if (lockout.locked) {
+      return res.status(429).json({
+        error: 'TOO_MANY_REQUESTS',
+        message: `Too many failed login attempts. Access is locked for another ${lockout.remainingMin} minute(s).`
+      });
+    }
+
+    if (checkIpAuthRateLimit(ip)) {
+      return res.status(429).json({
+        error: 'TOO_MANY_REQUESTS',
+        message: 'Rate limit exceeded: Max 20 authentication requests per minute from this IP address.'
+      });
+    }
+
+    const userMetadata = { ...payload };
+    delete userMetadata.email;
+    delete userMetadata.password;
+
+    const { data: authData, error: authError } = await supabase.auth.admin.createUser({
+      email,
+      password,
+      email_confirm: true,
+      user_metadata: userMetadata
+    });
+
+    if (authError) {
+      return res.status(400).json({ error: authError.message });
+    }
+
+    return res.status(200).json({ 
+      success: true, 
+      user: { id: authData?.user?.id, email } 
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+}
+
+async function handleMfaComplete(req: VercelRequest, res: VercelResponse) {
+  setupResponseDelay(res);
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return res.status(500).json({ error: 'Supabase configuration error' });
+
+  try {
+    const authUser = await verifyAuthSession(req, supabase);
+    if (!authUser) {
+      return res.status(401).json({ error: 'Unauthorized: Invalid session' });
+    }
+
+    const email = authUser.email;
+    if (email) {
+      clearFailedAttempts(email);
+      const ip = getClientIp(req);
+      clearIpEmailFailed(ip, email);
+    }
+
+    const { error: rpcErr } = await supabase.rpc('complete_mfa_verification_svc', {
+      p_user_id: authUser.id,
+    });
+    if (rpcErr) {
+      console.warn('[MFA_COMPLETE] RPC complete_mfa_verification_svc failed, falling back to direct table update:', rpcErr.message);
+      const { error: updateErr } = await supabase
+        .from('profiles')
+        .update({ pending_mfa: false, failed_otp_attempts: 0 })
+        .eq('id', authUser.id);
+      if (updateErr) throw updateErr;
+    }
+
+    return res.status(200).json({ success: true });
+  } catch (err: any) {
+    return res.status(400).json({ error: err.message });
+  }
+}
+
+async function handleOtpFailure(req: VercelRequest, res: VercelResponse) {
+  setupResponseDelay(res);
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return res.status(500).json({ error: 'Supabase configuration error' });
+
+  try {
+    const authUser = await verifyAuthSession(req, supabase);
+    const email = authUser?.email || req.body?.email;
+    if (email) {
+      incrementFailedAttempts(email);
+      const ip = getClientIp(req);
+      incrementIpEmailFailed(ip, email);
+    }
+
+    if (authUser?.id) {
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('failed_otp_attempts')
+        .eq('id', authUser.id)
+        .maybeSingle();
+
+      const attempts = (profile?.failed_otp_attempts || 0) + 1;
+      const updates: any = { failed_otp_attempts: attempts };
+      await supabase.from('profiles').update(updates).eq('id', authUser.id);
+    }
+
+    return res.status(200).json({ success: true });
+  } catch (err: any) {
+    return res.status(400).json({ error: err.message });
   }
 }
 
@@ -2136,9 +2513,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-XSS-Protection', '1; mode=block');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), usb=()');
+  res.setHeader('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload');
+  res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' https://checkout.razorpay.com https://*.razorpay.com https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: https://*; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.razorpay.com https://*.razorpay.com; frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com https://*.razorpay.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'");
 
   if (req.method === 'OPTIONS') return res.status(200).end();
 
@@ -2176,6 +2558,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (isPath('/api/admin/unbind-direct')) return handleManualUnbind(req, res);
   if (isPath('/api/auth/otp/send')) return handleOtpSend(req, res);
   if (isPath('/api/auth/pre-login-check')) return handlePreLoginCheck(req, res);
+  if (isPath('/api/auth/register')) return handleRegister(req, res);
+  if (isPath('/api/auth/mfa/complete')) return handleMfaComplete(req, res);
+  if (isPath('/api/auth/otp/failure')) return handleOtpFailure(req, res);
   if (isPath('/api/payments/create-order')) return handleCreateOrder(req, res);
   if (isPath('/api/payments/verify-payment')) return handleVerifyPayment(req, res);
   if (isPath('/api/payments/record-failure')) return handlePaymentFailure(req, res);

@@ -11,6 +11,12 @@ User-agent: facebookexternalhit
 Allow: /
 
 User-agent: *
+Disallow: /admin/
+Disallow: /api/
+Disallow: /dashboard/
+Disallow: /profile/
+Disallow: /wallet/
+Disallow: /history/
 Allow: /
 
 Sitemap: https://cyberchitragupta.com/sitemap.xml

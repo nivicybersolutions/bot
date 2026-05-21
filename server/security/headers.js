@@ -7,25 +7,25 @@ export function securityHeaders() {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('X-XSS-Protection', '1; mode=block');
+    res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), usb=()');
     res.setHeader('X-Request-Id', req.requestId || '');
+    res.setHeader('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload');
 
-    if (process.env.NODE_ENV === 'production') {
-      res.setHeader('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload');
-    }
-
-    // Turnstile + Supabase + Razorpay; tighten script-src in production as you adopt nonces.
     res.setHeader(
       'Content-Security-Policy',
       [
         "default-src 'self'",
-        "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://challenges.cloudflare.com",
-        "script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com",
-        "frame-src 'self' https://challenges.cloudflare.com https://checkout.razorpay.com",
+        "script-src 'self' https://checkout.razorpay.com https://*.razorpay.com https://cdnjs.cloudflare.com",
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-        "img-src 'self' data: https://*.supabase.co",
+        "img-src 'self' data: https://*",
         "font-src 'self' data: https://fonts.gstatic.com",
+        "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.razorpay.com https://*.razorpay.com",
+        "frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com https://*.razorpay.com",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "frame-ancestors 'none'"
       ].join('; ')
     );
     next();

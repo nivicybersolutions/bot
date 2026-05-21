@@ -362,11 +362,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw new Error("This account cannot sign in. Contact support.");
       }
 
-      const deviceId = await getHardwareId();
       const preRes = await fetch("/api/auth/pre-login-check", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: profileData.email, deviceId }),
+        body: JSON.stringify({ email: profileData.email }),
       });
       let preBody: { error?: string; message?: string } = {};
       try {

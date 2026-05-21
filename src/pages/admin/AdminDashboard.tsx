@@ -35,6 +35,28 @@ function formatPhoneDisplay(raw: string): string {
   return trimmed.startsWith('+') ? trimmed : `+${trimmed}`;
 }
 
+const SafeIdentityProofImage = ({ url }: { url: string }) => {
+  const [hasError, setHasError] = useState(false);
+  
+  if (hasError) {
+    return (
+      <div className="flex flex-col items-center gap-3 py-16 w-full">
+        <p className="text-[10px] font-black text-white/40 uppercase tracking-widest">Image Load Failed</p>
+        <a href={url} target="_blank" rel="noreferrer" className="px-6 py-2 bg-primary text-black text-[9px] font-black uppercase tracking-widest rounded-xl">Open Original</a>
+      </div>
+    );
+  }
+
+  return (
+    <img 
+      src={url} 
+      alt="Identity Proof" 
+      className="w-full max-h-[450px] object-contain p-2"
+      onError={() => setHasError(true)}
+    />
+  );
+};
+
 const CANONICAL_PENDING_PHONE = /^\+?[0-9]{10,15}$/;
 
 const initialStats = [
@@ -949,19 +971,7 @@ const AdminDashboard = () => {
                                       <div className="flex flex-col">
                                         <div className="relative min-h-[300px] flex items-center justify-center bg-black/40">
                                           {isImage ? (
-                                            <img 
-                                              src={url} 
-                                              alt="Identity Proof" 
-                                              className="w-full max-h-[450px] object-contain p-2"
-                                              onError={(e) => {
-                                                (e.target as HTMLImageElement).parentElement!.innerHTML = `
-                                                  <div class="flex flex-col items-center gap-3 py-16">
-                                                    <p class="text-[10px] font-black text-white/40 uppercase tracking-widest">Image Load Failed</p>
-                                                    <a href="${url}" target="_blank" rel="noreferrer" class="px-6 py-2 bg-primary text-black text-[9px] font-black uppercase tracking-widest rounded-xl">Open Original</a>
-                                                  </div>
-                                                `;
-                                              }}
-                                            />
+                                            <SafeIdentityProofImage url={url} />
                                           ) : (
                                             <iframe 
                                               key={url}
