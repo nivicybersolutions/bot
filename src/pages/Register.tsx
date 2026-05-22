@@ -171,9 +171,9 @@ const Register = () => {
               <div>
                 <label htmlFor="role" className="text-[11px] font-medium text-foreground mb-1 block ml-1">Clearance Role</label>
                 <select id="role" name="role" value={formData.role} onChange={handleInputChange} className="w-full bg-black/40 rounded-2xl px-4 py-3 text-xs text-foreground outline-none border border-white/5 focus:border-primary transition-all appearance-none cursor-pointer font-bold">
-                  <option value="student">Student / Academy</option>
-                  <option value="law_enforcement">Law Enforcement</option>
-                  <option value="digital_forensic">Digital Forensic Wing</option>
+                  <option value="student">L1 - Member</option>
+                  <option value="law_enforcement">L2 - Specialist</option>
+                  <option value="digital_forensic">L3 - Forensic</option>
                 </select>
               </div>
               <div>

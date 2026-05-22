@@ -11,6 +11,7 @@ import {
   DialogFooter
 } from "@/components/ui/dialog";
 import { supabase } from "@/lib/supabase";
+import { getRoleFromLevel } from "@/lib/utils";
 import { toast } from "sonner";
 import { motion } from "framer-motion";
 
@@ -298,7 +299,7 @@ const CreditManagement = () => {
                       <td className="px-6 py-4">
                         <div className="flex flex-col">
                           <span className="text-xs font-bold text-foreground">{u.full_name}</span>
-                          <span className="text-[10px] text-muted-foreground italic uppercase tracking-tighter">Level {u.level} • {u.role}</span>
+                          <span className="text-[10px] text-muted-foreground italic uppercase tracking-tighter">{getRoleFromLevel(u.level)}</span>
                         </div>
                       </td>
                       <td className="px-6 py-4">

@@ -31,3 +31,10 @@ export function hexToHsl(hex: string): string {
 
   return `${Math.round(h * 360)} ${Math.round(s * 100)}% ${Math.round(l * 100)}%`;
 }
+
+export function getRoleFromLevel(level: number | string | undefined): string {
+  const l = Number(level);
+  if (l === 3) return 'L3 - Forensic';
+  if (l === 2) return 'L2 - Specialist';
+  return 'L1 - Member';
+}

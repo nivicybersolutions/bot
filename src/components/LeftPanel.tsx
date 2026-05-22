@@ -53,7 +53,7 @@ export function LeftPanel() {
 
   const location = useLocation();
   const navigate = useNavigate();
-  const { user, profile, logout, isLoading: authLoading } = useAuth();
+  const { user, profile, logout, authLoading } = useAuth();
   const { hasAccess } = useAccessControl();
   const isAdminRoute = location.pathname.startsWith("/admin");
   const [dynamicUserNav, setDynamicUserNav] = useState<NavItem[]>(userNav);

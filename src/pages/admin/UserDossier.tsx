@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { supabase } from "@/lib/supabase";
+import { getRoleFromLevel } from "@/lib/utils";
 import { toast } from "sonner";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
@@ -40,10 +41,32 @@ interface SearchHistory {
 interface Transaction {
   id: string;
   amount: number;
-  type: 'credit' | 'debit';
+  type: 'credit' | 'debit' | 'admin_grant' | 'manual_debit';
   description: string;
   created_at: string;
 }
+
+const SafeIdentityProofImage = ({ url }: { url: string }) => {
+  const [hasError, setHasError] = useState(false);
+  
+  if (hasError) {
+    return (
+      <div className="flex flex-col items-center gap-3 py-16 w-full">
+        <p className="text-[10px] font-black text-white/40 uppercase tracking-widest">Image Load Failed</p>
+        <a href={url} target="_blank" rel="noreferrer" className="px-6 py-2 bg-primary text-black text-[9px] font-black uppercase tracking-widest rounded-xl">Open Original</a>
+      </div>
+    );
+  }
+
+  return (
+    <img 
+      src={url} 
+      alt="Verification document" 
+      className="w-full max-h-[500px] object-contain p-4 transition-all hover:scale-105"
+      onError={() => setHasError(true)}
+    />
+  );
+};
 
 const UserDossier = () => {
   const lastRefreshed = useAppRefresh();
@@ -209,7 +232,7 @@ const UserDossier = () => {
         ['Full Name', user.full_name],
         ['Email', user.email],
         ['Phone', user.phone],
-        ['Clearance Tier', `Level ${user.level}`],
+        ['Clearance Tier', getRoleFromLevel(user.level)],
         ['Current Status', user.status.toUpperCase()],
         ['Account Created', new Date(user.created_at).toLocaleDateString()],
         ['Total Intelligence Queries', stats.totalSearches.toString()],
@@ -325,7 +348,7 @@ const UserDossier = () => {
               </div>
             </div>
             <h3 className="text-lg font-black text-white uppercase">{user.full_name}</h3>
-            <p className="text-[10px] text-muted-foreground uppercase font-black tracking-widest mt-1">Verified Personnel</p>
+            <p className="text-[10px] text-primary uppercase font-black tracking-[0.2em] mt-1">{getRoleFromLevel(user.level)}</p>
           </div>
 
           <div className="space-y-4">
@@ -365,7 +388,7 @@ const UserDossier = () => {
                
                // For Google Drive, we want the "preview" link format for the iframe
                const previewUrl = isGoogleDrive 
-                 ? proofUrl.replace('/view', '/preview').replace('?usp=drivesdk', '')
+                 ? proofUrl.replace(/\/view.*$/, '/preview')
                  : hasOpenableUrl 
                    ? `https://docs.google.com/gview?url=${encodeURIComponent(proofUrl)}&embedded=true`
                    : '';
@@ -413,19 +436,7 @@ const UserDossier = () => {
                      </div>
                      <div className="relative min-h-[350px] bg-black/60 flex items-center justify-center overflow-hidden">
                        {isImage ? (
-                         <img 
-                           src={proofUrl} 
-                           alt="Verification document" 
-                           className="w-full max-h-[500px] object-contain p-4 transition-all hover:scale-105" 
-                           onError={(e) => {
-                             (e.target as HTMLImageElement).parentElement!.innerHTML = `
-                               <div class="flex flex-col items-center gap-3 py-16">
-                                 <p class="text-[10px] font-black text-white/40 uppercase tracking-widest">Image Load Failed</p>
-                                 <a href="${proofUrl}" target="_blank" rel="noreferrer" class="px-6 py-2 bg-primary text-black text-[9px] font-black uppercase tracking-widest rounded-xl">Open Original</a>
-                               </div>
-                             `;
-                           }}
-                         />
+                         <SafeIdentityProofImage url={proofUrl} />
                        ) : (
                          <iframe
                            key={proofUrl}

@@ -6,9 +6,9 @@ import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis, Cell, PieCha
 import { Skeleton } from "@/components/ui/skeleton";
 import { motion, AnimatePresence } from "framer-motion";
 import { supabase } from "@/lib/supabase";
+import { getRoleFromLevel } from "@/lib/utils";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
-import { parsePhoneNumberFromString } from "libphonenumber-js";
 
 export type PhoneChangeRequestStatus = "pending" | "approved" | "rejected";
 
@@ -28,15 +28,34 @@ export interface PhoneChangeRequest {
 function formatPhoneDisplay(raw: string): string {
   const trimmed = String(raw || "").trim();
   if (!trimmed) return "—";
-  try {
-    const withPlus = trimmed.startsWith("+") ? trimmed : `+${trimmed}`;
-    const p = parsePhoneNumberFromString(withPlus);
-    if (p?.isValid()) return p.formatInternational();
-  } catch {
-    /* fall through */
-  }
-  return trimmed;
+  // Manual formatter: +91 12345 67890 style or raw
+  const cleaned = trimmed.replace(/\D/g, '');
+  if (cleaned.length === 10) return `+91 ${cleaned.slice(0,5)} ${cleaned.slice(5)}`;
+  if (cleaned.length === 12 && cleaned.startsWith('91')) return `+91 ${cleaned.slice(2,7)} ${cleaned.slice(7)}`;
+  return trimmed.startsWith('+') ? trimmed : `+${trimmed}`;
 }
+
+const SafeIdentityProofImage = ({ url }: { url: string }) => {
+  const [hasError, setHasError] = useState(false);
+  
+  if (hasError) {
+    return (
+      <div className="flex flex-col items-center gap-3 py-16 w-full">
+        <p className="text-[10px] font-black text-white/40 uppercase tracking-widest">Image Load Failed</p>
+        <a href={url} target="_blank" rel="noreferrer" className="px-6 py-2 bg-primary text-black text-[9px] font-black uppercase tracking-widest rounded-xl">Open Original</a>
+      </div>
+    );
+  }
+
+  return (
+    <img 
+      src={url} 
+      alt="Identity Proof" 
+      className="w-full max-h-[450px] object-contain p-2"
+      onError={() => setHasError(true)}
+    />
+  );
+};
 
 const CANONICAL_PENDING_PHONE = /^\+?[0-9]{10,15}$/;
 
@@ -253,9 +272,9 @@ const AdminDashboard = () => {
 
       // Real User Level Distribution
       const levels: Record<string, { name: string; color: string; count: number }> = {
-        '1': { name: 'Field Agent (L1)', color: '#6c63ff', count: 0 },
-        '2': { name: 'Special Officer (L2)', color: '#B0E4CC', count: 0 },
-        '3': { name: 'Master Admin (L3)', color: '#f59e0b', count: 0 }
+        '1': { name: 'L1 - Member', color: '#6c63ff', count: 0 },
+        '2': { name: 'L2 - Specialist', color: '#B0E4CC', count: 0 },
+        '3': { name: 'L3 - Forensic', color: '#f59e0b', count: 0 }
       };
       levelData?.forEach(p => {
         const lvl = String(p.level || 1);
@@ -445,7 +464,7 @@ const AdminDashboard = () => {
                     <div className="space-y-2">
                       <p className="text-sm md:text-base font-black text-foreground uppercase tracking-widest leading-none">{profile?.full_name || "Master Admin"}</p>
                       <div className="flex flex-wrap items-center gap-2 md:gap-4">
-                        <span className="text-[8px] md:text-[10px] font-black text-primary uppercase tracking-[0.2em] px-2 md:px-3 py-1 rounded-full bg-primary/10 border border-primary/20 whitespace-nowrap">L3 • Master Admin</span>
+                        <span className="text-[8px] md:text-[10px] font-black text-primary uppercase tracking-[0.2em] px-2 md:px-3 py-1 rounded-full bg-primary/10 border border-primary/20 whitespace-nowrap">{profile?.is_admin ? `Admin + ${getRoleFromLevel(profile?.level)}` : getRoleFromLevel(profile?.level)}</span>
                         <div className="flex items-center gap-1.5">
                            <div className="w-1 h-1 rounded-full bg-primary/40" />
                            <span className="text-[8px] md:text-[10px] text-muted-foreground font-black uppercase tracking-widest">{profile?.phone || "No phone set"}</span>
@@ -591,7 +610,7 @@ const AdminDashboard = () => {
                          <Phone className="w-3 h-3" /> Phone number change requests
                        </p>
                        {phoneChangeQueue.map((req, index) => {
-                         const agent = req.profiles as { full_name?: string; email?: string; phone?: string } | null;
+                         const agent = (Array.isArray(req.profiles) ? req.profiles[0] : req.profiles) as { full_name?: string; email?: string; phone?: string } | null;
                          return (
                            <motion.div
                              key={req.id}
@@ -681,7 +700,7 @@ const AdminDashboard = () => {
                        <div className="flex-1 min-w-0">
                          <p className="text-xs font-black text-foreground truncate uppercase tracking-tight">{u.full_name}</p>
                          <p className="text-[10px] text-muted-foreground uppercase font-black tracking-tighter mt-1 opacity-60">
-                           {u.role === 'student' ? `STUDENT • NCS: ${u.ncs_id || 'Missing'}` : `${u.role?.toUpperCase() || 'FIELD UNIT'} • TID: ${u.id?.slice(0,8) || 'N/A'}`}
+                           {getRoleFromLevel(u.level)} • {u.role === 'student' ? `NCS: ${u.ncs_id || 'Missing'}` : `TID: ${u.id?.slice(0,8) || 'N/A'}`}
                          </p>
                        </div>
                        <div className="flex gap-2">
@@ -910,7 +929,7 @@ const AdminDashboard = () => {
                         <label className="text-[9px] font-black text-muted-foreground uppercase tracking-widest flex items-center gap-2">
                           <Activity className="w-3 h-3" /> Operating Role
                         </label>
-                        <p className="text-sm font-black text-primary uppercase">{selectedUser.role?.replace('_', ' ') || 'Subject'}</p>
+                        <p className="text-sm font-black text-primary uppercase">{getRoleFromLevel(selectedUser.level)}</p>
                       </div>
                       <div className="space-y-1.5 p-4 rounded-2xl bg-white/5 border border-white/5 group hover:border-primary/20 transition-all col-span-2">
                         <label className="text-[9px] font-black text-muted-foreground uppercase tracking-widest flex items-center gap-2">
@@ -945,26 +964,14 @@ const AdminDashboard = () => {
                                     
                                     // For Google Drive, we want the "preview" link format for the iframe
                                     const previewUrl = isGoogleDrive 
-                                      ? url.replace('/view', '/preview').replace('?usp=drivesdk', '')
+                                      ? url.replace(/\/view.*$/, '/preview')
                                       : `https://docs.google.com/gview?url=${encodeURIComponent(url)}&embedded=true`;
                                     
                                     return (
                                       <div className="flex flex-col">
                                         <div className="relative min-h-[300px] flex items-center justify-center bg-black/40">
                                           {isImage ? (
-                                            <img 
-                                              src={url} 
-                                              alt="Identity Proof" 
-                                              className="w-full max-h-[450px] object-contain p-2"
-                                              onError={(e) => {
-                                                (e.target as HTMLImageElement).parentElement!.innerHTML = `
-                                                  <div class="flex flex-col items-center gap-3 py-16">
-                                                    <p class="text-[10px] font-black text-white/40 uppercase tracking-widest">Image Load Failed</p>
-                                                    <a href="${url}" target="_blank" rel="noreferrer" class="px-6 py-2 bg-primary text-black text-[9px] font-black uppercase tracking-widest rounded-xl">Open Original</a>
-                                                  </div>
-                                                `;
-                                              }}
-                                            />
+                                            <SafeIdentityProofImage url={url} />
                                           ) : (
                                             <iframe 
                                               key={url}

@@ -103,49 +103,17 @@
   }
 
   .dashboard-bg {
-    background: linear-gradient(135deg, var(--color-1), var(--color-2), var(--color-3));
-    background-size: 400% 400%;
-    animation: gradientBG 15s ease infinite;
+    background: #000000;
     position: relative;
     z-index: 0;
   }
   
   .dashboard-bg::before {
-    content: '';
-    position: absolute;
-    top: -20%;
-    left: -10%;
-    width: 50vw;
-    height: 50vw;
-    background: radial-gradient(circle, rgba(182, 230, 206, 0.15) 0%, transparent 60%);
-    z-index: -1;
-    border-radius: 50%;
-    animation: floatGlow 20s ease-in-out infinite;
+    display: none;
   }
   
   .dashboard-bg::after {
-    content: '';
-    position: absolute;
-    bottom: -20%;
-    right: -10%;
-    width: 60vw;
-    height: 60vw;
-    background: radial-gradient(circle, rgba(74, 140, 118, 0.2) 0%, transparent 60%);
-    z-index: -1;
-    border-radius: 50%;
-    animation: floatGlow 25s ease-in-out infinite reverse;
-  }
-
-  @keyframes floatGlow {
-    0% { transform: translate(0, 0) scale(1); }
-    50% { transform: translate(5%, 10%) scale(1.1); }
-    100% { transform: translate(0, 0) scale(1); }
-  }
-
-  @keyframes gradientBG {
-    0% { background-position: 0% 50%; }
-    50% { background-position: 100% 50%; }
-    100% { background-position: 0% 50%; }
+    display: none;
   }
 
   .glass-panel {
@@ -243,24 +211,15 @@
   }
 
   .animate-pulse-slow {
-    animation: pulse-slow 4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    /* Stable - no animation */
   }
 
   .animate-neural-scan {
-    animation: neural-scan 3s linear infinite;
+    /* Stable - no animation */
   }
 
   .scanline-active::after {
-    content: "";
-    position: absolute;
-    left: 0;
-    width: 100%;
-    height: 2px;
-    background: linear-gradient(90deg, transparent, var(--primary), transparent);
-    box-shadow: 0 0 15px var(--primary);
-    animation: dossier-scan 4s linear infinite;
-    z-index: 10;
-    pointer-events: none;
+    display: none;
   }
 
   .grid-pattern {
