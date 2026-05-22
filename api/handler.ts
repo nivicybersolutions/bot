@@ -1011,12 +1011,12 @@ async function handleRejectUser(req: VercelRequest, res: VercelResponse) {
 
 async function getAdminFromToken(supabaseAdmin: any, token?: string) {
   if (!token) return null;
-  const { data: authUser, error: authErr } = await supabaseAdmin.auth.getUser(token);
-  if (authErr || !authUser?.id) return null;
+  const { data: { user }, error: authErr } = await supabaseAdmin.auth.getUser(token);
+  if (authErr || !user?.id) return null;
   const { data: adminRow } = await supabaseAdmin
     .from('admins')
     .select('id, full_name')
-    .eq('id', authUser.id)
+    .eq('id', user.id)
     .maybeSingle();
   if (adminRow?.id) return adminRow;
 
@@ -1024,7 +1024,7 @@ async function getAdminFromToken(supabaseAdmin: any, token?: string) {
   const { data: profileRow } = await supabaseAdmin
     .from('profiles')
     .select('id, full_name, is_admin')
-    .eq('id', authUser.id)
+    .eq('id', user.id)
     .maybeSingle();
   if (profileRow?.id && profileRow?.is_admin === true) {
     return { id: profileRow.id, full_name: profileRow.full_name };

@@ -96,11 +96,13 @@ export function encryptSecret(text, secretKey) {
 }
 
 export function decryptSecret(encryptedData, secretKey) {
-  const key = getEncryptionKey(secretKey);
+  if (!encryptedData) return '';
   const parts = encryptedData.split(':');
   if (parts.length !== 3) {
-    throw new Error('Malformed encrypted secret payload');
+    // Graceful fallback for legacy unencrypted secrets
+    return encryptedData;
   }
+  const key = getEncryptionKey(secretKey);
   const iv = Buffer.from(parts[0], 'hex');
   const authTag = Buffer.from(parts[1], 'hex');
   const encryptedText = parts[2];

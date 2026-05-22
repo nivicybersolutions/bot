@@ -1,5 +1,6 @@
 import { useAppRefresh } from '@/hooks/useAppRefresh';
 import { useState, useEffect, useRef } from "react";
+import { TurnstileCaptcha, TurnstileCaptchaHandle } from "@/components/security/TurnstileCaptcha";
 import { useNavigate, Link } from "react-router-dom";
 import { Mail, Lock, Eye, EyeOff, RefreshCcw, User, Phone, Briefcase, GraduationCap, Shield, Upload, CheckCircle2, ArrowRight, ArrowLeft, Gift, QrCode, Copy, Download, Check } from "lucide-react";
 import { motion, AnimatePresence, useMotionValue, useTransform, useSpring } from "framer-motion";
@@ -41,6 +42,8 @@ const Login = () => {
     completeMfaHandshake
   } = useAuth();
   const loginFormRef = useRef<HTMLFormElement>(null);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const captchaRef = useRef<TurnstileCaptchaHandle>(null);
 
   // Shared States
   const [email, setEmail] = useState("");
@@ -245,16 +248,22 @@ const Login = () => {
       return;
     }
 
+    if (!captchaToken) {
+      toast.error("Please complete the security check.");
+      return;
+    }
+
     const toastId = toast.loading("Initiating identity handshake...");
 
     try {
-      await login(email, password);
+      await login(email, password, captchaToken);
       // AuthContext handles the state transitions
       toast.success("Identity Verified. Security Code Required.", { id: toastId });
     } catch (error: any) {
       console.error("[LOGIN_ERROR]", error.message);
       setCredentialError(error.message);
       toast.error(error.message || "Credential Handshake Failed", { id: toastId });
+      captchaRef.current?.reset();
     }
   };
 
@@ -615,6 +624,16 @@ const Login = () => {
                         </button>
                       </div>
                     </div>
+                    
+                    {/* Cloudflare Turnstile CAPTCHA */}
+                    <div className="flex justify-center py-2 min-h-[65px]">
+                      <TurnstileCaptcha
+                        ref={captchaRef}
+                        onToken={setCaptchaToken}
+                        theme="dark"
+                      />
+                    </div>
+
                     {credentialError && (
                       <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-center">
                         <p className="text-[10px] text-red-500 font-bold uppercase tracking-widest">{credentialError}</p>
