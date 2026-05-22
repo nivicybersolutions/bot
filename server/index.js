@@ -18,12 +18,21 @@ import {
   signDeviceToken, 
   verifyDeviceToken, 
   generateRecoveryCodes, 
-  hashRecoveryCode 
+  hashRecoveryCode,
+  base32Encode
 } from './security.js';
 
 // Load .env.local if not in production
 const __dirname = dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: resolve(__dirname, '..', '.env') });
+
+// Global Exception Handlers for Diagnostics
+process.on('uncaughtException', (err) => {
+  console.error('[CRITICAL] Uncaught Exception:', err);
+});
+process.on('unhandledRejection', (reason, promise) => {
+  console.error('[CRITICAL] Unhandled Rejection at:', promise, 'reason:', reason);
+});
 
 // PROTCOL HARDENING: Required Security Constants
 const PII_HASH_KEY = process.env.PII_HASH_KEY;
@@ -1871,130 +1880,412 @@ app.get('/api/admin/system-logs', async (req, res) => {
   }
 });
 
+function parseCookies(cookieHeader) {
+  const list = {};
+  if (!cookieHeader) return list;
+  cookieHeader.split(';').forEach((cookie) => {
+    const parts = cookie.split('=');
+    const key = parts[0].trim();
+    if (key) {
+      list[key] = decodeURIComponent((parts[1] || '').trim());
+    }
+  });
+  return list;
+}
+
+function serializeCookie(name, val, options = {}) {
+  let enc = encodeURIComponent(val);
+  let parts = [`${name}=${enc}`];
+  if (options.maxAge != null) {
+    parts.push(`Max-Age=${options.maxAge}`);
+  }
+  if (options.path) parts.push(`Path=${options.path}`);
+  if (options.httpOnly) parts.push('HttpOnly');
+  if (options.secure) parts.push('Secure');
+  if (options.sameSite) parts.push(`SameSite=${options.sameSite}`);
+  return parts.join('; ');
+}
+
 // ─── AUTH PROTOCOL: PRE-LOGIN HARDWARE CHECK ──────────────────────
 app.post('/api/auth/pre-login-check', async (req, res) => {
-  const emailInput = String(req.body.email || '').trim();
-  const deviceIdInput = req.body.deviceId;
+  const emailInput = req.body.email?.trim();
+  const fingerprintInput = req.body.fingerprint || req.body.deviceId; // Accept both for robustness
 
-  if (!emailInput) {
-    return res.status(400).json({ error: 'Email required', message: 'Email required' });
-  }
+  if (!emailInput) return res.status(400).json({ error: "Email required" });
 
   try {
-    const [{ data: profileRows, error: pErr }, { data: adminRows, error: aErr }] = await Promise.all([
+    // PHASE 1: Verify Identity (ilike for case-insensitive resilience)
+    const [{ data: profile, error: pErr }, { data: adminRecord, error: aErr }] = await Promise.all([
       supabaseAdmin.from('profiles').select('id, is_admin, status, full_name').ilike('email', emailInput),
       supabaseAdmin.from('admins').select('id, full_name').ilike('email', emailInput)
     ]);
-
+    
     if (pErr || aErr) {
-      console.error('[SERVER] Pre-login DB error:', pErr || aErr);
-      return res.status(500).json({
-        error: 'DB_HANDSHAKE_FAILED',
-        message: (pErr || aErr).message || 'Database query failed'
-      });
+       console.error("[AUTH_FAULT] DB Query Error:", pErr || aErr);
+       return res.status(500).json({ error: "DB_HANDSHAKE_FAILED", message: "Mainframe query aborted by database driver." });
     }
+    
+    const profileData = profile?.[0];
+    const adminData = adminRecord?.[0];
 
-    const profileData = profileRows?.[0];
-    const adminData = adminRows?.[0];
-
+    console.log(`[AUTH_HANDSHAKE] Querying: ${emailInput}`);
+    
     if (!profileData && !adminData) {
-      const { data: pending } = await supabaseAdmin
-        .from('pending_registrations')
-        .select('id')
-        .ilike('email', emailInput)
-        .maybeSingle();
-
+      // Check if it's a pending registration
+      const { data: pending } = await supabaseAdmin.from('pending_registrations').select('id').ilike('email', emailInput).maybeSingle();
+      
       if (pending) {
         return res.status(403).json({
-          error: 'IDENTITY_PENDING_APPROVAL',
-          message: 'Identity Verification Required. Central Command is reviewing your credentials.'
+          error: "IDENTITY_PENDING_APPROVAL",
+          message: "Identity Verification Required. Central Command is reviewing your credentials."
         });
       }
 
-      return res.status(404).json({
-        error: 'IDENT_NOT_FOUND',
-        message: 'Identity not recognized. Please ensure you have completed registration.'
+      return res.status(404).json({ 
+        error: "IDENT_NOT_FOUND", 
+        message: "Identity not recognized by Central Command. Please ensure you have completed the registration protocol."
       });
     }
+    
+    // Admins bypass hardware checks
+    if (adminData || profileData?.is_admin) return res.status(200).json({ success: true });
 
-    if (adminData || profileData?.is_admin) {
-      return res.status(200).json({ success: true });
+    // Check profile status
+    if (profileData?.status !== 'active') {
+       return res.status(403).json({
+          error: "IDENTITY_INACTIVE",
+          message: `Access Denied: Your account status is '${profileData?.status}'. Contact admin.`
+       });
     }
 
-    if (profileData.status !== 'active') {
-      return res.status(403).json({
-        error: 'IDENTITY_INACTIVE',
-        message: `Access Denied: Your account status is '${profileData.status}'. Contact admin.`
-      });
-    }
+    const targetId = profileData?.id;
+    if (!targetId) throw new Error("CRITICAL_MAPPING_FAILURE");
 
-    const targetId = profileData.id;
-    if (!targetId) {
-      return res.status(500).json({ error: 'CRITICAL_MAPPING_FAILURE', message: 'Profile mapping failed' });
-    }
-
-    if (!deviceIdInput || String(deviceIdInput).trim() === '') {
+    if (!fingerprintInput || String(fingerprintInput).trim() === '') {
       return res.status(400).json({
-        error: 'DEVICE_REQUIRED',
-        message: 'Hardware identity is required for this account.'
+        error: "DEVICE_REQUIRED",
+        message: "Hardware identity is required for this account."
       });
     }
 
-    const { data: deviceRecord, error: devError } = await supabaseAdmin
-      .from('devices')
-      .select('*')
-      .eq('user_id', targetId)
-      .maybeSingle();
-
+    // Query devices to verify bindings
+    const { data: devices, error: devError } = await supabaseAdmin.from('devices').select('*').eq('user_id', targetId);
+    
     if (devError) throw devError;
 
-    if (!deviceRecord) {
-      await supabaseAdmin.from('devices').insert({
-        user_id: targetId,
-        mac_address: deviceIdInput,
-        device_name: 'Primary Node',
-        status: 'active'
-      });
-      return res.status(200).json({ success: true, message: 'Hardware Verified (New Node Bound)' });
+    // First login check
+    if (!devices || devices.length === 0) {
+      return res.status(200).json({ success: true, message: "First login allowed. Device registration pending enrollment." });
     }
 
-    if (deviceRecord.status === 'blocked') {
-      return res.status(403).json({
-        error: 'HARDWARE_BLOCKED',
-        message: 'This node has been blacklisted for security violations.'
-      });
+    // Check blocked status
+    const activeOrBlockedDevices = devices || [];
+    const currentDeviceRecord = activeOrBlockedDevices.find(d => d.fingerprint_hash === fingerprintInput);
+    if (currentDeviceRecord && currentDeviceRecord.trusted === false) {
+      return res.status(403).json({ error: "HARDWARE_BLOCKED", message: "This node has been blacklisted for security violations." });
     }
 
-    const isLegacyNode = deviceRecord.mac_address === 'SERVER_NODE';
-    const isNewWebNode =
-      String(deviceIdInput).startsWith('WEB_NODE_') || String(deviceIdInput).startsWith('WEB_HW_');
-    if (isLegacyNode && isNewWebNode) {
-      await supabaseAdmin.from('devices').update({ mac_address: deviceIdInput }).eq('id', deviceRecord.id);
-      return res.status(200).json({ success: true, message: 'Web Identity Upgraded' });
-    }
+    // Parse and verify cookie
+    const cookies = parseCookies(req.headers.cookie);
+    const deviceToken = cookies['device_token'];
+    const secretKey = process.env.SUPABASE_SERVICE_ROLE_KEY || 'fallback-secret-key-32-chars-long!!!';
 
-    if (deviceRecord.mac_address !== deviceIdInput) {
-      const isStoredWeb =
-        String(deviceRecord.mac_address).startsWith('WEB_NODE_') ||
-        String(deviceRecord.mac_address).startsWith('WEB_HW_');
-      const isIncomingWeb =
-        String(deviceIdInput).startsWith('WEB_NODE_') || String(deviceIdInput).startsWith('WEB_HW_');
-      if (isStoredWeb && isIncomingWeb) {
-        await supabaseAdmin.from('devices').update({ mac_address: deviceIdInput }).eq('id', deviceRecord.id);
-        return res.status(200).json({ success: true, message: 'Web hardware fingerprint upgraded' });
+    if (deviceToken) {
+      const payload = verifyDeviceToken(deviceToken, secretKey);
+      if (payload && payload.userId === targetId && payload.fingerprint === fingerprintInput) {
+        // Ensure it matches a registered, trusted record in DB
+        const isRegistered = activeOrBlockedDevices.some(d => d.fingerprint_hash === fingerprintInput && d.trusted !== false);
+        if (isRegistered) {
+          return res.status(200).json({ success: true });
+        }
       }
-      return res.status(401).json({
-        error: 'NODE_MISMATCH',
-        message: 'HARDWARE_VIOLATION: Access attempted from an unregistered node.',
-        registered_node: deviceRecord.mac_address,
-        current_node: deviceIdInput
-      });
     }
+
+    return res.status(401).json({ 
+      error: "NODE_MISMATCH", 
+      message: "HARDWARE_VIOLATION: Access attempted from an unregistered node.",
+      registered_node: activeOrBlockedDevices.map(d => d.fingerprint_hash).join(', '),
+      current_node: fingerprintInput
+    });
+  } catch (err) { 
+    console.error("[AUTH] Pre-Login Check Error:", err.message);
+    return res.status(500).json({ error: "SYSTEM_FAULT", message: err.message }); 
+  }
+});
+
+app.post('/api/auth/login-phase2', async (req, res) => {
+  const emailInput = req.body.email?.trim();
+  const password = req.body.password;
+
+  if (!emailInput || !password) {
+    return res.status(400).json({ error: "Email and password required" });
+  }
+
+  try {
+    console.log(`[AUTH_PHASE2] Executing server-side signInWithPassword for: ${emailInput}`);
+    const { data, error } = await supabaseAdmin.auth.signInWithPassword({
+      email: emailInput,
+      password: password
+    });
+
+    if (error) {
+      console.error(`[AUTH_PHASE2] signInWithPassword error:`, error.message);
+      return res.status(400).json({ error: error.message });
+    }
+
+    return res.status(200).json({
+      success: true,
+      session: data.session
+    });
+  } catch (err) {
+    console.error("[AUTH_PHASE2] Server login error:", err.message);
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─── AUTH PROTOCOL: TOTP SETUP ────────────────────────────────────
+app.post('/api/auth/totp/setup', async (req, res) => {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  const token = authHeader.split(' ')[1];
+
+  try {
+    const { data: { user } } = await supabaseAdmin.auth.getUser(token);
+    if (!user || !user.email) return res.status(401).json({ error: 'Unauthorized' });
+
+    const secretBuffer = crypto.randomBytes(20);
+    const secretBase32 = base32Encode(secretBuffer);
+
+    const secretKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+    const encryptedSecret = encryptSecret(secretBase32, secretKey);
+
+    const { error: updateErr } = await supabaseAdmin
+      .from('profiles')
+      .update({
+        totp_secret: encryptedSecret,
+        mfa_enabled: false,
+        mfa_migration_completed: false
+      })
+      .eq('id', user.id);
+
+    if (updateErr) throw updateErr;
+
+    const otpauthUrl = `otpauth://totp/Chitragupta:${encodeURIComponent(user.email)}?secret=${secretBase32}&issuer=Chitragupta`;
+    const qrCodeDataUrl = await QRCode.toDataURL(otpauthUrl);
+
+    return res.status(200).json({
+      success: true,
+      qrcode: qrCodeDataUrl,
+      secret: secretBase32
+    });
+  } catch (err) {
+    console.error('[TOTP] Setup error:', err.message);
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─── AUTH PROTOCOL: TOTP VERIFY ──────────────────────────────────
+app.post('/api/auth/totp/verify', async (req, res) => {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  const token = authHeader.split(' ')[1];
+  const { code, fingerprint } = req.body;
+
+  if (!code || !fingerprint) return res.status(400).json({ error: 'Verification code and fingerprint required' });
+
+  try {
+    const { data: { user } } = await supabaseAdmin.auth.getUser(token);
+    if (!user) return res.status(401).json({ error: 'Unauthorized' });
+
+    const { data: profile, error: pErr } = await supabaseAdmin
+      .from('profiles')
+      .select('totp_secret')
+      .eq('id', user.id)
+      .single();
+
+    if (pErr || !profile?.totp_secret) {
+      return res.status(400).json({ error: 'TOTP setup not initialized' });
+    }
+
+    const secretKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+    const secretBase32 = decryptSecret(profile.totp_secret, secretKey);
+
+    const isValid = verifyTOTP(code, secretBase32);
+    if (!isValid) {
+      return res.status(400).json({ error: 'Invalid verification code' });
+    }
+
+    const plainRecoveryCodes = generateRecoveryCodes();
+    const hashedRecoveryCodes = plainRecoveryCodes.map(hashRecoveryCode);
+
+    const { error: updateErr } = await supabaseAdmin
+      .from('profiles')
+      .update({
+        mfa_enabled: true,
+        mfa_migration_completed: true,
+        legacy_otp_enabled: false,
+        pending_mfa: false,
+        recovery_codes: hashedRecoveryCodes
+      })
+      .eq('id', user.id);
+
+    if (updateErr) throw updateErr;
+
+    const devicePayload = { userId: user.id, fingerprint, timestamp: Date.now() };
+    const deviceToken = signDeviceToken(devicePayload, secretKey);
+
+    const userAgent = req.headers['user-agent'] || '';
+    const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').split(',')[0].trim();
+
+    const { error: devErr } = await supabaseAdmin
+      .from('devices')
+      .insert({
+        user_id: user.id,
+        fingerprint_hash: fingerprint,
+        device_token: deviceToken,
+        browser: userAgent.slice(0, 100),
+        os: 'Browser Node',
+        ip_address: ip,
+        trusted: true
+      });
+
+    if (devErr) {
+      console.error('[TOTP] Failed to insert device:', devErr.message);
+    }
+
+    const cookieStr = serializeCookie('device_token', deviceToken, {
+      httpOnly: true,
+      secure: true,
+      sameSite: 'Strict',
+      maxAge: 31536000,
+      path: '/'
+    });
+    res.setHeader('Set-Cookie', cookieStr);
+
+    return res.status(200).json({
+      success: true,
+      recoveryCodes: plainRecoveryCodes
+    });
+  } catch (err) {
+    console.error('[TOTP] Verify error:', err.message);
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─── AUTH PROTOCOL: TOTP LOGIN ────────────────────────────────────
+app.post('/api/auth/totp/login', async (req, res) => {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  const token = authHeader.split(' ')[1];
+  const { code, fingerprint } = req.body;
+
+  if (!code || !fingerprint) return res.status(400).json({ error: 'Verification code and fingerprint required' });
+
+  try {
+    const { data: { user } } = await supabaseAdmin.auth.getUser(token);
+    if (!user) return res.status(401).json({ error: 'Unauthorized' });
+
+    const { data: profile, error: pErr } = await supabaseAdmin
+      .from('profiles')
+      .select('totp_secret, recovery_codes')
+      .eq('id', user.id)
+      .single();
+
+    if (pErr) throw pErr;
+
+    let isCodeValid = false;
+    let updatedRecoveryCodes = null;
+
+    const secretKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+
+    if (profile?.totp_secret) {
+      const secretBase32 = decryptSecret(profile.totp_secret, secretKey);
+      isCodeValid = verifyTOTP(code, secretBase32);
+    }
+
+    if (!isCodeValid && profile?.recovery_codes) {
+      const recoveryCodesList = Array.isArray(profile.recovery_codes) ? profile.recovery_codes : [];
+      const hashedInput = hashRecoveryCode(code);
+      const matchedIndex = recoveryCodesList.indexOf(hashedInput);
+      if (matchedIndex !== -1) {
+        isCodeValid = true;
+        updatedRecoveryCodes = [...recoveryCodesList];
+        updatedRecoveryCodes.splice(matchedIndex, 1);
+      }
+    }
+
+    if (!isCodeValid) {
+      return res.status(400).json({ error: 'Invalid verification code or recovery code' });
+    }
+
+    const updateData = { pending_mfa: false };
+    if (updatedRecoveryCodes !== null) {
+      updateData.recovery_codes = updatedRecoveryCodes;
+    }
+
+    const { error: updateErr } = await supabaseAdmin
+      .from('profiles')
+      .update(updateData)
+      .eq('id', user.id);
+
+    if (updateErr) throw updateErr;
+
+    const devicePayload = { userId: user.id, fingerprint, timestamp: Date.now() };
+    const deviceToken = signDeviceToken(devicePayload, secretKey);
+
+    const userAgent = req.headers['user-agent'] || '';
+    const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').split(',')[0].trim();
+
+    const { data: existingDevices } = await supabaseAdmin
+      .from('devices')
+      .select('id')
+      .eq('user_id', user.id)
+      .eq('fingerprint_hash', fingerprint);
+
+    if (existingDevices && existingDevices.length > 0) {
+      await supabaseAdmin
+        .from('devices')
+        .update({
+          device_token: deviceToken,
+          last_seen: new Date().toISOString(),
+          ip_address: ip,
+          browser: userAgent.slice(0, 100)
+        })
+        .eq('user_id', user.id)
+        .eq('fingerprint_hash', fingerprint);
+    } else {
+      await supabaseAdmin
+        .from('devices')
+        .insert({
+          user_id: user.id,
+          fingerprint_hash: fingerprint,
+          device_token: deviceToken,
+          browser: userAgent.slice(0, 100),
+          os: 'Browser Node',
+          ip_address: ip,
+          trusted: true
+        });
+    }
+
+    const cookieStr = serializeCookie('device_token', deviceToken, {
+      httpOnly: true,
+      secure: true,
+      sameSite: 'Strict',
+      maxAge: 31536000,
+      path: '/'
+    });
+    res.setHeader('Set-Cookie', cookieStr);
 
     return res.status(200).json({ success: true });
   } catch (err) {
-    console.error('[SERVER] Pre-login check error:', err.message);
-    return res.status(500).json({ error: 'SYSTEM_FAULT', message: err.message });
+    console.error('[TOTP] Login verify error:', err.message);
+    return res.status(500).json({ error: err.message });
   }
 });
 

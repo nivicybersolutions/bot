@@ -1,7 +1,7 @@
 import { useAppRefresh } from '@/hooks/useAppRefresh';
 import { useState, useEffect, useRef } from "react";
 import { useNavigate, Link } from "react-router-dom";
-import { Mail, Lock, Eye, EyeOff, RefreshCcw, User, Phone, Briefcase, GraduationCap, Shield, Upload, CheckCircle2, ArrowRight, ArrowLeft, Gift } from "lucide-react";
+import { Mail, Lock, Eye, EyeOff, RefreshCcw, User, Phone, Briefcase, GraduationCap, Shield, Upload, CheckCircle2, ArrowRight, ArrowLeft, Gift, QrCode, Copy, Download, Check } from "lucide-react";
 import { motion, AnimatePresence, useMotionValue, useTransform, useSpring } from "framer-motion";
 import { useAuth, UserRole } from "@/contexts/AuthContext";
 import { toast } from "sonner";
@@ -33,7 +33,12 @@ const Login = () => {
     error: authError,
     abortHandshake,
     verifyOtp,
-    pendingMfa
+    pendingMfa,
+    verifyTotpSetup,
+    loginWithTotp,
+    totpSetupData,
+    initiateTotpSetup,
+    completeMfaHandshake
   } = useAuth();
   const loginFormRef = useRef<HTMLFormElement>(null);
 
@@ -60,6 +65,13 @@ const Login = () => {
   const [loginError, setLoginError] = useState<{ title: string; message: string } | null>(null);
   const [hasAcceptedTerms, setHasAcceptedTerms] = useState(false);
   const [referralCode, setReferralCode] = useState("");
+
+  // Progressive MFA Wizard States
+  const [mfaWizardStep, setMfaWizardStep] = useState<"qr" | "verify" | "recovery" | "confirm">("qr");
+  const [mfaCode, setMfaCode] = useState("");
+  const [mfaRecoveryCodes, setMfaRecoveryCodes] = useState<string[]>([]);
+  const [copiedRecovery, setCopiedRecovery] = useState(false);
+  const [downloadedRecovery, setDownloadedRecovery] = useState(false);
   const [referralValidation, setReferralValidation] = useState<{ valid: boolean; referrer_name?: string; checked: boolean } | null>(null);
   const [isValidatingReferral, setIsValidatingReferral] = useState(false);
 
@@ -90,6 +102,27 @@ const Login = () => {
       if (stored) setReferralCode(stored);
     }
   }, [lastRefreshed]);
+
+  // Trigger TOTP setup when transitioning to mfa_setup step
+  useEffect(() => {
+    if (authStep === 'mfa_setup' && !totpSetupData && !stepLoading) {
+      console.log("[AUTH_TRACE] Login - Triggering TOTP setup initiation.");
+      initiateTotpSetup().catch((err) => {
+        console.error("Failed to initiate TOTP setup:", err);
+      });
+    }
+  }, [authStep, totpSetupData]);
+
+  // Reset wizard states when authStep transitions to mfa_setup
+  useEffect(() => {
+    if (authStep === 'mfa_setup') {
+      setMfaWizardStep("qr");
+      setMfaCode("");
+      setMfaRecoveryCodes([]);
+      setCopiedRecovery(false);
+      setDownloadedRecovery(false);
+    }
+  }, [authStep]);
 
   // Entering registration always starts at step 1 (avoids empty UI if step was 0 from BACK on step 1).
   useEffect(() => {
@@ -268,6 +301,74 @@ const Login = () => {
       // Managed by AuthContext
 
     }
+  };
+
+  const handleTotpLoginSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (lockoutTime && Date.now() < lockoutTime) return;
+    if (otp.length < 6) return toast.error("Enter 6-digit Authenticator code.");
+    
+    setOtpError(null);
+    const toastId = toast.loading("Verifying security token...");
+
+    try {
+      await loginWithTotp(otp);
+      toast.success("Mainframe Connected.", { id: toastId });
+      setOtp("");
+    } catch (error: any) {
+      console.error("[AUTH] TOTP Handshake Failure:", error);
+      const isRateLimited = error?.message?.toLowerCase().includes('too many') || error?.status === 429;
+      
+      setWrongAttempts(prev => {
+        const newAttempts = prev + 1;
+        if (isRateLimited || newAttempts >= 3) {
+          setLockoutTime(Date.now() + 5 * 60 * 1000);
+          setOtpError("Account locked. Try again in 5 minutes.");
+        } else {
+          setOtpError("Invalid code. Please retry.");
+        }
+        return newAttempts;
+      });
+      
+      toast.error(error?.message || "Invalid Authenticator Code", { id: toastId });
+    }
+  };
+
+  const handleVerifySetupSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (mfaCode.length < 6) return toast.error("Enter the 6-digit verification code.");
+    
+    const toastId = toast.loading("Verifying authentication pairing...");
+    try {
+      const recoveryCodes = await verifyTotpSetup(mfaCode);
+      setMfaRecoveryCodes(recoveryCodes);
+      toast.success("Device paired successfully.", { id: toastId });
+      setMfaWizardStep("recovery");
+    } catch (err: any) {
+      toast.error(err.message || "Pairing code verification failed.", { id: toastId });
+    }
+  };
+
+  const handleCopyCodes = () => {
+    const codeStr = mfaRecoveryCodes.join("\n");
+    navigator.clipboard.writeText(codeStr);
+    setCopiedRecovery(true);
+    toast.success("Emergency codes copied to clipboard.");
+  };
+
+  const handleDownloadCodes = () => {
+    const codeStr = `CYBER CHITRAGUPTA EMERGENCY RECOVERY CODES\n==========================================\n\nSave these codes securely. Each code can only be used once.\n\n${mfaRecoveryCodes.join("\n")}\n\nGenerated on: ${new Date().toISOString()}`;
+    const blob = new Blob([codeStr], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "cyber_chitragupta_recovery_codes.txt";
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    setDownloadedRecovery(true);
+    toast.success("Recovery codes file downloaded.");
   };
 
   const validateReferralCode = async (code: string) => {
@@ -532,6 +633,257 @@ const Login = () => {
                       </motion.button>
                     )}
                   </form>
+                ) : authStep === 'totp_prompt' ? (
+                  <form onSubmit={handleTotpLoginSubmit} className="space-y-6">
+                    <div className="space-y-2">
+                      <label htmlFor="totp-input" className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Authenticator Code</label>
+                      <div className="relative group">
+                        <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-primary animate-pulse" />
+                        <input id="totp-input" disabled={!!lockoutTime} name="totp" type="text" maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder={lockoutTime ? lockoutCountdown : "0 0 0 0 0 0"} className="w-full bg-black/60 rounded-2xl pl-12 pr-4 py-4 text-center text-xl font-black text-primary tracking-[0.5em] placeholder:text-muted-foreground/20 outline-none border border-primary/20 focus:border-primary/50 transition-all font-mono disabled:opacity-50" required autoFocus />
+                      </div>
+                    </div>
+                    {otpError && (
+                      <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-center">
+                        <p className="text-[10px] text-red-500 font-bold uppercase tracking-widest">{otpError}</p>
+                      </div>
+                    )}
+                    {wrongAttempts > 0 && !lockoutTime && (
+                      <p className="text-center text-[10px] text-white/50 uppercase tracking-widest">{3 - wrongAttempts} attempts remaining</p>
+                    )}
+                    <motion.button whileHover={!lockoutTime ? { scale: 1.01 } : {}} whileTap={!lockoutTime ? { scale: 0.99 } : {}} type="submit" disabled={stepLoading || !!lockoutTime} className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] hover:brightness-110 flex items-center justify-center gap-3 shadow-[0_0_30px_rgba(182,230,206,0.2)] disabled:opacity-50" >
+                      {stepLoading ? <RefreshCcw className="w-4 h-4 animate-spin" /> : "Verify Authenticator"}
+                    </motion.button>
+                    
+                    <div className="flex flex-col gap-3">
+                      <button 
+                        type="button" 
+                        disabled={isAborting || stepLoading}
+                        onClick={async () => { 
+                          setIsAborting(true);
+                          try {
+                            await abortHandshake();
+                            setIsOtpMode(false); 
+                            setEmail("");
+                            setPassword("");
+                            toast.info("Handshake Aborted.");
+                          } catch (err: any) {
+                            console.error("[AUTH] Abort Protocol Error:", err);
+                            toast.error("Failed to safely abort. Purging local session.");
+                            await logout(); // Final fallback
+                            setIsOtpMode(false);
+                          } finally {
+                            setIsAborting(false);
+                          }
+                        }} 
+                        className="w-full text-[9px] font-black text-white/40 hover:text-white transition-colors uppercase tracking-[0.2em] disabled:opacity-30 pt-2" 
+                      >
+                        {isAborting ? "Purging Session..." : "Abort Handshake"}
+                      </button>
+                    </div>
+                  </form>
+                ) : authStep === 'mfa_setup' ? (
+                  <div className="space-y-6">
+                    {mfaWizardStep === "qr" && (
+                      <div className="space-y-6">
+                        <div className="text-center space-y-2">
+                          <h3 className="text-xs font-black text-white uppercase tracking-widest flex items-center justify-center gap-2">
+                            <QrCode className="w-3.5 h-3.5 text-primary animate-pulse" /> Phase 1: Scan QR Code
+                          </h3>
+                          <p className="text-[9px] text-muted-foreground uppercase tracking-wider leading-relaxed">
+                            Scan this code in your TOTP app (Google Authenticator) to pair your device.
+                          </p>
+                        </div>
+
+                        {stepLoading || !totpSetupData ? (
+                          <div className="flex flex-col items-center justify-center py-10 space-y-4">
+                            <RefreshCcw className="w-6 h-6 text-primary animate-spin" />
+                            <p className="text-[8px] text-white/40 uppercase tracking-widest text-center animate-pulse">Generating Secure Pair Token...</p>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="flex justify-center p-3 bg-white rounded-3xl w-40 h-40 mx-auto shadow-[0_0_30px_rgba(255,255,255,0.05)] border border-white/10">
+                              <img src={totpSetupData.qrcode} alt="MFA QR Code" className="w-full h-full object-contain" />
+                            </div>
+
+                            <div className="bg-black/40 border border-white/5 rounded-2xl p-4 space-y-2">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[8px] font-black tracking-widest text-muted-foreground uppercase">Manual Key</span>
+                                <button 
+                                  type="button" 
+                                  onClick={() => {
+                                    navigator.clipboard.writeText(totpSetupData.secret);
+                                    toast.success("MFA Secret key copied.");
+                                  }}
+                                  className="text-[8px] font-black text-primary hover:underline uppercase tracking-wider flex items-center gap-1"
+                                >
+                                  <Copy className="w-2.5 h-2.5" /> Copy
+                                </button>
+                              </div>
+                              <p className="text-[9px] text-white/60 font-mono break-all text-center select-all bg-black/60 p-2 rounded-xl border border-white/5">
+                                {totpSetupData.secret}
+                              </p>
+                            </div>
+                          </>
+                        )}
+
+                        <div className="flex gap-4">
+                          <button 
+                            type="button" 
+                            disabled={isAborting || stepLoading}
+                            onClick={async () => {
+                              setIsAborting(true);
+                              try {
+                                await abortHandshake();
+                                setIsOtpMode(false);
+                                toast.info("Handshake Aborted.");
+                              } catch {
+                                await logout();
+                              } finally {
+                                setIsAborting(false);
+                              }
+                            }}
+                            className="flex-1 bg-white/5 text-white py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em]"
+                          >
+                            Abort
+                          </button>
+                          <button 
+                            type="button" 
+                            disabled={!totpSetupData}
+                            onClick={() => setMfaWizardStep("verify")}
+                            className="flex-[2] bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] flex items-center justify-center gap-2 shadow-[0_0_30px_rgba(182,230,206,0.2)] disabled:opacity-50"
+                          >
+                            Verify Code <ArrowRight size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {mfaWizardStep === "verify" && (
+                      <form onSubmit={handleVerifySetupSubmit} className="space-y-6">
+                        <div className="text-center space-y-2">
+                          <h3 className="text-xs font-black text-white uppercase tracking-widest flex items-center justify-center gap-2">
+                            <Lock className="w-3.5 h-3.5 text-primary animate-pulse" /> Phase 2: Verify Pairing
+                          </h3>
+                          <p className="text-[9px] text-muted-foreground uppercase tracking-wider leading-relaxed">
+                            Enter the 6-digit authentication token generated by your paired app.
+                          </p>
+                        </div>
+
+                        <div className="space-y-2">
+                          <label htmlFor="mfa-verify-input" className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Authentication Token</label>
+                          <div className="relative group">
+                            <Shield className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-primary animate-pulse" />
+                            <input id="mfa-verify-input" name="mfaCode" type="text" maxLength={6} value={mfaCode} onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, ""))} placeholder="0 0 0 0 0 0" className="w-full bg-black/60 rounded-2xl pl-12 pr-4 py-4 text-center text-xl font-black text-primary tracking-[0.5em] placeholder:text-muted-foreground/20 outline-none border border-primary/20 focus:border-primary/50 transition-all font-mono" required autoFocus />
+                          </div>
+                        </div>
+
+                        <div className="flex gap-4">
+                          <button 
+                            type="button" 
+                            onClick={() => setMfaWizardStep("qr")}
+                            className="flex-1 bg-white/5 text-white py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] flex items-center justify-center gap-2"
+                          >
+                            <ArrowLeft size={14} /> Back
+                          </button>
+                          <button 
+                            type="submit" 
+                            disabled={stepLoading}
+                            className="flex-[2] bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] flex items-center justify-center gap-2 shadow-[0_0_30px_rgba(182,230,206,0.2)] disabled:opacity-50"
+                          >
+                            {stepLoading ? <RefreshCcw className="w-4 h-4 animate-spin" /> : "Verify Pairing"}
+                          </button>
+                        </div>
+                      </form>
+                    )}
+
+                    {mfaWizardStep === "recovery" && (
+                      <div className="space-y-6">
+                        <div className="text-center space-y-2">
+                          <h3 className="text-xs font-black text-red-500 uppercase tracking-widest flex items-center justify-center gap-2">
+                            <Shield className="w-3.5 h-3.5 text-red-500 animate-pulse" /> Phase 3: Save Recovery Codes
+                          </h3>
+                          <p className="text-[9px] text-muted-foreground uppercase tracking-wider leading-relaxed">
+                            Write down or download these emergency codes. They will not be shown again.
+                          </p>
+                        </div>
+
+                        <div className="bg-black/60 border border-white/5 rounded-2xl p-4 grid grid-cols-2 gap-2 font-mono text-[10px] text-primary text-center">
+                          {mfaRecoveryCodes.map((code, idx) => (
+                            <div key={idx} className="bg-black/40 border border-white/5 rounded-xl py-1.5 px-1 select-all font-bold">
+                              {code}
+                            </div>
+                          ))}
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-3">
+                          <button 
+                            type="button" 
+                            onClick={handleCopyCodes}
+                            className={`py-3 rounded-xl font-black text-[9px] uppercase tracking-wider border flex items-center justify-center gap-2 transition-all ${
+                              copiedRecovery 
+                                ? 'bg-primary/10 border-primary text-primary' 
+                                : 'bg-white/5 border-white/5 text-white hover:bg-white/10'
+                            }`}
+                          >
+                            {copiedRecovery ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                            Copy Codes
+                          </button>
+                          <button 
+                            type="button" 
+                            onClick={handleDownloadCodes}
+                            className={`py-3 rounded-xl font-black text-[9px] uppercase tracking-wider border flex items-center justify-center gap-2 transition-all ${
+                              downloadedRecovery 
+                                ? 'bg-primary/10 border-primary text-primary' 
+                                : 'bg-white/5 border-white/5 text-white hover:bg-white/10'
+                            }`}
+                          >
+                            {downloadedRecovery ? <Check className="w-3 h-3" /> : <Download className="w-3 h-3" />}
+                            Download .txt
+                          </button>
+                        </div>
+
+                        <button 
+                          type="button" 
+                          disabled={!copiedRecovery && !downloadedRecovery}
+                          onClick={() => setMfaWizardStep("confirm")}
+                          className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] hover:brightness-110 flex items-center justify-center gap-2 shadow-[0_0_30px_rgba(182,230,206,0.2)] disabled:opacity-50 transition-all"
+                        >
+                          Codes Saved <ArrowRight size={14} />
+                        </button>
+                        
+                        {(!copiedRecovery && !downloadedRecovery) && (
+                          <p className="text-[8px] text-red-400 font-bold uppercase tracking-widest text-center animate-pulse">
+                            ⚠️ Copy or download codes to proceed.
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {mfaWizardStep === "confirm" && (
+                      <div className="space-y-6 text-center py-4">
+                        <div className="relative mb-4 flex justify-center">
+                          <div className="w-12 h-12 rounded-full border border-primary/20 flex items-center justify-center bg-primary/5 shadow-[0_0_20px_rgba(182,230,206,0.1)]">
+                            <Check className="w-6 h-6 text-primary" strokeWidth={3} />
+                          </div>
+                        </div>
+
+                        <h3 className="text-xs font-black text-white uppercase tracking-widest">
+                          MFA ENROLLED
+                        </h3>
+                        <p className="text-[9px] text-muted-foreground uppercase tracking-wider leading-relaxed">
+                          Your identity verification has been upgraded to modern TOTP standards.
+                        </p>
+
+                        <button 
+                          type="button" 
+                          onClick={completeMfaHandshake}
+                          className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] hover:brightness-110 flex items-center justify-center gap-2 shadow-[0_0_30px_rgba(182,230,206,0.2)] transition-all"
+                        >
+                          Enter Mainframe <ArrowRight size={14} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 ) : (
                   <form onSubmit={handleOtpSubmit} className="space-y-6">
                     <div className="space-y-2">

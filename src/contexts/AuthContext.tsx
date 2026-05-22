@@ -3,6 +3,7 @@ import { supabase, purgeAuthStorage } from "@/lib/supabase";
 import { User, Session } from "@supabase/supabase-js";
 import { useNavigate } from "react-router-dom";
 import { getHardwareId } from "@/lib/device";
+import { toast } from "sonner";
 
 /** Brief pause after OTP verification so the Supabase session propagates before DB calls (avoids race with listeners). */
 const PROPAGATION_DELAY_MS = 150;
@@ -35,7 +36,7 @@ export interface DatabaseProfile {
   mfa_migration_completed?: boolean;
 }
 
-export type AuthStep = 'idle' | 'pre_check' | 'credentials' | 'otp_sent' | 'otp_verify' | 'complete' | 'error';
+export type AuthStep = 'idle' | 'pre_check' | 'credentials' | 'otp_sent' | 'otp_verify' | 'mfa_setup' | 'totp_prompt' | 'complete' | 'error';
 
 interface AuthContextValue {
   session:      Session | null;
@@ -50,6 +51,11 @@ interface AuthContextValue {
   idleWarning:  boolean;
   login:        (identifier: string, password: string) => Promise<void>;
   verifyOtp:    (code: string) => Promise<void>;
+  verifyTotpSetup: (code: string) => Promise<string[]>;
+  loginWithTotp: (code: string) => Promise<void>;
+  totpSetupData: { qrcode: string; secret: string } | null;
+  initiateTotpSetup: () => Promise<void>;
+  completeMfaHandshake: () => void;
   logout:       () => Promise<void>;
   abortHandshake: () => Promise<void>;
   // Keep these for existing app compatibility
@@ -71,6 +77,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [handshakeComplete, setHandshakeComplete] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [idleWarning, setIdleWarning] = useState(false);
+  const [totpSetupData, setTotpSetupData] = useState<{ qrcode: string; secret: string } | null>(null);
   
   const navigate = useNavigate();
   const otpEmailRef = useRef<string>("");
@@ -211,11 +218,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               // If DB says MFA is pending, but we already have a handshake completion ref,
               // we trust the local ref (likely a race condition with DB propagation).
               if (profileData.pending_mfa === true && !handshakeCompleteRef.current) {
-                console.log("[AUTH_TRACE] Listener - MFA required per database. Step: otp_sent.");
-                setAuthStep('otp_sent');
+                const nextStep = profileData.mfa_enabled ? 'totp_prompt' : 'otp_sent';
+                console.log(`[AUTH_TRACE] Listener - MFA required per database. Step: ${nextStep}.`);
+                setAuthStep(nextStep);
                 setPendingMfa(true);
                 setHandshakeComplete(false);
-                targetStep = 'otp_sent';
+                targetStep = nextStep;
               } else {
                 console.log("[AUTH_TRACE] Listener - Authorization Validated. Session Complete.");
                 setAuthStep('complete');
@@ -320,38 +328,78 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw new Error(signInError.message);
       }
 
-      // Phase 2 Success - Mark MFA Pending atomically
+      // Fetch user profile to verify admin status and MFA enrollment
+      const { data: userProfile, error: profileFetchErr } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('id', (await supabase.auth.getUser()).data.user?.id)
+        .single();
+
+      if (profileFetchErr || !userProfile) {
+        console.error("[AUTH] Post-login profile fetch failed:", profileFetchErr);
+        await logout();
+        throw new Error("SECURITY_FAULT: Could not resolve user profile after login.");
+      }
+
+      // Admins bypass MFA completely
+      if (userProfile.is_admin) {
+        console.log("[AUTH] Admin user detected. Bypassing MFA challenge.");
+        await supabase.from('profiles').update({ pending_mfa: false }).eq('id', userProfile.id);
+        
+        setProfile(userProfile as DatabaseProfile);
+        setSession((await supabase.auth.getSession()).data.session);
+        setUser((await supabase.auth.getUser()).data.user);
+        
+        setPendingMfa(false);
+        setAuthStep('complete');
+        setHandshakeComplete(true);
+        authStepRef.current = 'complete';
+        handshakeCompleteRef.current = true;
+        handshakeActive.current = false;
+        
+        toast.success("Welcome, Admin.");
+        navigate('/admin', { replace: true });
+        return;
+      }
+
+      // Phase 2 Success - Mark MFA Pending atomically for standard users
       console.log("[AUTH_TRACE] Phase 3: Marking MFA Required in Database");
       const { error: rpcError } = await supabase.rpc('set_pending_mfa', { mfa_value: true });
       if (rpcError) {
         console.error("[AUTH_TRACE] MFA Flag RPC Error:", rpcError);
-        // CRITICAL: If we cannot mark MFA as pending in the database, we MUST NOT proceed
-        // as the session might be bypassable on refresh.
         await logout();
         throw new Error("SECURITY_FAULT: Could not establish MFA handshake lock. Session terminated.");
       }
       
-      // Dispatch OTP
-      console.log("[AUTH_TRACE] Phase 4: Dispatching Security Challenge to:", profileData.email);
-      const { error: otpError } = await supabase.auth.signInWithOtp({
-        email: profileData.email,
-        options: { 
-          shouldCreateUser: false,
-        }
-      });
-      
-      if (otpError) {
-        console.error("[AUTH] Security Challenge Dispatch Failure:", otpError);
-        throw otpError;
-      }
+      setPendingMfa(true);
 
-      console.log("[AUTH] Handshake Step: OTP_SENT. Awaiting verification.");
-      
-      // Small delay to ensure DB consistency before releasing lock
-      await new Promise(r => setTimeout(r, 500));
-      
-      setAuthStep('otp_sent');
-      handshakeActive.current = false; // Release lock so listener can handle refreshes
+      // Check if TOTP is already enabled
+      if (userProfile.mfa_enabled) {
+        console.log("[AUTH] TOTP is enabled. Transitioning directly to TOTP verification step.");
+        setAuthStep('totp_prompt');
+        await new Promise(r => setTimeout(r, 500));
+        handshakeActive.current = false;
+      } else {
+        // Legacy Email OTP flow
+        console.log("[AUTH_TRACE] Phase 4: Dispatching Security Challenge to:", profileData.email);
+        const { error: otpError } = await supabase.auth.signInWithOtp({
+          email: profileData.email,
+          options: { 
+            shouldCreateUser: false,
+          }
+        });
+        
+        if (otpError) {
+          console.error("[AUTH] Security Challenge Dispatch Failure:", otpError);
+          throw otpError;
+        }
+
+        console.log("[AUTH] Handshake Step: OTP_SENT. Awaiting verification.");
+        await new Promise(r => setTimeout(r, 500));
+        
+        setAuthStep('otp_sent');
+        handshakeActive.current = false; // Release lock so listener can handle refreshes
+      }
     } catch (err: any) {
       console.error("[AUTH] Handshake sequence aborted:", err);
       setError(err.message ?? 'IDENT_AUTH_FAULT');
@@ -428,23 +476,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw new Error("IDENT_RESOLVE_FAULT: Identity lost after verification.");
       }
 
-      console.log("[AUTH_TRACE] verifyOtp - Proceeding to clear MFA flag via direct update.");
-      
-      // SUCCESS — clear MFA flag in DB via direct update (bypassing RPC for reliability)
-      const updateStartTime = performance.now();
-      const { error: mfaClearError } = await supabase
-        .from('profiles')
-        .update({ pending_mfa: false })
-        .eq('id', userToUse.id);
-        
-      console.log(`[AUTH_TRACE] verifyOtp - Profile update finished in ${Math.round(performance.now() - updateStartTime)}ms`);
-      
-      if (mfaClearError) {
-        console.error("[AUTH_TRACE] verifyOtp - MFA Clear Update Error:", mfaClearError);
-        // We continue anyway if the session is verified, but log the warning
-      }
-
-      console.log("[AUTH_TRACE] verifyOtp - Syncing final profile for:", userToUse.id);
+      console.log("[AUTH_TRACE] verifyOtp - Syncing profile for:", userToUse.id);
       let finalProfile: DatabaseProfile | null = null;
       let retryCount = 0;
       const MAX_RETRIES = 3;
@@ -466,7 +498,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             break;
           }
           
-          // If data is null, the profile might still be creating in the backend
           console.warn(`[AUTH_TRACE] verifyOtp - Profile not found yet. Retrying in ${500 * (retryCount + 1)}ms...`);
         } catch (fErr) {
           console.error(`[AUTH_TRACE] verifyOtp - Profile fetch attempt ${retryCount + 1} failed:`, fErr);
@@ -502,31 +533,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Clean up OTP storage
       sessionStorage.removeItem('cc_otp_email');
 
-      const targetRoute = finalProfile.is_admin ? "/admin" : "/dashboard";
-      
       // --- ATOMIC COMMIT ---
-      console.log("[AUTH_TRACE] verifyOtp - Committing session state...");
+      console.log("[AUTH_TRACE] verifyOtp - Committing session state to mfa_setup...");
       
       if (sessionToUse) setSession(sessionToUse);
       setUser(userToUse);
       setProfile(finalProfile);
-      setPendingMfa(false);
+      setPendingMfa(true); // Still pending MFA enrollment
       
       // Refs for immediate listener safety
-      authStepRef.current = 'complete';
-      handshakeCompleteRef.current = true;
+      authStepRef.current = 'mfa_setup';
+      handshakeCompleteRef.current = false;
       
       // UI States
-      setAuthStep('complete');
-      setHandshakeComplete(true);
+      setAuthStep('mfa_setup');
+      setHandshakeComplete(false);
       
       // Release loading locks AFTER state commit
       setAuthLoading(false);
       setStepLoading(false);
 
-      console.log("[AUTH_TRACE] verifyOtp - HANDSHAKE COMPLETE. REDIRECTING TO:", targetRoute);
+      console.log("[AUTH_TRACE] verifyOtp - Transmitting legacy user to MFA setup wizard.");
 
-      navigate(targetRoute, { replace: true });
       queueMicrotask(() => {
         handshakeActive.current = false;
         console.log("[AUTH_TRACE] verifyOtp - Handshake lock RELEASED.");
@@ -612,6 +640,120 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (profile) setProfile({ ...profile, credits: newCredits });
   };
 
+  const initiateTotpSetup = async () => {
+    setError(null);
+    setStepLoading(true);
+    try {
+      const { data: { session: activeSession } } = await supabase.auth.getSession();
+      const token = activeSession?.access_token;
+      if (!token) throw new Error("No active session for TOTP setup");
+
+      const res = await fetch("/api/auth/totp/setup", {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${token}`
+        }
+      });
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || `Setup failed with HTTP ${res.status}`);
+      }
+
+      const data = await res.json();
+      setTotpSetupData({ qrcode: data.qrcode, secret: data.secret });
+    } catch (err: any) {
+      console.error("[AUTH] TOTP setup initiation failed:", err);
+      setError(err.message || "Setup initiation failed");
+      throw err;
+    } finally {
+      setStepLoading(false);
+    }
+  };
+
+  const verifyTotpSetup = async (code: string): Promise<string[]> => {
+    setError(null);
+    setStepLoading(true);
+    try {
+      const { data: { session: activeSession } } = await supabase.auth.getSession();
+      const token = activeSession?.access_token;
+      if (!token) throw new Error("No active session for TOTP verification");
+
+      const fingerprint = await getHardwareId();
+      const res = await fetch("/api/auth/totp/verify", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${token}`
+        },
+        body: JSON.stringify({ code, fingerprint })
+      });
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || `Verification failed with HTTP ${res.status}`);
+      }
+
+      const data = await res.json();
+      setTotpSetupData(null);
+      return data.recoveryCodes || [];
+    } catch (err: any) {
+      console.error("[AUTH] TOTP verification failed:", err);
+      setError(err.message || "Verification failed");
+      throw err;
+    } finally {
+      setStepLoading(false);
+    }
+  };
+
+  const loginWithTotp = async (code: string) => {
+    setError(null);
+    setStepLoading(true);
+    try {
+      const { data: { session: activeSession } } = await supabase.auth.getSession();
+      const token = activeSession?.access_token;
+      if (!token) throw new Error("No active session for TOTP login");
+
+      const fingerprint = await getHardwareId();
+      const res = await fetch("/api/auth/totp/login", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${token}`
+        },
+        body: JSON.stringify({ code, fingerprint })
+      });
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || `TOTP login failed with HTTP ${res.status}`);
+      }
+
+      // Success
+      setPendingMfa(false);
+      setAuthStep('complete');
+      setHandshakeComplete(true);
+      authStepRef.current = 'complete';
+      handshakeCompleteRef.current = true;
+      await refreshProfile();
+    } catch (err: any) {
+      console.error("[AUTH] TOTP login failed:", err);
+      setError(err.message || "TOTP login failed");
+      throw err;
+    } finally {
+      setStepLoading(false);
+    }
+  };
+
+  const completeMfaHandshake = () => {
+    setPendingMfa(false);
+    setAuthStep('complete');
+    setHandshakeComplete(true);
+    authStepRef.current = 'complete';
+    handshakeCompleteRef.current = true;
+    refreshProfile().catch(console.error);
+  };
+
   // --- Idle Timeout ---
   useEffect(() => {
     if (authStep !== 'complete') return;
@@ -646,7 +788,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return (
     <AuthContext.Provider value={{
       session, user, profile, authLoading, stepLoading, pendingMfa, authStep, handshakeComplete, error, idleWarning,
-      login, verifyOtp, logout, abortHandshake, signUp, refreshProfile, optimisticUpdateCredits
+      login, verifyOtp, logout, abortHandshake, signUp, refreshProfile, optimisticUpdateCredits,
+      verifyTotpSetup, loginWithTotp, totpSetupData, initiateTotpSetup, completeMfaHandshake
     }}>
       {children}
     </AuthContext.Provider>

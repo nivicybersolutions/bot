@@ -125,3 +125,59 @@ export function generateRecoveryCodes(): string[] {
   }
   return codes;
 }
+
+// ─── JWT SIGNER/VERIFIER (HS256) ─────────────────────────────────────
+function base64UrlEncode(str: string): string {
+  return Buffer.from(str)
+    .toString('base64')
+    .replace(/=/g, '')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_');
+}
+
+function base64UrlDecode(str: string): string {
+  let base64 = str.replace(/-/g, '+').replace(/_/g, '/');
+  while (base64.length % 4) {
+    base64 += '=';
+  }
+  return Buffer.from(base64, 'base64').toString('utf8');
+}
+
+export function signDeviceToken(payload: any, secretKey: string): string {
+  const header = base64UrlEncode(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+  const data = base64UrlEncode(JSON.stringify(payload));
+  const signature = crypto
+    .createHmac('sha256', secretKey)
+    .update(`${header}.${data}`)
+    .digest();
+  const signatureBase64Url = signature
+    .toString('base64')
+    .replace(/=/g, '')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_');
+  return `${header}.${data}.${signatureBase64Url}`;
+}
+
+export function verifyDeviceToken(token: string, secretKey: string): any {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+    const header = parts[0];
+    const data = parts[1];
+    const signature = parts[2];
+    const expectedSignature = crypto
+      .createHmac('sha256', secretKey)
+      .update(`${header}.${data}`)
+      .digest();
+    const expectedSignatureBase64Url = expectedSignature
+      .toString('base64')
+      .replace(/=/g, '')
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_');
+    if (signature !== expectedSignatureBase64Url) return null;
+    return JSON.parse(base64UrlDecode(data));
+  } catch (err) {
+    return null;
+  }
+}
+

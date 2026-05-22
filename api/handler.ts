@@ -4,6 +4,17 @@ import { Readable } from 'stream';
 import crypto from 'crypto';
 import { google } from 'googleapis';
 import Razorpay from 'razorpay';
+import QRCode from 'qrcode';
+import { 
+  verifyTOTP, 
+  encryptSecret, 
+  decryptSecret, 
+  signDeviceToken, 
+  verifyDeviceToken, 
+  generateRecoveryCodes, 
+  hashRecoveryCode,
+  base32Encode
+} from './security';
 
 /** Cache module+action → execution credits for high-frequency proxy requests (TTL short; sub-module rows are authoritative). */
 const executionCreditsCache = new Map<string, { credits: number; createdAt: number }>();
@@ -261,12 +272,12 @@ async function handleProxy(req: VercelRequest, res: VercelResponse) {
     return res.status(401).json({ error: 'Unauthorized: Missing token' });
   }
   const token = authHeader.split(' ')[1];
-  const { data: authUser, error: authError } = await supabase.auth.getUser(token);
-  if (authError || !authUser) {
+  const { data: { user }, error: authError } = await supabase.auth.getUser(token);
+  if (authError || !user) {
     return res.status(401).json({ error: 'Unauthorized: Invalid session' });
   }
 
-  const verifiedUserId = authUser.id;
+  const verifiedUserId = user.id;
   const { data: profileRow, error: profileErr } = await supabase
     .from('profiles')
     .select('pending_mfa,status')
@@ -528,9 +539,9 @@ async function handleApproveUser(req: VercelRequest, res: VercelResponse) {
   if (authHeader && String(authHeader).startsWith('Bearer ')) {
     try {
       const token = String(authHeader).split(' ')[1];
-      const { data: authUser, error: authErr } = await supabaseAdmin.auth.getUser(token);
-      if (!authErr && authUser?.id) {
-        reviewerId = authUser.id;
+      const { data: { user }, error: authErr } = await supabaseAdmin.auth.getUser(token);
+      if (!authErr && user?.id) {
+        reviewerId = user.id;
         const { data: adminRow } = await supabaseAdmin
           .from('admins')
           .select('full_name')
@@ -1251,7 +1262,7 @@ async function handleUploadVerification(req: VercelRequest, res: VercelResponse)
       oauth2Client.setCredentials({ refresh_token: refreshToken });
       auth = oauth2Client;
     } else {
-      const creds = safeAuthParse(googleCredsRaw);
+      const creds = safeAuthParse(googleCredsRaw || "");
       const email = creds?.client_email != null ? String(creds.client_email) : '';
       const pk = creds?.private_key != null ? String(creds.private_key).replace(/\\n/g, '\n') : '';
       if (!email || !pk) {
@@ -1342,7 +1353,7 @@ async function handleResolveVerificationDoc(req: VercelRequest, res: VercelRespo
       oauth2Client.setCredentials({ refresh_token: refreshToken });
       auth = oauth2Client;
     } else {
-      const creds = safeAuthParse(googleCredsRaw);
+      const creds = safeAuthParse(googleCredsRaw || "");
       const email = creds?.client_email != null ? String(creds.client_email) : '';
       const pk = creds?.private_key != null ? String(creds.private_key).replace(/\\n/g, '\n') : '';
       if (!email || !pk) {
@@ -1506,9 +1517,41 @@ async function handleOtpSend(req: VercelRequest, res: VercelResponse) {
   return res.status(200).json({ success: true });
 }
 
+function parseCookies(cookieHeader?: string): Record<string, string> {
+  const list: Record<string, string> = {};
+  if (!cookieHeader) return list;
+  cookieHeader.split(';').forEach((cookie) => {
+    const parts = cookie.split('=');
+    const key = parts[0].trim();
+    if (key) {
+      list[key] = decodeURIComponent((parts[1] || '').trim());
+    }
+  });
+  return list;
+}
+
+function serializeCookie(name: string, val: string, options: {
+  httpOnly?: boolean;
+  secure?: boolean;
+  sameSite?: 'Lax' | 'Strict' | 'None';
+  maxAge?: number;
+  path?: string;
+} = {}): string {
+  let enc = encodeURIComponent(val);
+  let parts = [`${name}=${enc}`];
+  if (options.maxAge != null) {
+    parts.push(`Max-Age=${options.maxAge}`);
+  }
+  if (options.path) parts.push(`Path=${options.path}`);
+  if (options.httpOnly) parts.push('HttpOnly');
+  if (options.secure) parts.push('Secure');
+  if (options.sameSite) parts.push(`SameSite=${options.sameSite}`);
+  return parts.join('; ');
+}
+
 async function handlePreLoginCheck(req: VercelRequest, res: VercelResponse) {
   const emailInput = req.body.email?.trim();
-  const deviceIdInput = req.body.deviceId;
+  const fingerprintInput = req.body.fingerprint || req.body.deviceId; // Accept both for robustness
 
   if (!emailInput) return res.status(400).json({ error: "Email required" });
 
@@ -1551,7 +1594,6 @@ async function handlePreLoginCheck(req: VercelRequest, res: VercelResponse) {
       }
 
       // Last ditch effort: Check Auth table directly if profile sync failed
-      // Adding a 5s timeout to listUsers to prevent hanging the whole login flow
       const { data, error: authErr } = await Promise.race([
         supabase.auth.admin.listUsers(),
         new Promise((_, reject) => setTimeout(() => reject(new Error("AUTH_LIST_TIMEOUT")), 5000))
@@ -1582,65 +1624,298 @@ async function handlePreLoginCheck(req: VercelRequest, res: VercelResponse) {
     const targetId = profileData?.id;
     if (!targetId) throw new Error("CRITICAL_MAPPING_FAILURE");
 
-    if (!deviceIdInput || String(deviceIdInput).trim() === '') {
+    if (!fingerprintInput || String(fingerprintInput).trim() === '') {
       return res.status(400).json({
         error: "DEVICE_REQUIRED",
         message: "Hardware identity is required for this account."
       });
     }
 
-    const { data: deviceRecord, error: devError } = await supabase.from('devices').select('*').eq('user_id', targetId).maybeSingle();
+    // Query devices to verify bindings
+    const { data: devices, error: devError } = await supabase.from('devices').select('*').eq('user_id', targetId);
     
     if (devError) throw devError;
 
-    if (!deviceRecord) {
-      // First time registration of this hardware
-      await supabase.from('devices').insert({
-        user_id: profileData.id,
-        mac_address: deviceIdInput,
-        device_name: 'Primary Node',
-        status: 'active'
-      });
-      return res.status(200).json({ success: true });
-    } 
-    
-    if (deviceRecord.status === 'blocked') {
+    // First login check
+    if (!devices || devices.length === 0) {
+      return res.status(200).json({ success: true, message: "First login allowed. Device registration pending enrollment." });
+    }
+
+    // Check blocked status
+    const activeOrBlockedDevices = devices || [];
+    const currentDeviceRecord = activeOrBlockedDevices.find(d => d.fingerprint_hash === fingerprintInput);
+    if (currentDeviceRecord && currentDeviceRecord.trusted === false) {
       return res.status(403).json({ error: "HARDWARE_BLOCKED", message: "This node has been blacklisted for security violations." });
     }
 
-    // IDENTITY UPGRADE LOGIC:
-    // If the record is the old generic 'SERVER_NODE' and we have a new 'WEB_NODE' pattern, allow the upgrade.
-    const isLegacyNode = deviceRecord.mac_address === 'SERVER_NODE';
-    const isNewWebNode =
-      String(deviceIdInput).startsWith('WEB_NODE_') || String(deviceIdInput).startsWith('WEB_HW_');
+    // Parse and verify cookie
+    const cookies = parseCookies(req.headers.cookie);
+    const deviceToken = cookies['device_token'];
+    const secretKey = process.env.SUPABASE_SERVICE_ROLE_KEY || 'fallback-secret-key-32-chars-long!!!';
 
-    if (isLegacyNode && isNewWebNode) {
-      await supabase.from('devices').update({ mac_address: deviceIdInput }).eq('id', deviceRecord.id);
-      return res.status(200).json({ success: true, message: "Web Identity Upgraded" });
-    }
-
-    if (deviceRecord.mac_address !== deviceIdInput) {
-      const isStoredWeb =
-        String(deviceRecord.mac_address).startsWith('WEB_NODE_') ||
-        String(deviceRecord.mac_address).startsWith('WEB_HW_');
-      const isIncomingWeb =
-        String(deviceIdInput).startsWith('WEB_NODE_') || String(deviceIdInput).startsWith('WEB_HW_');
-      if (isStoredWeb && isIncomingWeb) {
-        await supabase.from('devices').update({ mac_address: deviceIdInput }).eq('id', deviceRecord.id);
-        return res.status(200).json({ success: true, message: 'Web hardware fingerprint upgraded' });
+    if (deviceToken) {
+      const payload = verifyDeviceToken(deviceToken, secretKey);
+      if (payload && payload.userId === targetId && payload.fingerprint === fingerprintInput) {
+        // Ensure it matches a registered, trusted record in DB
+        const isRegistered = activeOrBlockedDevices.some(d => d.fingerprint_hash === fingerprintInput && d.trusted !== false);
+        if (isRegistered) {
+          return res.status(200).json({ success: true });
+        }
       }
-      return res.status(401).json({ 
-        error: "NODE_MISMATCH", 
-        message: "HARDWARE_VIOLATION: Access attempted from an unregistered node.",
-        registered_node: deviceRecord.mac_address,
-        current_node: deviceIdInput
-      });
     }
 
-    return res.status(200).json({ success: true });
+    return res.status(401).json({ 
+      error: "NODE_MISMATCH", 
+      message: "HARDWARE_VIOLATION: Access attempted from an unregistered node.",
+      registered_node: activeOrBlockedDevices.map(d => d.fingerprint_hash).join(', '),
+      current_node: fingerprintInput
+    });
   } catch (err: any) { 
     console.error("[AUTH] Pre-Login Check Error:", err.message);
     return res.status(500).json({ error: "SYSTEM_FAULT", message: err.message }); 
+  }
+}
+
+async function handleTotpSetup(req: VercelRequest, res: VercelResponse) {
+  const token = req.headers.authorization?.split(' ')[1];
+  if (!token) return res.status(401).json({ error: 'Unauthorized' });
+
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return res.status(500).json({ error: 'Supabase configuration error' });
+
+  try {
+    const { data: { user } } = await supabase.auth.getUser(token);
+    if (!user || !user.email) return res.status(401).json({ error: 'Unauthorized' });
+
+    const secretBuffer = crypto.randomBytes(20);
+    const secretBase32 = base32Encode(secretBuffer);
+
+    const secretKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+    const encryptedSecret = encryptSecret(secretBase32, secretKey);
+
+    const { error: updateErr } = await supabase
+      .from('profiles')
+      .update({
+        totp_secret: encryptedSecret,
+        mfa_enabled: false,
+        mfa_migration_completed: false
+      })
+      .eq('id', user.id);
+
+    if (updateErr) throw updateErr;
+
+    const otpauthUrl = `otpauth://totp/Chitragupta:${encodeURIComponent(user.email)}?secret=${secretBase32}&issuer=Chitragupta`;
+    const qrCodeDataUrl = await QRCode.toDataURL(otpauthUrl);
+
+    return res.status(200).json({
+      success: true,
+      qrcode: qrCodeDataUrl,
+      secret: secretBase32
+    });
+  } catch (err: any) {
+    console.error('[TOTP] Setup error:', err.message);
+    return res.status(500).json({ error: err.message });
+  }
+}
+
+async function handleTotpVerify(req: VercelRequest, res: VercelResponse) {
+  const token = req.headers.authorization?.split(' ')[1];
+  const { code, fingerprint } = req.body;
+
+  if (!token) return res.status(401).json({ error: 'Unauthorized' });
+  if (!code || !fingerprint) return res.status(400).json({ error: 'Verification code and fingerprint required' });
+
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return res.status(500).json({ error: 'Supabase configuration error' });
+
+  try {
+    const { data: { user } } = await supabase.auth.getUser(token);
+    if (!user) return res.status(401).json({ error: 'Unauthorized' });
+
+    const { data: profile, error: pErr } = await supabase
+      .from('profiles')
+      .select('totp_secret')
+      .eq('id', user.id)
+      .single();
+
+    if (pErr || !profile?.totp_secret) {
+      return res.status(400).json({ error: 'TOTP setup not initialized' });
+    }
+
+    const secretKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+    const secretBase32 = decryptSecret(profile.totp_secret, secretKey);
+
+    const isValid = verifyTOTP(code, secretBase32);
+    if (!isValid) {
+      return res.status(400).json({ error: 'Invalid verification code' });
+    }
+
+    const plainRecoveryCodes = generateRecoveryCodes();
+    const hashedRecoveryCodes = plainRecoveryCodes.map(hashRecoveryCode);
+
+    const { error: updateErr } = await supabase
+      .from('profiles')
+      .update({
+        mfa_enabled: true,
+        mfa_migration_completed: true,
+        legacy_otp_enabled: false,
+        pending_mfa: false,
+        recovery_codes: hashedRecoveryCodes
+      })
+      .eq('id', user.id);
+
+    if (updateErr) throw updateErr;
+
+    const devicePayload = { userId: user.id, fingerprint, timestamp: Date.now() };
+    const deviceToken = signDeviceToken(devicePayload, secretKey);
+
+    const userAgent = req.headers['user-agent'] || '';
+    const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').split(',')[0].trim();
+
+    const { error: devErr } = await supabase
+      .from('devices')
+      .insert({
+        user_id: user.id,
+        fingerprint_hash: fingerprint,
+        device_token: deviceToken,
+        browser: userAgent.slice(0, 100),
+        os: 'Browser Node',
+        ip_address: ip,
+        trusted: true
+      });
+
+    if (devErr) {
+      console.error('[TOTP] Failed to insert device:', devErr.message);
+    }
+
+    const cookieStr = serializeCookie('device_token', deviceToken, {
+      httpOnly: true,
+      secure: true,
+      sameSite: 'Strict',
+      maxAge: 31536000,
+      path: '/'
+    });
+    res.setHeader('Set-Cookie', cookieStr);
+
+    return res.status(200).json({
+      success: true,
+      recoveryCodes: plainRecoveryCodes
+    });
+  } catch (err: any) {
+    console.error('[TOTP] Verify error:', err.message);
+    return res.status(500).json({ error: err.message });
+  }
+}
+
+async function handleTotpLogin(req: VercelRequest, res: VercelResponse) {
+  const token = req.headers.authorization?.split(' ')[1];
+  const { code, fingerprint } = req.body;
+
+  if (!token) return res.status(401).json({ error: 'Unauthorized' });
+  if (!code || !fingerprint) return res.status(400).json({ error: 'Verification code and fingerprint required' });
+
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return res.status(500).json({ error: 'Supabase configuration error' });
+
+  try {
+    const { data: { user } } = await supabase.auth.getUser(token);
+    if (!user) return res.status(401).json({ error: 'Unauthorized' });
+
+    const { data: profile, error: pErr } = await supabase
+      .from('profiles')
+      .select('totp_secret, recovery_codes')
+      .eq('id', user.id)
+      .single();
+
+    if (pErr) throw pErr;
+
+    let isCodeValid = false;
+    let updatedRecoveryCodes = null;
+
+    const secretKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+
+    if (profile?.totp_secret) {
+      const secretBase32 = decryptSecret(profile.totp_secret, secretKey);
+      isCodeValid = verifyTOTP(code, secretBase32);
+    }
+
+    if (!isCodeValid && profile?.recovery_codes) {
+      const recoveryCodesList = Array.isArray(profile.recovery_codes) ? profile.recovery_codes : [];
+      const hashedInput = hashRecoveryCode(code);
+      const matchedIndex = recoveryCodesList.indexOf(hashedInput);
+      if (matchedIndex !== -1) {
+        isCodeValid = true;
+        updatedRecoveryCodes = [...recoveryCodesList];
+        updatedRecoveryCodes.splice(matchedIndex, 1);
+      }
+    }
+
+    if (!isCodeValid) {
+      return res.status(400).json({ error: 'Invalid verification code or recovery code' });
+    }
+
+    const updateData: any = { pending_mfa: false };
+    if (updatedRecoveryCodes !== null) {
+      updateData.recovery_codes = updatedRecoveryCodes;
+    }
+
+    const { error: updateErr } = await supabase
+      .from('profiles')
+      .update(updateData)
+      .eq('id', user.id);
+
+    if (updateErr) throw updateErr;
+
+    const devicePayload = { userId: user.id, fingerprint, timestamp: Date.now() };
+    const deviceToken = signDeviceToken(devicePayload, secretKey);
+
+    const userAgent = req.headers['user-agent'] || '';
+    const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').split(',')[0].trim();
+
+    const { data: existingDevices } = await supabase
+      .from('devices')
+      .select('id')
+      .eq('user_id', user.id)
+      .eq('fingerprint_hash', fingerprint);
+
+    if (existingDevices && existingDevices.length > 0) {
+      await supabase
+        .from('devices')
+        .update({
+          device_token: deviceToken,
+          last_seen: new Date().toISOString(),
+          ip_address: ip,
+          browser: userAgent.slice(0, 100)
+        })
+        .eq('user_id', user.id)
+        .eq('fingerprint_hash', fingerprint);
+    } else {
+      await supabase
+        .from('devices')
+        .insert({
+          user_id: user.id,
+          fingerprint_hash: fingerprint,
+          device_token: deviceToken,
+          browser: userAgent.slice(0, 100),
+          os: 'Browser Node',
+          ip_address: ip,
+          trusted: true
+        });
+    }
+
+    const cookieStr = serializeCookie('device_token', deviceToken, {
+      httpOnly: true,
+      secure: true,
+      sameSite: 'Strict',
+      maxAge: 31536000,
+      path: '/'
+    });
+    res.setHeader('Set-Cookie', cookieStr);
+
+    return res.status(200).json({ success: true });
+  } catch (err: any) {
+    console.error('[TOTP] Login verify error:', err.message);
+    return res.status(500).json({ error: err.message });
   }
 }
 
@@ -1983,6 +2258,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (isPath('/api/admin/unbind-direct')) return handleManualUnbind(req, res);
   if (isPath('/api/auth/otp/send')) return handleOtpSend(req, res);
   if (isPath('/api/auth/pre-login-check')) return handlePreLoginCheck(req, res);
+  if (isPath('/api/auth/totp/setup')) return handleTotpSetup(req, res);
+  if (isPath('/api/auth/totp/verify')) return handleTotpVerify(req, res);
+  if (isPath('/api/auth/totp/login')) return handleTotpLogin(req, res);
   if (isPath('/api/payments/create-order')) return handleCreateOrder(req, res);
   if (isPath('/api/payments/verify-payment')) return handleVerifyPayment(req, res);
   if (isPath('/api/payments/record-failure')) return handlePaymentFailure(req, res);
