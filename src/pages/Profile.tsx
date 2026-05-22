@@ -1,11 +1,12 @@
 import { useState, useEffect } from "react";
 import { useAuth } from "@/contexts/AuthContext";
-import { User, Mail, Phone, Shield, MonitorSmartphone, Lock, Edit2, Check, X, RefreshCcw, Gift, Copy, Users, Share2, Loader2 } from "lucide-react";
+import { User, Mail, Phone, Shield, MonitorSmartphone, Lock, Edit2, Check, X, RefreshCcw, Gift, Copy, Users, Share2, Loader2, Send, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
 import { getRoleFromLevel } from "@/lib/utils";
 import avatar from "@/assets/avatar.png";
 import { motion, AnimatePresence } from "framer-motion";
+import { generateTelegramTokenApi } from "@/lib/auth-api";
 
 const Profile = () => {
 
@@ -14,6 +15,77 @@ const Profile = () => {
   const [newPhoneDigits, setNewPhoneDigits] = useState("");
   const [phoneReason, setPhoneReason] = useState("");
   const [phoneSubmitting, setPhoneSubmitting] = useState(false);
+
+  // --- TELEGRAM PAIRING STATE & METHODS ---
+  const [pairingToken, setPairingToken] = useState<string | null>(null);
+  const [tokenExpiry, setTokenExpiry] = useState<number | null>(null);
+  const [pairingDialogOpen, setPairingDialogOpen] = useState(false);
+  const [countdown, setCountdown] = useState(90);
+  const [isGeneratingToken, setIsGeneratingToken] = useState(false);
+
+  useEffect(() => {
+    if (!pairingDialogOpen || !tokenExpiry) return;
+
+    const interval = setInterval(() => {
+      const remaining = Math.max(0, Math.ceil((tokenExpiry - Date.now()) / 1000));
+      setCountdown(remaining);
+      if (remaining <= 0) {
+        clearInterval(interval);
+      }
+    }, 200);
+
+    return () => clearInterval(interval);
+  }, [pairingDialogOpen, tokenExpiry]);
+
+  useEffect(() => {
+    if (!pairingDialogOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPairingDialogOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [pairingDialogOpen]);
+
+  // Poll for Telegram pairing verification while dialog is open
+  useEffect(() => {
+    if (!pairingDialogOpen) return;
+
+    const interval = setInterval(async () => {
+      await refreshProfile();
+    }, 3000);
+
+    return () => clearInterval(interval);
+  }, [pairingDialogOpen]);
+
+  // Handle successful Telegram pairing closure
+  useEffect(() => {
+    if (pairingDialogOpen && profile?.telegram_verified) {
+      setPairingDialogOpen(false);
+      setPairingToken(null);
+    }
+  }, [profile?.telegram_verified, pairingDialogOpen]);
+
+  const handleLinkTelegram = async () => {
+    setIsGeneratingToken(true);
+    try {
+      const data = await generateTelegramTokenApi();
+      if (data.token) {
+        setPairingToken(data.token);
+        const expiryTime = data.expiresAt ? new Date(data.expiresAt).getTime() : (Date.now() + 90000);
+        setTokenExpiry(expiryTime);
+        setCountdown(Math.max(0, Math.ceil((expiryTime - Date.now()) / 1000)));
+        setPairingDialogOpen(true);
+        toast.success("Security pairing token generated!");
+      } else {
+        throw new Error("Missing token in server response");
+      }
+    } catch (err: any) {
+      console.error("[Telegram Pairing] Error:", err);
+      toast.error(err.message || "Failed to generate pairing token.");
+    } finally {
+      setIsGeneratingToken(false);
+    }
+  };
 
   useEffect(() => {
     if (!phoneDialogOpen) return;
@@ -439,6 +511,77 @@ const Profile = () => {
             </div>
           )}
         </div>
+
+        {/* ─── LINKED ACCOUNTS SECTION ──────────────────────────── */}
+        <div className="glass-panel rounded-[2.5rem] p-8 md:p-10 border border-white/5 relative overflow-hidden">
+          <div className="absolute top-0 right-0 w-48 h-48 bg-[#0088cc]/10 rounded-full blur-[100px] -translate-y-1/2 translate-x-1/2" />
+          <div className="flex items-center gap-3 mb-6">
+            <Send className="w-4 h-4 text-[#0088cc] rotate-[320deg] relative -top-0.5" />
+            <h3 className="text-sm font-bold text-white uppercase tracking-widest">Linked Accounts</h3>
+          </div>
+
+          <div className="space-y-6">
+            <div className="bg-black/40 rounded-2xl p-5 border border-white/5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="flex items-start gap-4">
+                <div className="w-12 h-12 rounded-2xl bg-[#0088cc]/10 border border-[#0088cc]/30 flex items-center justify-center shadow-[0_0_15px_rgba(0,136,204,0.15)] flex-shrink-0">
+                  <Send className="w-5 h-5 text-[#0088cc] rotate-[320deg]" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h4 className="text-sm font-black text-white uppercase tracking-wider">Telegram Bot Integrator</h4>
+                    {profile?.telegram_verified ? (
+                      <span className="bg-[#10b981]/10 border border-[#10b981]/30 text-[#10b981] text-[8px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full shadow-[0_0_10px_rgba(16,185,129,0.1)]">
+                        ACTIVE & SECURED
+                      </span>
+                    ) : (
+                      <span className="bg-amber-500/10 border border-amber-500/30 text-amber-500 text-[8px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full">
+                        DISCONNECTED
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[10px] text-muted-foreground mt-1 uppercase tracking-widest leading-relaxed">
+                    {profile?.telegram_verified
+                      ? `Successfully paired with active Telegram handle. Secure pulse operational.`
+                      : `Pair your Telegram account to receive instant login alerts, security reports, and control the Cyber Chitragupta bot.`}
+                  </p>
+                  
+                  {profile?.telegram_verified && (
+                    <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-[9px] font-mono uppercase tracking-widest text-muted-foreground bg-black/20 rounded-xl px-3.5 py-2 border border-white/5 w-fit">
+                      <span className="flex items-center gap-1.5">
+                        <span className="text-white/40">Handle:</span> 
+                        <span className="text-[#0088cc] font-bold">@{profile.telegram_username || "Unknown"}</span>
+                      </span>
+                      <span className="text-white/10 hidden sm:inline">•</span>
+                      <span className="flex items-center gap-1.5">
+                        <span className="text-white/40">Linked At:</span> 
+                        <span className="text-primary/70">{profile.telegram_linked_at ? new Date(profile.telegram_linked_at).toLocaleDateString() : 'N/A'}</span>
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex-shrink-0 w-full md:w-auto">
+                <button
+                  onClick={handleLinkTelegram}
+                  disabled={isGeneratingToken}
+                  className={`w-full md:w-auto flex items-center justify-center gap-2 px-5 py-3 rounded-xl border transition-all active:scale-95 text-[10px] font-black uppercase tracking-widest ${
+                    profile?.telegram_verified
+                      ? 'bg-white/5 border-white/10 text-muted-foreground hover:text-white hover:border-white/20'
+                      : 'bg-primary border-primary/20 text-black hover:shadow-[0_0_15px_rgba(182,230,206,0.3)]'
+                  } disabled:opacity-50`}
+                >
+                  {isGeneratingToken ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Send className="w-3.5 h-3.5 rotate-[320deg]" />
+                  )}
+                  {profile?.telegram_verified ? 'Request Re-link' : 'Link Telegram'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
       <AnimatePresence>
@@ -510,6 +653,108 @@ const Profile = () => {
                   Submit for approval
                 </button>
               </form>
+            </motion.div>
+          </div>
+        )}
+
+        {pairingDialogOpen && pairingToken && (
+          <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
+            <motion.button
+              type="button"
+              aria-label="Close"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 bg-black/80 backdrop-blur-md border-0 cursor-pointer"
+              onClick={() => setPairingDialogOpen(false)}
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.96 }}
+              className="relative z-10 w-full max-w-md rounded-[2rem] border border-white/10 bg-[#0a0a0a] p-8 shadow-2xl overflow-hidden"
+            >
+              {/* Background gradient effect */}
+              <div className="absolute top-0 left-1/2 -translate-x-1/2 w-48 h-48 bg-[#0088cc]/10 rounded-full blur-[80px]" />
+
+              <div className="flex items-center justify-between mb-6 relative z-10">
+                <h3 className="text-sm font-black uppercase tracking-widest text-white flex items-center gap-2">
+                  <Send className="w-4 h-4 text-[#0088cc] rotate-[320deg]" /> Secure pairing dispatch
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setPairingDialogOpen(false)}
+                  className="p-2 rounded-xl hover:bg-white/5 text-muted-foreground transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="space-y-6 relative z-10">
+                <div className="bg-black/60 rounded-2xl p-5 border border-white/5 text-center">
+                  <p className="text-[10px] text-muted-foreground uppercase tracking-widest mb-4">
+                    Your One-Time Pairing Token
+                  </p>
+                  
+                  {/* Monospace character boxes */}
+                  <div className="flex justify-center gap-2 font-mono mb-4">
+                    {pairingToken.split("").map((char, index) => (
+                      <span
+                        key={index}
+                        className="w-10 h-12 bg-black border border-white/10 rounded-xl flex items-center justify-center text-lg font-black text-white shadow-[0_0_10px_rgba(255,255,255,0.03)]"
+                      >
+                        {char}
+                      </span>
+                    ))}
+                  </div>
+
+                  {/* Countdown line */}
+                  <div className="w-full bg-white/5 rounded-full h-1 overflow-hidden mb-2">
+                    <div 
+                      className={`h-full transition-all duration-300 ${
+                        countdown > 30 ? 'bg-[#0088cc]' : countdown > 10 ? 'bg-amber-500' : 'bg-destructive'
+                      }`}
+                      style={{ width: `${(countdown / 90) * 100}%` }}
+                    />
+                  </div>
+                  
+                  <div className="flex items-center justify-between text-[8px] font-bold text-muted-foreground uppercase tracking-widest px-1">
+                    <span>Valid For One-Time Use</span>
+                    <span>Expires in <span className="text-white font-black">{countdown}s</span></span>
+                  </div>
+                </div>
+
+                <div className="bg-[#0088cc]/5 border border-[#0088cc]/10 rounded-2xl p-4 space-y-2">
+                  <p className="text-[9px] text-[#0088cc] font-black uppercase tracking-wider flex items-center gap-1.5">
+                    <Shield className="w-3.5 h-3.5" /> Security Protocol Instructions:
+                  </p>
+                  <ol className="text-[9px] text-muted-foreground list-decimal pl-4 space-y-1 uppercase tracking-widest leading-relaxed">
+                    <li>Copy your 6-digit token to clipboard.</li>
+                    <li>Launch the Telegram Bot using the dispatcher below.</li>
+                    <li>Send the token or click start to pair your profile securely.</li>
+                  </ol>
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-3">
+                  <button
+                    onClick={async () => {
+                      const ok = await copyToClipboard(pairingToken);
+                      if (ok) toast.success("Token copied to clipboard!");
+                    }}
+                    className="flex-1 py-3 rounded-xl bg-white/5 border border-white/10 hover:border-white/20 text-[9px] font-black uppercase tracking-widest text-white transition-colors active:scale-95"
+                  >
+                    Copy Token
+                  </button>
+                  <a
+                    href={`https://t.me/CyberChitraguptaBot?start=${pairingToken}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 py-3 rounded-xl bg-[#0088cc] hover:bg-[#0088cc]/95 text-white text-[9px] font-black uppercase tracking-widest flex items-center justify-center gap-1.5 transition-all hover:shadow-[0_0_15px_rgba(0,136,204,0.3)] active:scale-95"
+                  >
+                    Open Bot <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+              </div>
             </motion.div>
           </div>
         )}

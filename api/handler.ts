@@ -98,6 +98,86 @@ const matchesUploadSignature = (fileBuffer: Buffer, contentType: string) => {
   return false;
 };
 
+// --- TOTP MFA HELPERS ---
+function base32ToBuf(str: string): Buffer {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let base32 = str.toUpperCase().replace(/=+$/, '');
+  let len = base32.length;
+  let buf = Buffer.alloc(Math.floor(len * 5 / 8));
+  let shift = 8, carry = 0;
+  let byteIdx = 0;
+  for (let i = 0; i < len; i++) {
+    const val = alphabet.indexOf(base32[i]);
+    if (val === -1) throw new Error('Invalid base32 character');
+    carry = (carry << 5) | val;
+    shift -= 5;
+    if (shift <= 0) {
+      buf[byteIdx++] = (carry >> -shift) & 0xff;
+      shift += 8;
+    }
+  }
+  return buf;
+}
+
+function verifyTOTP(secret: string, code: string, window = 1): boolean {
+  const epoch = Math.floor(Date.now() / 1000);
+  const currentStep = Math.floor(epoch / 30);
+  for (let i = -window; i <= window; i++) {
+    const steps = currentStep + i;
+    const counter = Buffer.alloc(8);
+    let tempSteps = steps;
+    for (let j = 7; j >= 0; j--) {
+      counter[j] = tempSteps & 0xff;
+      tempSteps = tempSteps >> 8;
+    }
+    try {
+      const key = base32ToBuf(secret);
+      const hmac = crypto.createHmac('sha1', key);
+      hmac.update(counter);
+      const hmacResult = hmac.digest();
+      const offset = hmacResult[hmacResult.length - 1] & 0xf;
+      const computedCode = ((hmacResult[offset] & 0x7f) << 24) |
+                           ((hmacResult[offset + 1] & 0xff) << 16) |
+                           ((hmacResult[offset + 2] & 0xff) << 8) |
+                           (hmacResult[offset + 3] & 0xff);
+      const otp = computedCode % 1000000;
+      if (String(otp).padStart(6, '0') === code) {
+        return true;
+      }
+    } catch (e) {
+      return false;
+    }
+  }
+  return false;
+}
+
+function generateBase32Secret(): string {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let secret = '';
+  const bytes = crypto.randomBytes(10); // 10 bytes = 80 bits
+  for (let i = 0; i < bytes.length; i++) {
+    secret += alphabet[bytes[i] % 32];
+  }
+  return secret;
+}
+
+function generateRecoveryCodes(): string[] {
+  const codes: string[] = [];
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // Readable chars
+  for (let c = 0; c < 8; c++) {
+    let part1 = '';
+    let part2 = '';
+    const bytes = crypto.randomBytes(8);
+    for (let i = 0; i < 4; i++) {
+      part1 += chars[bytes[i] % chars.length];
+      part2 += chars[bytes[4 + i] % chars.length];
+    }
+    codes.push(`${part1}-${part2}`);
+  }
+  return codes;
+}
+
+
 const isNoData = (data: any, keywords: string[] = []) => {
   if (!data) return true;
   
@@ -2213,6 +2293,288 @@ async function handleOtpFailure(req: VercelRequest, res: VercelResponse) {
   }
 }
 
+async function handleMfaSetup(req: VercelRequest, res: VercelResponse) {
+  setupResponseDelay(res);
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return res.status(500).json({ error: 'Supabase configuration error' });
+
+  try {
+    const authUser = await verifyAuthSession(req, supabase);
+    if (!authUser) {
+      return res.status(401).json({ error: 'Unauthorized: Invalid session' });
+    }
+
+    const { data: profile, error: pErr } = await supabase
+      .from('profiles')
+      .select('mfa_enabled, email')
+      .eq('id', authUser.id)
+      .maybeSingle();
+
+    if (pErr) throw pErr;
+    if (profile?.mfa_enabled) {
+      return res.status(400).json({ error: 'MFA_ALREADY_ENABLED', message: 'Multi-factor authentication is already enabled on this account.' });
+    }
+
+    const secret = generateBase32Secret();
+    const recoveryCodes = generateRecoveryCodes();
+
+    const { error: uErr } = await supabase
+      .from('profiles')
+      .update({
+        totp_secret: secret,
+        recovery_codes: recoveryCodes,
+      })
+      .eq('id', authUser.id);
+
+    if (uErr) throw uErr;
+
+    const email = profile?.email || authUser.email || '';
+    const issuer = 'Cyber Chitragupta';
+    const otpauthUrl = `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(email)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}`;
+
+    return res.status(200).json({
+      success: true,
+      secret,
+      recoveryCodes,
+      email,
+      issuer,
+      otpauthUrl
+    });
+  } catch (err: any) {
+    console.error('[MFA_SETUP] Setup error:', err.message);
+    return res.status(500).json({ error: err.message });
+  }
+}
+
+async function handleMfaVerify(req: VercelRequest, res: VercelResponse) {
+  setupResponseDelay(res);
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return res.status(500).json({ error: 'Supabase configuration error' });
+
+  const { code, mode } = req.body;
+  if (!code) {
+    return res.status(400).json({ error: 'CODE_REQUIRED', message: 'Verification code is required.' });
+  }
+
+  try {
+    const authUser = await verifyAuthSession(req, supabase);
+    if (!authUser) {
+      return res.status(401).json({ error: 'Unauthorized: Invalid session' });
+    }
+
+    const { data: profile, error: pErr } = await supabase
+      .from('profiles')
+      .select('totp_secret, recovery_codes, mfa_enabled, failed_otp_attempts')
+      .eq('id', authUser.id)
+      .maybeSingle();
+
+    if (pErr) throw pErr;
+    if (!profile) {
+      return res.status(404).json({ error: 'PROFILE_NOT_FOUND', message: 'User profile not found.' });
+    }
+
+    const cleanCode = String(code).trim().replace(/\s+/g, '').toUpperCase();
+    const isRecovery = cleanCode.includes('-') || cleanCode.length !== 6;
+
+    let verified = false;
+    let usedRecoveryCode: string | null = null;
+    let updatedRecoveryCodes: string[] = [];
+
+    if (isRecovery) {
+      const codes: string[] = Array.isArray(profile.recovery_codes) ? profile.recovery_codes : [];
+      const codeIndex = codes.findIndex(c => c.toUpperCase().replace(/\s+/g, '') === cleanCode);
+      if (codeIndex !== -1) {
+        verified = true;
+        usedRecoveryCode = codes[codeIndex];
+        updatedRecoveryCodes = codes.filter((_, idx) => idx !== codeIndex);
+      }
+    } else {
+      if (!profile.totp_secret) {
+        return res.status(400).json({ error: 'MFA_NOT_CONFIGURED', message: 'Multi-factor authentication is not configured for this account.' });
+      }
+      verified = verifyTOTP(profile.totp_secret, cleanCode);
+    }
+
+    if (!verified) {
+      const attempts = (profile.failed_otp_attempts || 0) + 1;
+      await supabase
+        .from('profiles')
+        .update({ failed_otp_attempts: attempts })
+        .eq('id', authUser.id);
+
+      const email = authUser.email;
+      if (email) {
+        incrementFailedAttempts(email);
+        const ip = getClientIp(req);
+        incrementIpEmailFailed(ip, email);
+      }
+
+      return res.status(400).json({
+        success: false,
+        error: 'INVALID_CODE',
+        message: isRecovery ? 'Invalid emergency recovery code.' : 'Invalid authenticator code. Check your device clock sync.'
+      });
+    }
+
+    const email = authUser.email;
+    if (email) {
+      clearFailedAttempts(email);
+      const ip = getClientIp(req);
+      clearIpEmailFailed(ip, email);
+    }
+
+    const updates: any = {
+      pending_mfa: false,
+      failed_otp_attempts: 0
+    };
+
+    if (mode === 'setup' || !profile.mfa_enabled) {
+      updates.mfa_enabled = true;
+      updates.legacy_otp_enabled = false;
+      updates.mfa_migration_completed = true;
+    }
+
+    if (usedRecoveryCode) {
+      updates.recovery_codes = updatedRecoveryCodes;
+    }
+
+    const { error: uErr } = await supabase
+      .from('profiles')
+      .update(updates)
+      .eq('id', authUser.id);
+
+    if (uErr) throw uErr;
+
+    if (usedRecoveryCode) {
+      const ip = getClientIp(req);
+      await supabase.from('auth_security_events').insert({
+        user_id: authUser.id,
+        event_type: 'mfa_recovery_code_used',
+        ip_address: ip,
+        metadata: { recovery_code: usedRecoveryCode }
+      }).catch(err => console.error('[SECURITY_EVENT_ERR] Failed to log recovery code usage:', err.message));
+    }
+
+    return res.status(200).json({ success: true, mode });
+  } catch (err: any) {
+    console.error('[MFA_VERIFY] Verification error:', err.message);
+    return res.status(500).json({ error: err.message });
+  }
+}
+
+async function handleTelegramGenerateToken(req: VercelRequest, res: VercelResponse) {
+  setupResponseDelay(res);
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return res.status(500).json({ error: 'Supabase configuration error' });
+
+  try {
+    const authUser = await verifyAuthSession(req, supabase);
+    if (!authUser) {
+      return res.status(401).json({ error: 'Unauthorized: Invalid session' });
+    }
+
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('pending_mfa')
+      .eq('id', authUser.id)
+      .maybeSingle();
+
+    if (profile?.pending_mfa === true) {
+      return res.status(403).json({ error: 'FORBIDDEN', message: 'Security Protocol: MFA verification is pending.' });
+    }
+
+    const token = Array.from(crypto.randomBytes(6)).map(b => (b % 10).toString()).join('');
+
+    const deviceId = getCookie(req, 'device_token') || '';
+    const authHeader = req.headers.authorization || '';
+    const sessionId = crypto.createHash('sha256').update(authHeader).digest('hex');
+    const expiresAt = new Date(Date.now() + 90 * 1000).toISOString();
+
+    await supabase
+      .from('telegram_pairing_tokens')
+      .update({ used: true })
+      .eq('user_id', authUser.id)
+      .eq('used', false);
+
+    const { error: insErr } = await supabase
+      .from('telegram_pairing_tokens')
+      .insert({
+        user_id: authUser.id,
+        token,
+        device_id: deviceId,
+        session_id: sessionId,
+        expires_at: expiresAt,
+        used: false
+      });
+
+    if (insErr) throw insErr;
+
+    return res.status(200).json({
+      success: true,
+      token,
+      expiresAt,
+      botUsername: 'CyberChitraguptaBot'
+    });
+  } catch (err: any) {
+    console.error('[TELEGRAM_TOKEN] Token generation error:', err.message);
+    return res.status(500).json({ error: err.message });
+  }
+}
+
+async function handleTelegramPair(req: VercelRequest, res: VercelResponse) {
+  setupResponseDelay(res);
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return res.status(500).json({ error: 'Supabase configuration error' });
+
+  const apiKey = req.headers['x-api-key'] || (req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.split(' ')[1] : '');
+  const EFFECTIVE_ADMIN_API_KEY = process.env.ADMIN_API_KEY || 'chitragupta_admin_secure_pulse_7722';
+
+  if (!apiKey || apiKey !== EFFECTIVE_ADMIN_API_KEY) {
+    return res.status(403).json({ error: 'FORBIDDEN', message: 'Access Denied: Invalid Administrative Handshake.' });
+  }
+
+  const { token, telegram_id, telegram_username } = req.body;
+  if (!token || !telegram_id) {
+    return res.status(400).json({ error: 'MISSING_PARAMETERS', message: 'Token and telegram_id are required.' });
+  }
+
+  try {
+    const { data: pairingRecord, error: pErr } = await supabase
+      .from('telegram_pairing_tokens')
+      .select('*')
+      .eq('token', String(token).trim())
+      .eq('used', false)
+      .gt('expires_at', new Date().toISOString())
+      .maybeSingle();
+
+    if (pErr || !pairingRecord) {
+      return res.status(400).json({ error: 'INVALID_OR_EXPIRED_TOKEN', message: 'Pairing token is invalid, already used, or expired.' });
+    }
+
+    await supabase
+      .from('telegram_pairing_tokens')
+      .update({ used: true })
+      .eq('id', pairingRecord.id);
+
+    const { error: uErr } = await supabase
+      .from('profiles')
+      .update({
+        telegram_id: Number(telegram_id),
+        telegram_username: telegram_username ? String(telegram_username).trim() : null,
+        telegram_verified: true,
+        telegram_linked_at: new Date().toISOString()
+      })
+      .eq('id', pairingRecord.user_id);
+
+    if (uErr) throw uErr;
+
+    return res.status(200).json({ success: true, message: 'Telegram account successfully paired.' });
+  } catch (err: any) {
+    console.error('[TELEGRAM_PAIR] Pairing error:', err.message);
+    return res.status(500).json({ error: err.message });
+  }
+}
+
 async function handleCreateOrder(req: VercelRequest, res: VercelResponse) {
   const { amount, credits, type, currency = 'INR', receipt = 'receipt_' + Date.now() } = req.body;
   const instance = new Razorpay({ key_id: process.env.RAZORPAY_KEY_ID!, key_secret: process.env.RAZORPAY_KEY_SECRET! });
@@ -2561,6 +2923,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (isPath('/api/auth/register')) return handleRegister(req, res);
   if (isPath('/api/auth/mfa/complete')) return handleMfaComplete(req, res);
   if (isPath('/api/auth/otp/failure')) return handleOtpFailure(req, res);
+  if (isPath('/api/auth/mfa/setup')) return handleMfaSetup(req, res);
+  if (isPath('/api/auth/mfa/verify')) return handleMfaVerify(req, res);
+  if (isPath('/api/auth/telegram/generate-token')) return handleTelegramGenerateToken(req, res);
+  if (isPath('/api/auth/telegram/pair')) return handleTelegramPair(req, res);
   if (isPath('/api/payments/create-order')) return handleCreateOrder(req, res);
   if (isPath('/api/payments/verify-payment')) return handleVerifyPayment(req, res);
   if (isPath('/api/payments/record-failure')) return handlePaymentFailure(req, res);

@@ -45,3 +45,21 @@ export async function recordOtpFailure(reason?: 'invalid' | 'expired' | 'rate_li
     body: JSON.stringify({ reason }),
   });
 }
+
+/** Initiate MFA setup with the server to retrieve QR secret. */
+export async function initiateMfaSetupApi() {
+  return authFetch('/api/auth/mfa/setup', { method: 'POST' });
+}
+
+/** Verify a TOTP code or recovery code. */
+export async function verifyMfaCodeApi(code: string, mode: 'setup' | 'login') {
+  return authFetch('/api/auth/mfa/verify', {
+    method: 'POST',
+    body: JSON.stringify({ code, mode }),
+  });
+}
+
+/** Generate a secure pairing token for Telegram pairing. */
+export async function generateTelegramTokenApi() {
+  return authFetch('/api/auth/telegram/generate-token', { method: 'POST' });
+}

@@ -3,7 +3,7 @@ import { supabase, purgeAuthStorage } from "@/lib/supabase";
 import { User, Session } from "@supabase/supabase-js";
 import { useNavigate } from "react-router-dom";
 import { getHardwareId } from "@/lib/device";
-import { sendOtpChallenge, completeMfaVerification, recordOtpFailure } from "@/lib/auth-api";
+import { sendOtpChallenge, completeMfaVerification, recordOtpFailure, initiateMfaSetupApi, verifyMfaCodeApi } from "@/lib/auth-api";
 
 const SENSITIVE_AUTH_MESSAGE =
   /hardware|fingerprint|mac[_\s-]?addr|device[_\s-]?id|node[_\s-]?id|WEB_NODE_|WEB_HW_|registered[_\s-]?node|current[_\s-]?node/i;
@@ -80,7 +80,7 @@ export interface DatabaseProfile {
   pending_mfa: boolean;
 }
 
-export type AuthStep = 'idle' | 'pre_check' | 'credentials' | 'await_captcha' | 'otp_sent' | 'otp_verify' | 'complete' | 'error';
+export type AuthStep = 'idle' | 'pre_check' | 'credentials' | 'await_captcha' | 'otp_sent' | 'otp_verify' | 'totp_verify' | 'mfa_setup' | 'complete' | 'error';
 
 interface AuthContextValue {
   session:      Session | null;
@@ -93,12 +93,16 @@ interface AuthContextValue {
   handshakeComplete: boolean;
   error:        string | null;
   idleWarning:  boolean;
+  mfaSetupData: any | null;
   /** Password + device check only; if Turnstile is configured, call `sendLoginOtp` after CAPTCHA. */
   loginThroughPassword: (identifier: string, password: string) => Promise<void>;
   completeLoginWithPasswordAndOtp: (identifier: string, password: string, captchaToken: string | null) => Promise<void>;
   /** Send email OTP (requires prior `loginThroughPassword`); pass Turnstile token when enabled. */
   sendLoginOtp: (captchaToken?: string | null) => Promise<void>;
   verifyOtp:    (code: string) => Promise<void>;
+  verifyTotpCode: (code: string) => Promise<void>;
+  initiateMfaSetup: () => Promise<any>;
+  finalizeMfaSetup: (code: string, secret: string, recoveryCodes: string[]) => Promise<void>;
   logout:       () => Promise<void>;
   abortHandshake: () => Promise<void>;
   // Keep these for existing app compatibility
@@ -120,6 +124,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [handshakeComplete, setHandshakeComplete] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [idleWarning, setIdleWarning] = useState(false);
+  const [mfaSetupData, setMfaSetupData] = useState<any | null>(null);
   
   const navigate = useNavigate();
   const otpEmailRef = useRef<string | null>(null);
@@ -421,6 +426,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw new Error(signInError.message);
     }
 
+    // Query profiles to see if they are enrolled in TOTP MFA
+    const { data: profileCheck, error: profErr } = await supabase
+      .from('profiles')
+      .select('mfa_enabled')
+      .eq('email', email)
+      .maybeSingle();
+
+    if (profErr || !profileCheck) {
+      console.error("[AUTH] Profile Check Error during login:", profErr);
+      await logout();
+      throw new Error("SECURITY_FAULT: Could not establish secure profile session.");
+    }
+
     console.log("[AUTH_TRACE] Phase 3: Marking MFA Required in Database");
     const { error: rpcError } = await supabase.rpc("set_pending_mfa", {
       mfa_value: true,
@@ -433,8 +451,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     awaitingCaptchaAfterPasswordRef.current = false;
-    await sendLoginOtpInternal(captchaToken);
-    console.log("[AUTH] Handshake Step: OTP_SENT. Awaiting verification.");
+
+    if (profileCheck.mfa_enabled === true) {
+      console.log("[AUTH] User has MFA enabled. Directing to TOTP Verification.");
+      setAuthStep("totp_verify");
+      setPendingMfa(true);
+    } else {
+      console.log("[AUTH] User has legacy OTP enabled. Dispatching email OTP challenge.");
+      await sendLoginOtpInternal(captchaToken);
+      console.log("[AUTH] Handshake Step: OTP_SENT. Awaiting verification.");
+    }
   };
 
   const sendLoginOtp = async (captchaToken?: string | null) => {
@@ -534,6 +560,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!userToUse) {
         console.error("[AUTH_TRACE] verifyOtp - Identity lost after verification.");
         throw new Error("IDENT_RESOLVE_FAULT: Identity lost after verification.");
+      }
+
+      // Check if user has MFA setup enabled
+      const { data: profileCheck, error: pCheckErr } = await supabase
+        .from('profiles')
+        .select('mfa_enabled')
+        .eq('id', userToUse.id)
+        .maybeSingle();
+
+      if (pCheckErr) {
+        console.error("[AUTH_TRACE] verifyOtp - profile check error:", pCheckErr);
+      }
+
+      const mfaEnabled = profileCheck?.mfa_enabled === true;
+
+      if (!mfaEnabled) {
+        console.log("[AUTH_TRACE] verifyOtp - Unmigrated profile. Routing to mandatory MFA setup.");
+        setAuthStep('mfa_setup');
+        setPendingMfa(true);
+        setHandshakeComplete(false);
+        handshakeCompleteRef.current = false;
+        authStepRef.current = 'mfa_setup';
+        
+        // Clean up OTP storage
+        sessionStorage.removeItem('cc_otp_email');
+        setStepLoading(false);
+        setAuthLoading(false);
+        handshakeActive.current = false;
+        return;
       }
 
       // SUCCESS — clear MFA via server RPC only (client cannot set pending_mfa=false)
@@ -640,6 +695,65 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const initiateMfaSetup = async () => {
+    setError(null);
+    setStepLoading(true);
+    try {
+      const data = await initiateMfaSetupApi();
+      setMfaSetupData(data);
+      return data;
+    } catch (err: any) {
+      console.error("[AUTH] MFA Setup initiation failed:", err);
+      setError(err.message || "Failed to initiate MFA setup.");
+      throw err;
+    } finally {
+      setStepLoading(false);
+    }
+  };
+
+  const finalizeMfaSetup = async (code: string, secret: string, recoveryCodes: string[]) => {
+    setError(null);
+    setStepLoading(true);
+    try {
+      await verifyMfaCodeApi(code, 'setup');
+      setMfaSetupData(null);
+      
+      await refreshProfile();
+      
+      setAuthStep('complete');
+      setHandshakeComplete(true);
+      setPendingMfa(false);
+    } catch (err: any) {
+      console.error("[AUTH] MFA Setup finalization failed:", err);
+      setError(err.message || "Invalid setup code. Scan QR again.");
+      throw err;
+    } finally {
+      setStepLoading(false);
+    }
+  };
+
+  const verifyTotpCode = async (code: string) => {
+    setError(null);
+    setStepLoading(true);
+    try {
+      await verifyMfaCodeApi(code, 'login');
+      
+      await refreshProfile();
+      
+      setAuthStep('complete');
+      setHandshakeComplete(true);
+      setPendingMfa(false);
+      
+      sessionStorage.removeItem('cc_otp_email');
+    } catch (err: any) {
+      console.error("[AUTH] TOTP login verification failed:", err);
+      setError(err.message || "Invalid authenticator code. Check your device clock.");
+      throw err;
+    } finally {
+      setStepLoading(false);
+    }
+  };
+
   const logout = async () => {
     try {
       console.log("[AUTH] Initiating terminal sign-out sequence.");
@@ -743,6 +857,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return (
     <AuthContext.Provider value={{
       session, user, profile, authLoading, stepLoading, pendingMfa, authStep, handshakeComplete, error, idleWarning,
+      mfaSetupData, verifyTotpCode, initiateMfaSetup, finalizeMfaSetup,
       loginThroughPassword, completeLoginWithPasswordAndOtp, sendLoginOtp, verifyOtp, logout, abortHandshake, signUp, refreshProfile, optimisticUpdateCredits
     }}>
       {children}

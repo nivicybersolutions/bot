@@ -1,7 +1,7 @@
 import { useAppRefresh } from '@/hooks/useAppRefresh';
 import { useState, useEffect, useRef } from "react";
 import { useNavigate, Link } from "react-router-dom";
-import { Mail, Lock, Eye, EyeOff, RefreshCcw, User, Phone, Briefcase, GraduationCap, Shield, Upload, CheckCircle2, ArrowRight, ArrowLeft, Gift } from "lucide-react";
+import { Mail, Lock, Eye, EyeOff, RefreshCcw, User, Phone, Briefcase, GraduationCap, Shield, Upload, CheckCircle2, ArrowRight, ArrowLeft, Gift, Copy, Download, ExternalLink } from "lucide-react";
 import { motion, AnimatePresence, useMotionValue, useTransform, useSpring } from "framer-motion";
 import { useAuth, UserRole } from "@/contexts/AuthContext";
 import { toast } from "sonner";
@@ -38,7 +38,11 @@ const Login = () => {
     error: authError,
     abortHandshake,
     verifyOtp,
-    pendingMfa
+    pendingMfa,
+    mfaSetupData,
+    verifyTotpCode,
+    initiateMfaSetup,
+    finalizeMfaSetup
   } = useAuth();
   const loginFormRef = useRef<HTMLFormElement>(null);
   const turnstileRef = useRef<TurnstileCaptchaHandle>(null);
@@ -58,6 +62,14 @@ const Login = () => {
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
   const [captchaLoading, setCaptchaLoading] = useState(false);
   const turnstileRequired = !!getTurnstileSiteKey();
+
+  // MFA & TOTP States
+  const [totpCode, setTotpCode] = useState("");
+  const [setupTotpCode, setSetupTotpCode] = useState("");
+  const [mfaSetupStep, setMfaSetupStep] = useState(1);
+  const [recoveryCodesCheckbox, setRecoveryCodesCheckbox] = useState(false);
+  const [copiedRecoveryCodes, setCopiedRecoveryCodes] = useState(false);
+  const [recoveryCodeMode, setRecoveryCodeMode] = useState(false);
 
   // Register Specific States
   const [fullName, setFullName] = useState("");
@@ -159,6 +171,16 @@ const Login = () => {
     }
     return () => clearInterval(interval);
   }, [lockoutTime]);
+
+  // Auto-initiate MFA Setup when routed to that step
+  useEffect(() => {
+    if (authStep === 'mfa_setup' && !mfaSetupData && !stepLoading) {
+      initiateMfaSetup().catch(err => {
+        console.error("Auto-initiating MFA setup failed:", err);
+        toast.error("Failed to generate MFA setup key. Please retry.");
+      });
+    }
+  }, [authStep, mfaSetupData]);
 
   // Parallax effect
   const x = useMotionValue(0);
@@ -302,6 +324,71 @@ const Login = () => {
     } finally {
       // Managed by AuthContext
 
+    }
+  };
+
+  const copyToClipboard = (text: string, message: string) => {
+    navigator.clipboard.writeText(text);
+    toast.success(message);
+  };
+
+  const downloadRecoveryCodes = (codes: string[]) => {
+    const fileContent = `CYBER CHITRAGUPTA EMERGENCY RECOVERY CODES\n=========================================\n\nKeep these codes in a safe place. If you lose access to your Authenticator App, you can use these codes to verify your identity.\nEach code can only be used ONCE.\n\n` + codes.join('\n') + `\n\nGenerated: ${new Date().toISOString()}`;
+    const element = document.createElement("a");
+    const file = new Blob([fileContent], { type: 'text/plain' });
+    element.href = URL.createObjectURL(file);
+    element.download = "cyber_chitragupta_recovery_codes.txt";
+    document.body.appendChild(element);
+    element.click();
+    document.body.removeChild(element);
+    setCopiedRecoveryCodes(true);
+    toast.success("Recovery codes downloaded successfully!");
+  };
+
+  const handleTotpSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!totpCode.trim()) return toast.error(recoveryCodeMode ? "Enter emergency recovery code." : "Enter 6-digit authenticator code.");
+    
+    setOtpError(null);
+    const toastId = toast.loading(recoveryCodeMode ? "Verifying recovery code..." : "Verifying authenticator code...");
+    try {
+      await verifyTotpCode(totpCode.trim());
+      toast.success("Mainframe Connected.", { id: toastId });
+      
+      if (user && profile) {
+        setTimeout(() => {
+          const fallbackRoute = profile.is_admin ? "/admin" : "/dashboard";
+          navigate(fallbackRoute, { replace: true });
+        }, 1000);
+      }
+    } catch (error: any) {
+      console.error("[AUTH] TOTP Handshake Failure:", error);
+      toast.error(error?.message || "Invalid Code. Please try again.", { id: toastId });
+      setOtpError(error?.message || "Verification failed. Check code.");
+    }
+  };
+
+  const handleMfaSetupSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (setupTotpCode.trim().length !== 6) return toast.error("Enter 6-digit authenticator code.");
+    if (!mfaSetupData?.secret) return toast.error("MFA session error. Re-initiating...");
+    
+    setOtpError(null);
+    const toastId = toast.loading("Configuring Multi-Factor Authentication...");
+    try {
+      await finalizeMfaSetup(setupTotpCode.trim(), mfaSetupData.secret, mfaSetupData.recoveryCodes);
+      toast.success("MFA Setup Successful. Mainframe Secured.", { id: toastId });
+      
+      if (user && profile) {
+        setTimeout(() => {
+          const fallbackRoute = profile.is_admin ? "/admin" : "/dashboard";
+          navigate(fallbackRoute, { replace: true });
+        }, 1000);
+      }
+    } catch (error: any) {
+      console.error("[AUTH] MFA Setup Finalization Failure:", error);
+      toast.error(error?.message || "Invalid setup code. Please try again.", { id: toastId });
+      setOtpError(error?.message || "Verification failed. Scan QR again.");
     }
   };
 
@@ -622,69 +709,402 @@ const Login = () => {
                   </form>
                   )
                 ) : (
-                  <form onSubmit={handleOtpSubmit} className="space-y-6">
-                    <div className="space-y-2">
-                      <label htmlFor="otp-input" className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Verification Code</label>
-                      <div className="relative group">
-                        <Shield className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-primary animate-pulse" />
-                        <input id="otp-input" disabled={!!lockoutTime} name="otp" type="text" maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder={lockoutTime ? lockoutCountdown : "0 0 0 0 0 0"} className="w-full bg-black/60 rounded-2xl pl-12 pr-4 py-4 text-center text-xl font-black text-primary tracking-[0.5em] placeholder:text-muted-foreground/20 outline-none border border-primary/20 focus:border-primary/50 transition-all font-mono disabled:opacity-50" required autoFocus />
+                  authStep === 'totp_verify' ? (
+                    <form onSubmit={handleTotpSubmit} className="space-y-6">
+                      <div className="text-center space-y-1">
+                        <h2 className="text-sm font-black text-white tracking-wider uppercase">
+                          {recoveryCodeMode ? "Emergency Backup Authentication" : "Enterprise MFA Gate"}
+                        </h2>
+                        <p className="text-[9px] text-white/40 uppercase tracking-widest font-mono">
+                          {recoveryCodeMode ? "Enter secure one-time recovery code" : "Verify access with your Authenticator App"}
+                        </p>
                       </div>
-                    </div>
-                    {otpError && (
-                      <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-center">
-                        <p className="text-[10px] text-red-500 font-bold uppercase tracking-widest">{otpError}</p>
+
+                      <div className="space-y-2">
+                        <label htmlFor="totp-input" className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">
+                          {recoveryCodeMode ? "Recovery Code" : "Authenticator Code"}
+                        </label>
+                        <div className="relative group">
+                          <Shield className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-primary animate-pulse" />
+                          <input
+                            id="totp-input"
+                            name="totp"
+                            type="text"
+                            maxLength={recoveryCodeMode ? 19 : 6}
+                            value={totpCode}
+                            onChange={(e) => {
+                              if (recoveryCodeMode) {
+                                setTotpCode(e.target.value);
+                              } else {
+                                setTotpCode(e.target.value.replace(/\D/g, ""));
+                              }
+                            }}
+                            placeholder={recoveryCodeMode ? "XXXX-XXXX-XXXX" : "0 0 0 0 0 0"}
+                            className="w-full bg-black/60 rounded-2xl pl-12 pr-4 py-4 text-center text-xl font-black text-primary tracking-[0.25em] placeholder:text-muted-foreground/20 outline-none border border-primary/20 focus:border-primary/50 transition-all font-mono"
+                            required
+                            autoFocus
+                          />
+                        </div>
                       </div>
-                    )}
-                    {wrongAttempts > 0 && !lockoutTime && (
-                      <p className="text-center text-[10px] text-white/50 uppercase tracking-widest">{3 - wrongAttempts} attempts remaining</p>
-                    )}
-                    <motion.button whileHover={!lockoutTime ? { scale: 1.01 } : {}} whileTap={!lockoutTime ? { scale: 0.99 } : {}} type="submit" disabled={stepLoading || !!lockoutTime} className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] hover:brightness-110 flex items-center justify-center gap-3 shadow-[0_0_30px_rgba(182,230,206,0.2)] disabled:opacity-50" >
-                      {stepLoading ? <RefreshCcw className="w-4 h-4 animate-spin" /> : "Verify Identity"}
-                    </motion.button>
-                    
-                    <div className="flex flex-col gap-3">
-                      <button 
-                        type="button" 
-                        disabled={resendTimer > 0 || stepLoading}
-                        onClick={handleResendOtp}
-                        className="w-full h-12 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/5 transition-all flex items-center justify-center gap-3 group disabled:opacity-30"
+
+                      {otpError && (
+                        <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-center">
+                          <p className="text-[10px] text-red-500 font-bold uppercase tracking-widest">{otpError}</p>
+                        </div>
+                      )}
+
+                      <motion.button
+                        whileHover={{ scale: 1.01 }}
+                        whileTap={{ scale: 0.99 }}
+                        type="submit"
+                        disabled={stepLoading}
+                        className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] hover:brightness-110 flex items-center justify-center gap-3 shadow-[0_0_30px_rgba(182,230,206,0.2)] disabled:opacity-50"
                       >
-                        <RefreshCcw size={14} className={`text-primary ${resendTimer === 0 ? 'group-hover:rotate-180 transition-transform duration-700' : ''}`} />
-                        <span className="text-[10px] font-black uppercase tracking-[0.2em] text-white">
-                          {resendTimer > 0 ? (
-                            `Re-Challenge: ${resendTimer}s`
-                          ) : (
-                            "Issue New Code"
+                        {stepLoading ? <RefreshCcw className="w-4 h-4 animate-spin" /> : "Verify Identity"}
+                      </motion.button>
+
+                      <div className="flex flex-col gap-3">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRecoveryCodeMode(!recoveryCodeMode);
+                            setTotpCode("");
+                            setOtpError(null);
+                          }}
+                          className="w-full h-12 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/5 transition-all flex items-center justify-center gap-2 group"
+                        >
+                          <span className="text-[10px] font-black uppercase tracking-[0.2em] text-white">
+                            {recoveryCodeMode ? "Use Authenticator Code" : "Use Emergency Recovery Code"}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={isAborting || stepLoading}
+                          onClick={async () => {
+                            setIsAborting(true);
+                            try {
+                              await abortHandshake();
+                              setIsOtpMode(false);
+                              setEmail("");
+                              setPassword("");
+                              setTotpCode("");
+                              setOtpError(null);
+                              toast.info("Session ended securely.");
+                            } catch (err: any) {
+                              console.error("[AUTH] Abort Protocol Error:", err);
+                              toast.error("Handshake abort aborted. Terminating session...");
+                              await logout();
+                              setIsOtpMode(false);
+                            } finally {
+                              setIsAborting(false);
+                            }
+                          }}
+                          className="w-full text-[9px] font-black text-white/40 hover:text-white transition-colors uppercase tracking-[0.2em] disabled:opacity-30"
+                        >
+                          {isAborting ? "Purging Session..." : "Abort Handshake"}
+                        </button>
+                      </div>
+                    </form>
+                  ) : authStep === 'mfa_setup' ? (
+                    <div className="space-y-6">
+                      <div className="text-center space-y-1">
+                        <h2 className="text-sm font-black text-white tracking-wider uppercase">Mandatory Security Upgrade</h2>
+                        <p className="text-[9px] text-white/40 uppercase tracking-widest font-mono">Step {mfaSetupStep} of 3</p>
+                      </div>
+
+                      {/* 3-Step Custom Progress Indicator */}
+                      <div className="flex items-center justify-between px-1">
+                        {[1, 2, 3].map((s) => (
+                          <div key={s} className="flex items-center flex-1 last:flex-none">
+                            <div
+                              className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-black tracking-tighter transition-all duration-300 border ${
+                                mfaSetupStep >= s
+                                  ? "bg-primary border-primary text-black shadow-[0_0_10px_rgba(182,230,206,0.5)]"
+                                  : "bg-black/40 border-white/10 text-white/40"
+                              }`}
+                            >
+                              {s}
+                            </div>
+                            {s < 3 && (
+                              <div
+                                className={`h-[2px] flex-1 mx-2 transition-all duration-500 ${
+                                  mfaSetupStep > s ? "bg-primary shadow-[0_0_5px_rgba(182,230,206,0.5)]" : "bg-white/10"
+                                }`}
+                              />
+                            )}
+                          </div>
+                        ))}
+                      </div>
+
+                      {stepLoading && !mfaSetupData ? (
+                        <div className="flex flex-col items-center justify-center py-10 space-y-4">
+                          <RefreshCcw className="w-8 h-8 text-primary animate-spin" />
+                          <p className="text-[10px] font-black uppercase text-white/40 tracking-[0.2em]">Generating Cryptographic Vault...</p>
+                        </div>
+                      ) : mfaSetupData ? (
+                        <>
+                          {/* STEP 1: QR & Secret */}
+                          {mfaSetupStep === 1 && (
+                            <div className="space-y-5 animate-fadeIn">
+                              <p className="text-center text-[10px] text-white/70 tracking-wide font-bold px-2 leading-relaxed">
+                                Install an <span className="text-primary font-black">Authenticator App</span> on your device, then scan the QR code to pair your account.
+                              </p>
+                              
+                              <div className="flex justify-center">
+                                <div className="bg-white/5 p-3 rounded-[2rem] border border-white/5 shadow-2xl relative group">
+                                  <img
+                                    src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(mfaSetupData.otpauthUrl)}`}
+                                    alt="MFA QR Code"
+                                    className="w-[180px] h-[180px] rounded-2xl border border-white/10"
+                                  />
+                                </div>
+                              </div>
+
+                              <div className="space-y-2 bg-white/5 border border-white/5 rounded-2xl p-4">
+                                <div className="flex justify-between items-center">
+                                  <span className="text-[9px] font-black text-white/40 uppercase tracking-wider">Manual Secret Key</span>
+                                  <button
+                                    onClick={() => copyToClipboard(mfaSetupData.secret, "Secret key copied to clipboard!")}
+                                    className="text-[9px] font-black text-primary uppercase tracking-widest hover:brightness-110 flex items-center gap-1 cursor-pointer"
+                                    type="button"
+                                  >
+                                    <Copy size={10} /> Copy
+                                  </button>
+                                </div>
+                                <p className="text-[11px] text-center font-mono font-bold tracking-widest text-primary break-all bg-black/40 py-2 rounded-xl border border-white/5 select-all">
+                                  {mfaSetupData.secret}
+                                </p>
+                              </div>
+
+                              <motion.button
+                                whileHover={{ scale: 1.01 }}
+                                whileTap={{ scale: 0.99 }}
+                                type="button"
+                                onClick={() => setMfaSetupStep(2)}
+                                className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] hover:brightness-110 flex items-center justify-center gap-3 shadow-[0_0_30px_rgba(182,230,206,0.2)]"
+                              >
+                                Continue to Backup <ArrowRight size={14} />
+                              </motion.button>
+                            </div>
                           )}
-                        </span>
-                      </button>
-                      
-                      <button 
-                        type="button" 
+
+                          {/* STEP 2: Backup Recovery Codes */}
+                          {mfaSetupStep === 2 && (
+                            <div className="space-y-5 animate-fadeIn">
+                              <p className="text-center text-[10px] text-white/70 tracking-wide font-bold px-2 leading-relaxed">
+                                Save these backup recovery codes in a secure location. You can use these to recover access if you lose your Authenticator device.
+                              </p>
+
+                              <div className="grid grid-cols-2 gap-2 bg-black/40 border border-white/5 rounded-2xl p-4 font-mono text-[10px] text-primary font-bold">
+                                {mfaSetupData.recoveryCodes.map((code: string, idx: number) => (
+                                  <div key={idx} className="flex justify-center items-center py-1 bg-white/5 rounded-lg border border-white/5">
+                                    {code}
+                                  </div>
+                                ))}
+                              </div>
+
+                              <div className="flex gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => copyToClipboard(mfaSetupData.recoveryCodes.join("\n"), "Recovery codes copied!")}
+                                  className="flex-1 h-12 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/5 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                                >
+                                  <Copy size={12} className="text-primary" />
+                                  <span className="text-[10px] font-black uppercase tracking-wider text-white">Copy All</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => downloadRecoveryCodes(mfaSetupData.recoveryCodes)}
+                                  className="flex-1 h-12 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/5 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                                >
+                                  <Download size={12} className="text-primary" />
+                                  <span className="text-[10px] font-black uppercase tracking-wider text-white">Download txt</span>
+                                </button>
+                              </div>
+
+                              <label className="flex items-start gap-3 bg-white/5 border border-white/5 rounded-2xl p-4 cursor-pointer select-none">
+                                <input
+                                  type="checkbox"
+                                  checked={recoveryCodesCheckbox}
+                                  onChange={(e) => setRecoveryCodesCheckbox(e.target.checked)}
+                                  className="mt-0.5 border border-white/10 rounded accent-primary bg-black/60 focus:ring-0 outline-none w-4 h-4 cursor-pointer"
+                                />
+                                <span className="text-[10px] font-bold text-white/70 leading-relaxed">
+                                  I have securely written down or backed up these emergency recovery codes.
+                                </span>
+                              </label>
+
+                              <div className="flex gap-3">
+                                <button
+                                  type="button"
+                                  onClick={() => setMfaSetupStep(1)}
+                                  className="flex-1 h-14 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/5 text-[10px] font-black uppercase tracking-[0.2em] text-white flex items-center justify-center gap-2 cursor-pointer"
+                                >
+                                  <ArrowLeft size={12} /> Back
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!recoveryCodesCheckbox}
+                                  onClick={() => setMfaSetupStep(3)}
+                                  className="flex-[2] bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] hover:brightness-110 flex items-center justify-center gap-2 shadow-[0_0_30px_rgba(182,230,206,0.2)] disabled:opacity-50"
+                                >
+                                  Continue <ArrowRight size={12} />
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
+                          {/* STEP 3: Verification */}
+                          {mfaSetupStep === 3 && (
+                            <form onSubmit={handleMfaSetupSubmit} className="space-y-5 animate-fadeIn">
+                              <p className="text-center text-[10px] text-white/70 tracking-wide font-bold px-2 leading-relaxed">
+                                Confirm the integration by entering the current 6-digit verification code from your new <span className="text-primary font-black">Authenticator App</span> connection.
+                              </p>
+
+                              <div className="space-y-2">
+                                <label htmlFor="setup-totp-input" className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Pairing Code</label>
+                                <div className="relative group">
+                                  <Shield className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-primary animate-pulse" />
+                                  <input
+                                    id="setup-totp-input"
+                                    type="text"
+                                    maxLength={6}
+                                    value={setupTotpCode}
+                                    onChange={(e) => setSetupTotpCode(e.target.value.replace(/\D/g, ""))}
+                                    placeholder="0 0 0 0 0 0"
+                                    className="w-full bg-black/60 rounded-2xl pl-12 pr-4 py-4 text-center text-xl font-black text-primary tracking-[0.5em] placeholder:text-muted-foreground/20 outline-none border border-primary/20 focus:border-primary/50 transition-all font-mono"
+                                    required
+                                    autoFocus
+                                  />
+                                </div>
+                              </div>
+
+                              {otpError && (
+                                <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-center">
+                                  <p className="text-[10px] text-red-500 font-bold uppercase tracking-widest">{otpError}</p>
+                                </div>
+                              )}
+
+                              <div className="flex gap-3">
+                                <button
+                                  type="button"
+                                  onClick={() => setMfaSetupStep(2)}
+                                  className="flex-1 h-14 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/5 text-[10px] font-black uppercase tracking-[0.2em] text-white flex items-center justify-center gap-2 cursor-pointer"
+                                >
+                                  <ArrowLeft size={12} /> Back
+                                </button>
+                                <motion.button
+                                  whileHover={{ scale: 1.01 }}
+                                  whileTap={{ scale: 0.99 }}
+                                  type="submit"
+                                  disabled={stepLoading}
+                                  className="flex-[2] bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] hover:brightness-110 flex items-center justify-center gap-2 shadow-[0_0_30px_rgba(182,230,206,0.2)] disabled:opacity-50"
+                                >
+                                  {stepLoading ? <RefreshCcw className="w-4 h-4 animate-spin" /> : "Verify & Enable MFA"}
+                                </motion.button>
+                              </div>
+                            </form>
+                          )}
+                        </>
+                      ) : (
+                        <div className="text-center py-6 text-[10px] text-white/50 uppercase tracking-widest">
+                          MFA Generation Failure. Close this window and try again.
+                        </div>
+                      )}
+
+                      <button
+                        type="button"
                         disabled={isAborting || stepLoading}
-                        onClick={async () => { 
+                        onClick={async () => {
                           setIsAborting(true);
                           try {
                             await abortHandshake();
-                            setIsOtpMode(false); 
+                            setIsOtpMode(false);
                             setEmail("");
                             setPassword("");
-                            toast.info("Handshake Aborted.");
+                            setTotpCode("");
+                            setOtpError(null);
+                            toast.info("Security enrollment aborted safely.");
                           } catch (err: any) {
                             console.error("[AUTH] Abort Protocol Error:", err);
-                            toast.error("Failed to safely abort. Purging local session.");
-                            await logout(); // Final fallback
+                            toast.error("Failed to safely abort. Terminating session...");
+                            await logout();
                             setIsOtpMode(false);
                           } finally {
                             setIsAborting(false);
                           }
-                        }} 
-                        className="w-full text-[9px] font-black text-white/40 hover:text-white transition-colors uppercase tracking-[0.2em] disabled:opacity-30" 
+                        }}
+                        className="w-full text-[9px] font-black text-white/40 hover:text-white transition-colors uppercase tracking-[0.2em] disabled:opacity-30 text-center"
                       >
-                        {isAborting ? "Purging Session..." : "Abort Handshake"}
+                        {isAborting ? "Purging Session..." : "Abort Setup & Disconnect"}
                       </button>
                     </div>
-                  </form>
+                  ) : (
+                    <form onSubmit={handleOtpSubmit} className="space-y-6">
+                      <div className="space-y-2">
+                        <label htmlFor="otp-input" className="text-[10px] font-black tracking-widest text-muted-foreground uppercase ml-1">Verification Code</label>
+                        <div className="relative group">
+                          <Shield className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-primary animate-pulse" />
+                          <input id="otp-input" disabled={!!lockoutTime} name="otp" type="text" maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder={lockoutTime ? lockoutCountdown : "0 0 0 0 0 0"} className="w-full bg-black/60 rounded-2xl pl-12 pr-4 py-4 text-center text-xl font-black text-primary tracking-[0.5em] placeholder:text-muted-foreground/20 outline-none border border-primary/20 focus:border-primary/50 transition-all font-mono disabled:opacity-50" required autoFocus />
+                        </div>
+                      </div>
+                      {otpError && (
+                        <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-center">
+                          <p className="text-[10px] text-red-500 font-bold uppercase tracking-widest">{otpError}</p>
+                        </div>
+                      )}
+                      {wrongAttempts > 0 && !lockoutTime && (
+                        <p className="text-center text-[10px] text-white/50 uppercase tracking-widest">{3 - wrongAttempts} attempts remaining</p>
+                      )}
+                      <motion.button whileHover={!lockoutTime ? { scale: 1.01 } : {}} whileTap={!lockoutTime ? { scale: 0.99 } : {}} type="submit" disabled={stepLoading || !!lockoutTime} className="w-full bg-primary text-black py-4 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] hover:brightness-110 flex items-center justify-center gap-3 shadow-[0_0_30px_rgba(182,230,206,0.2)] disabled:opacity-50" >
+                        {stepLoading ? <RefreshCcw className="w-4 h-4 animate-spin" /> : "Verify Identity"}
+                      </motion.button>
+                      
+                      <div className="flex flex-col gap-3">
+                        <button 
+                          type="button" 
+                          disabled={resendTimer > 0 || stepLoading}
+                          onClick={handleResendOtp}
+                          className="w-full h-12 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/5 transition-all flex items-center justify-center gap-3 group disabled:opacity-30"
+                        >
+                          <RefreshCcw size={14} className={`text-primary ${resendTimer === 0 ? 'group-hover:rotate-180 transition-transform duration-700' : ''}`} />
+                          <span className="text-[10px] font-black uppercase tracking-[0.2em] text-white">
+                            {resendTimer > 0 ? (
+                              `Re-Challenge: ${resendTimer}s`
+                            ) : (
+                              "Issue New Code"
+                            )}
+                          </span>
+                        </button>
+                        
+                        <button 
+                          type="button" 
+                          disabled={isAborting || stepLoading}
+                          onClick={async () => { 
+                            setIsAborting(true);
+                            try {
+                              await abortHandshake();
+                              setIsOtpMode(false); 
+                              setEmail("");
+                              setPassword("");
+                              toast.info("Handshake Aborted.");
+                            } catch (err: any) {
+                              console.error("[AUTH] Abort Protocol Error:", err);
+                              toast.error("Failed to safely abort. Purging local session.");
+                              await logout(); // Final fallback
+                              setIsOtpMode(false);
+                            } finally {
+                              setIsAborting(false);
+                            }
+                          }} 
+                          className="w-full text-[9px] font-black text-white/40 hover:text-white transition-colors uppercase tracking-[0.2em] disabled:opacity-30" 
+                        >
+                          {isAborting ? "Purging Session..." : "Abort Handshake"}
+                        </button>
+                      </div>
+                    </form>
+                  )
                 )}
 
                 <div className="flex items-center justify-between pt-4">
