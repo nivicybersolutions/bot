@@ -135,7 +135,13 @@ const Login = () => {
   // THE ONLY navigation useEffect in this file
   useEffect(() => {
     if (authLoading)                          return; // wait for auth to resolve
-    if (!user)                                return; // no session — stay on login
+    if (!user) {
+      if (isOtpMode) {
+        console.log("[AUTH_TRACE] Login effect - No user session. Clearing OTP mode.");
+        setIsOtpMode(false);
+      }
+      return; // no session — stay on login
+    }
     
     // 🛡️ CRITICAL: If the handshake hit an error (like rate limit), stay on current mode
     // to allow the user to see the error and retry.
@@ -713,7 +719,20 @@ const Login = () => {
                           </p>
                         </div>
 
-                        {stepLoading || !totpSetupData ? (
+                        {authError && !totpSetupData && !stepLoading ? (
+                          <div className="flex flex-col items-center justify-center py-6 space-y-4 text-center">
+                            <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-xl w-full">
+                              <p className="text-[10px] text-red-500 font-bold uppercase tracking-widest">{authError}</p>
+                            </div>
+                            <button 
+                              type="button" 
+                              onClick={initiateTotpSetup} 
+                              className="bg-white/10 text-white py-3 px-6 rounded-2xl font-black text-[11px] uppercase tracking-[0.25em] hover:bg-white/20 transition-all"
+                            >
+                              Retry Setup
+                            </button>
+                          </div>
+                        ) : stepLoading || !totpSetupData ? (
                           <div className="flex flex-col items-center justify-center py-10 space-y-4">
                             <RefreshCcw className="w-6 h-6 text-primary animate-spin" />
                             <p className="text-[8px] text-white/40 uppercase tracking-widest text-center animate-pulse">Generating Secure Pair Token...</p>
