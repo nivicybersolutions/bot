@@ -1,7 +1,6 @@
 # Cyber Chitragupta
 
-
-[![Security Policy](https://img.shields.io/badge/Security-Policy-brightgreen.svg)](.github/SECURITY.md)
+![Security Policy](https://img.shields.io/badge/Security-Policy-brightgreen.svg)](.github/SECURITY.md)
 [![Code of Conduct](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa.svg)](.github/CODE_OF_CONDUCT.md)
 [![GitHub issues](https://img.shields.io/github/issues/Mani19492/chitrgupta-dashboard-design)](https://github.com/Mani19492/chitrgupta-dashboard-design/issues)
 [![GitHub PRs](https://img.shields.io/github/issues-pr/Mani19492/chitrgupta-dashboard-design)](https://github.com/Mani19492/chitrgupta-dashboard-design/pulls)
