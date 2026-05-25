@@ -144,8 +144,11 @@ function base64UrlDecode(str: string): string {
 }
 
 export function signDeviceToken(payload: any, secretKey: string): string {
+  // Access tokens: expiresIn: '1h' (3600 seconds)
+  const exp = Math.floor(Date.now() / 1000) + 3600;
+  const enrichedPayload = { ...payload, exp: payload.exp || exp };
   const header = base64UrlEncode(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
-  const data = base64UrlEncode(JSON.stringify(payload));
+  const data = base64UrlEncode(JSON.stringify(enrichedPayload));
   const signature = crypto
     .createHmac('sha256', secretKey)
     .update(`${header}.${data}`)
@@ -175,7 +178,15 @@ export function verifyDeviceToken(token: string, secretKey: string): any {
       .replace(/\+/g, '-')
       .replace(/\//g, '_');
     if (signature !== expectedSignatureBase64Url) return null;
-    return JSON.parse(base64UrlDecode(data));
+    const payload = JSON.parse(base64UrlDecode(data));
+    
+    // Validate token expiry (Fix 6)
+    if (payload && payload.exp && Math.floor(Date.now() / 1000) > payload.exp) {
+      console.warn('[SECURITY] JWT Device Token Expired');
+      return null;
+    }
+    
+    return payload;
   } catch (err) {
     return null;
   }

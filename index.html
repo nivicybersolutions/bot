@@ -29,20 +29,7 @@
     <meta property="twitter:description" content="State-of-the-art Intelligence & OSINT platform for deep cyber analysis and monitoring." />
     <meta property="twitter:image" content="/favicon.png" />
     
-    <!-- FIX: Default Trusted Types policy to clear flexible/extension console errors -->
-    <script>
-      if (window.trustedTypes && window.trustedTypes.createPolicy) {
-        try {
-          window.trustedTypes.createPolicy('default', {
-            createHTML: (string) => string,
-            createScript: (string) => string,
-            createScriptURL: (string) => string,
-          });
-        } catch (e) {
-          // Policy may already be created
-        }
-      }
-    </script>
+    <script src="/trusted-types-policy.js" defer></script>
 
     <!-- V3 SECURITY LOCKDOWN: CONTENT SECURITY POLICY -->
     <!-- Restricting network calls to approved intelligence domains only. -->

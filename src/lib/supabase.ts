@@ -4,20 +4,20 @@ import { createClient } from '@supabase/supabase-js'
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || ""
 const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY || ""
 
-// Use sessionStorage — session dies when browser tab closes
-const sessionStorageAdapter = {
-  getItem:    (key: string) => sessionStorage.getItem(key),
-  setItem:    (key: string, value: string) => sessionStorage.setItem(key, value),
-  removeItem: (key: string) => sessionStorage.removeItem(key),
+// Custom dummy storage adapter — never stores tokens in browser storage
+const dummyStorageAdapter = {
+  getItem:    (_key: string) => null,
+  setItem:    (_key: string, _value: string) => {},
+  removeItem: (_key: string) => {},
 }
 
 export const supabase = createClient(supabaseUrl, supabaseKey, {
   auth: {
-    storage:           sessionStorageAdapter,
+    storage:           dummyStorageAdapter,
     storageKey:        'cc-auth',
     autoRefreshToken:  true,
-    persistSession:    true,
-    detectSessionInUrl: true,
+    persistSession:    false,
+    detectSessionInUrl: false,
   }
 })
 

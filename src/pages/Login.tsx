@@ -1235,7 +1235,6 @@ const Login = () => {
 
         <div className="mt-4 text-center opacity-30">
           <p className="text-[8px] font-black text-white uppercase tracking-[0.5em]">Central Intelligence Command &copy; 2026</p>
-          <p className="text-[7px] text-white/50 mt-1 font-bold">Node Hardware ID: {nodeId || 'CALCULATING...'}</p>
         </div>
       </motion.div>
 
