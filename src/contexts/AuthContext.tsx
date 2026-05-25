@@ -501,7 +501,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       sessionStorage.removeItem('cc_otp_email');
 
       // --- ATOMIC COMMIT ---
-      console.log("[AUTH_TRACE] verifyOtp - Committing session state to mfa_setup...");
+      const nextStep = finalProfile.mfa_enabled ? 'totp_prompt' : 'mfa_setup';
+      console.log(`[AUTH_TRACE] verifyOtp - Committing session state to ${nextStep}...`);
       
       if (sessionToUse) setSession(sessionToUse);
       setUser(userToUse);
@@ -509,11 +510,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setPendingMfa(true); // Still pending MFA enrollment
       
       // Refs for immediate listener safety
-      authStepRef.current = 'mfa_setup';
+      authStepRef.current = nextStep;
       handshakeCompleteRef.current = false;
       
       // UI States
-      setAuthStep('mfa_setup');
+      setAuthStep(nextStep);
       setHandshakeComplete(false);
       
       // Release loading locks AFTER state commit

@@ -1687,22 +1687,37 @@ async function handleTotpSetup(req: VercelRequest, res: VercelResponse) {
     const { data: { user } } = await supabase.auth.getUser(token);
     if (!user || !user.email) return res.status(401).json({ error: 'Unauthorized' });
 
-    const secretBuffer = crypto.randomBytes(20);
-    const secretBase32 = base32Encode(secretBuffer);
-
-    const secretKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
-    const encryptedSecret = encryptSecret(secretBase32, secretKey);
-
-    const { error: updateErr } = await supabase
+    // Check if user already has a secret
+    const { data: profile, error: profileErr } = await supabase
       .from('profiles')
-      .update({
-        totp_secret: encryptedSecret,
-        mfa_enabled: false,
-        mfa_migration_completed: false
-      })
-      .eq('id', user.id);
+      .select('totp_secret')
+      .eq('id', user.id)
+      .maybeSingle();
 
-    if (updateErr) throw updateErr;
+    if (profileErr) throw profileErr;
+
+    let secretBase32: string;
+    const secretKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+
+    if (profile?.totp_secret) {
+      secretBase32 = decryptSecret(profile.totp_secret, secretKey);
+    } else {
+      const secretBuffer = crypto.randomBytes(20);
+      secretBase32 = base32Encode(secretBuffer);
+
+      const encryptedSecret = encryptSecret(secretBase32, secretKey);
+
+      const { error: updateErr } = await supabase
+        .from('profiles')
+        .update({
+          totp_secret: encryptedSecret,
+          mfa_enabled: false,
+          mfa_migration_completed: false
+        })
+        .eq('id', user.id);
+
+      if (updateErr) throw updateErr;
+    }
 
     const otpauthUrl = `otpauth://totp/Chitragupta:${encodeURIComponent(user.email)}?secret=${secretBase32}&issuer=Chitragupta`;
     const qrCodeDataUrl = await QRCode.toDataURL(otpauthUrl);
@@ -1854,7 +1869,12 @@ async function handleTotpLogin(req: VercelRequest, res: VercelResponse) {
       return res.status(400).json({ error: 'Invalid verification code or recovery code' });
     }
 
-    const updateData: any = { pending_mfa: false };
+    const updateData: any = { 
+      pending_mfa: false,
+      mfa_enabled: true,
+      mfa_migration_completed: true,
+      legacy_otp_enabled: false
+    };
     if (updatedRecoveryCodes !== null) {
       updateData.recovery_codes = updatedRecoveryCodes;
     }
