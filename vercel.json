@@ -51,7 +51,7 @@
     "api/index.js": {
       "maxDuration": 30
     },
-    "api/**/*.ts": {
+    "api/*.ts": {
       "maxDuration": 10
     }
   },
