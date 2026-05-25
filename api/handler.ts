@@ -128,7 +128,7 @@ async function verifySessionAndDevice(req: VercelRequest, res: VercelResponse) {
   // Get user profile to check admin status and pending MFA
   const { data: profile, error: profileErr } = await supabase
     .from('profiles')
-    .select('id, is_admin, role, pending_mfa, status')
+    .select('id, full_name, is_admin, role, pending_mfa, status')
     .eq('id', user.id)
     .maybeSingle();
 
@@ -2534,7 +2534,7 @@ async function handleValidateReferralCode(req: VercelRequest, res: VercelRespons
 
 // --- MAIN HANDLER ---
 
-export default async function handler(req: VercelRequest, res: VercelResponse) {
+async function handler(req: VercelRequest, res: VercelResponse) {
   if (!validateEnv(res)) return;
 
   // Global Input Sanitization Check (Fix 9)
@@ -2576,7 +2576,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return false;
   }
 
-  if (checkObject(req.body) || checkObject(req.query) || checkObject(req.params)) {
+  if (checkObject(req.body) || checkObject(req.query)) {
     return res.status(400).json({ error: "Invalid input" });
   }
 
@@ -2659,3 +2659,5 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     suggestion: 'Verify your vercel.json rewrites or the path spelling.'
   });
 }
+
+export default handler;
