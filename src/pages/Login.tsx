@@ -108,13 +108,13 @@ const Login = () => {
 
   // Trigger TOTP setup when transitioning to mfa_setup step
   useEffect(() => {
-    if (authStep === 'mfa_setup' && !totpSetupData && !stepLoading) {
+    if (authStep === 'mfa_setup' && !totpSetupData && !stepLoading && !authError) {
       console.log("[AUTH_TRACE] Login - Triggering TOTP setup initiation.");
       initiateTotpSetup().catch((err) => {
         console.error("Failed to initiate TOTP setup:", err);
       });
     }
-  }, [authStep, totpSetupData]);
+  }, [authStep, totpSetupData, stepLoading, authError]);
 
   // Reset wizard states when authStep transitions to mfa_setup
   useEffect(() => {
