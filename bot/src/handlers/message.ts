@@ -53,6 +53,37 @@ export async function handleTextMessage(ctx: BotContext, next: () => Promise<voi
       return;
     }
 
+    // FIX 3: Sanitize and format the input based on submodule configuration.
+    // This fixes phone numbers that contain spaces, dashes, or need a country-code prefix.
+    let finalInput = queryInput;
+
+    // Step A — Detect if this is a phone-type input
+    const isPhoneInput =
+      subModule.input_type?.toLowerCase().includes('phone') ||
+      /^[\d\s\+\-\(\)\.]+$/.test(queryInput.trim());
+
+    if (isPhoneInput) {
+      const hasPlus = queryInput.trim().startsWith('+');
+      // Strip everything except digits; re-attach leading + if present
+      const digitsOnly = queryInput.replace(/\D/g, '');
+      finalInput = hasPlus ? `+${digitsOnly}` : digitsOnly;
+      console.log(`[INPUT_SANITIZE] Phone — raw: "${queryInput}" → sanitized: "${finalInput}"`);
+    }
+
+    // Step B — Apply input_format from the DB if one is configured
+    // Example: if input_format = "91{input}" and user typed "9848394603", sends "919848394603"
+    const inputFormat: string | undefined = (subModule as any).input_format;
+    if (inputFormat && inputFormat.includes('{input}')) {
+      // Strip any leading + before embedding into the format template
+      const baseInput = finalInput.replace(/^\+/, '');
+      const formatted = inputFormat.replace('{input}', baseInput);
+      console.log(`[INPUT_FORMAT] Pattern "${inputFormat}" applied: "${finalInput}" → "${formatted}"`);
+      finalInput = formatted;
+    }
+
+    // Final confirmation log so the exact value sent to the API is always visible
+    console.log(`[INPUT_FINAL] Value being sent to API: "${finalInput}"`);
+
     // 2. Fetch Parent Module name
     const { data: moduleRow, error: modErr } = await supabase
       .from('modules')
@@ -80,7 +111,7 @@ export async function handleTextMessage(ctx: BotContext, next: () => Promise<voi
     progressMsg = await ctx.reply(
       `⚡ *Establishing Secure Uplink...*\n` +
       `Executing vector: *${subModule.name}*\n` +
-      `Target search query: \`${queryInput}\``,
+      `Target search query: \`${finalInput}\``,
       { parse_mode: 'Markdown' }
     );
 
@@ -89,7 +120,7 @@ export async function handleTextMessage(ctx: BotContext, next: () => Promise<voi
       ctx.profile,
       moduleRow.label,
       subModule.name,
-      queryInput
+      finalInput
     );
 
     if (result.success && result.data) {

@@ -7,7 +7,7 @@
     "dev": "concurrently \"npm run client\" \"npm run server\" \"npm run bot\"",
     "client": "vite",
     "server": "node --watch server/index.js",
-    "bot": "npm run dev --prefix bot",
+    "bot": "npm install --prefix bot && npm run dev --prefix bot",
     "build": "vite build",
     "preview": "vite preview",
     "lint": "eslint .",

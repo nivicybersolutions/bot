@@ -166,15 +166,23 @@ export function registerActionHandlers(bot: any) {
   // 5. Module Selection Action (Lists submodules)
   bot.action(/^mod_(.+)$/, async (ctx: BotContext) => {
     try {
-      if (!ctx.profile) return;
+      if (!ctx.profile) {
+        // Always answer to prevent Telegram from showing the button as stuck
+        await ctx.answerCbQuery();
+        return;
+      }
       const moduleId = (ctx as any).match[1];
 
-      // RBAC validation
+      // RBAC validation — answer with alert if denied (must be first answerCbQuery call)
       const hasAccess = await checkAccess(ctx, moduleId);
       if (!hasAccess) {
         await ctx.answerCbQuery('❌ Access Denied: Security Clearance Level Insufficient.', { show_alert: true });
         return;
       }
+
+      // FIX 1: Answer the callback query immediately after access is confirmed.
+      // This dismisses the button loading spinner in one tap instead of two.
+      await ctx.answerCbQuery();
 
       // Fetch Module details for UX display
       const { data: moduleRow } = await supabase
@@ -193,7 +201,7 @@ export function registerActionHandlers(bot: any) {
 
       const keyboard = await generateSubModulesMenu(moduleId);
       if (!keyboard) {
-        await ctx.answerCbQuery('❌ Failed to load submodules.');
+        await ctx.reply('❌ Failed to load submodules.');
         return;
       }
 
@@ -203,17 +211,21 @@ export function registerActionHandlers(bot: any) {
         `Please select the target intelligence query vector below:`,
         { parse_mode: 'Markdown', reply_markup: keyboard.reply_markup }
       );
-      await ctx.answerCbQuery();
     } catch (err: any) {
       console.error('[ACTION_MODULE_SELECT_FAULT]', err.message);
-      await ctx.answerCbQuery('❌ Transition to submodule console failed.');
+      // Wrap in try/catch — if we already answered above, this will silently fail (correct)
+      try { await ctx.answerCbQuery('❌ Transition to submodule console failed.'); } catch {}
     }
   });
 
   // 6. Submodule Selection Action (Prompts user for text input)
   bot.action(/^sub_(.+)$/, async (ctx: BotContext) => {
     try {
-      if (!ctx.profile) return;
+      if (!ctx.profile) {
+        // Always answer to prevent Telegram from showing the button as stuck
+        await ctx.answerCbQuery();
+        return;
+      }
       const subModuleId = (ctx as any).match[1];
 
       // Fetch Submodule details
@@ -228,21 +240,32 @@ export function registerActionHandlers(bot: any) {
         return;
       }
 
-      // Check balance
+      // Check balance — show_alert keeps this as a popup overlay (must be first answerCbQuery call)
       if (ctx.profile.credits < subModule.cost) {
         await ctx.answerCbQuery(`❌ Insufficient credits! This scan requires ${subModule.cost}c (You have ${ctx.profile.credits}c).`, { show_alert: true });
         return;
       }
+
+      // FIX 1: Answer the callback query immediately after balance is confirmed.
+      // This dismisses the button loading spinner in one tap instead of two.
+      await ctx.answerCbQuery();
 
       if (ctx.session) {
         ctx.session.currentSubModuleId = subModuleId;
         ctx.session.searchState = 'awaiting_input';
       }
 
+      // FIX 2: Use input_explanation from the database as the instruction text.
+      // Falls back to a generic message if the field is empty or null.
+      const inputInstruction = subModule.input_explanation
+        ? `ℹ️ ${subModule.input_explanation}`
+        : `Enter a ${subModule.input_type || 'search term'} to query the intelligence network.`;
+
       await ctx.editMessageText(
         `🔍 *Selected Vector:* ${subModule.name}\n` +
-        `💳 *Execution Cost:* \`${subModule.cost}\` Credits\n` +
-        `📥 *Enter the target ${subModule.input_type || 'search term'}:*\n\n` +
+        `💳 *Execution Cost:* \`${subModule.cost}\` Credits\n\n` +
+        `📥 *Enter your target:*\n` +
+        `${inputInstruction}\n\n` +
         `_Send the search query directly as a text message. All scans are cryptographically logged._`,
         {
           parse_mode: 'Markdown',
@@ -251,10 +274,10 @@ export function registerActionHandlers(bot: any) {
           ]).reply_markup
         }
       );
-      await ctx.answerCbQuery();
     } catch (err: any) {
       console.error('[ACTION_SUBMODULE_SELECT_FAULT]', err.message);
-      await ctx.answerCbQuery('❌ Input hook setup failed.');
+      // Wrap in try/catch — if we already answered above, this will silently fail (correct)
+      try { await ctx.answerCbQuery('❌ Input hook setup failed.'); } catch {}
     }
   });
 

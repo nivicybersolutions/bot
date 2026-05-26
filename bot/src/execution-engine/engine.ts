@@ -72,6 +72,9 @@ async function executeNode(node: ApiNode, input: string): Promise<{ data?: any; 
   const method = node.method || 'GET';
   const normalizedInput = input.trim();
 
+  // FIX 3: Log the exact input value arriving at the node executor
+  console.log(`[ENGINE_INPUT] Node: "${node.name}" | Raw input: "${input}" | Normalized: "${normalizedInput}"`);
+
   try {
     const finalUrl = buildFinalUrl(node, normalizedInput);
     if (!finalUrl) throw new Error('MALFORMED_URL: Node config missing URL/BaseURL');

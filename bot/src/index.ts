@@ -84,7 +84,7 @@ app.post('/api/telegram/pairing-token', async (req: any, res: any) => {
       return res.status(500).json({ error: 'Failed to record pairing token in ledger' });
     }
 
-    const resolvedUsername = botUsername || 'CyberChitraguptaBot';
+    const resolvedUsername = botUsername || 'osint_cyberchitragupta_bot';
     const pairingLink = `https://t.me/${resolvedUsername}?start=secure_pair_${token}`;
 
     console.log(`[PAIRING_API_SUCCESS] Token generated successfully. Token: ${token.substring(0, 8)}...`);

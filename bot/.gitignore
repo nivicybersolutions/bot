@@ -1,0 +1,10 @@
+# Local Environment Variables
+.env
+.env.production
+.env.local
+
+# Dependency directories
+node_modules/
+
+# Compilation outputs
+dist/

@@ -204,7 +204,7 @@ const Profile = () => {
         .select('token')
         .single();
       if (error) throw error;
-      const botUsername = import.meta.env.VITE_TELEGRAM_BOT_USERNAME || 'CyberChitraguptaBot';
+      const botUsername = import.meta.env.VITE_TELEGRAM_BOT_USERNAME || 'osint_cyberchitragupta_bot';
       const link = `https://t.me/${botUsername}?start=secure_pair_${data.token}`;
       setTelegramPairingLink(link);
       toast.success('Pairing link generated. Valid for 15 minutes.');
