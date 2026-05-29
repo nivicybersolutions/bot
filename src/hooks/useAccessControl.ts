@@ -32,9 +32,39 @@ export function useAccessControl() {
         if (error) throw error;
         if (!mounted) return;
 
-        const nextPermissions = (data?.permissions && typeof data.permissions === 'object')
+        let nextPermissions = (data?.permissions && typeof data.permissions === 'object')
           ? (data.permissions as Record<string, boolean>)
           : {};
+
+        if (Object.keys(nextPermissions).length === 0) {
+          console.warn("[ACCESS] Empty permissions from DB. Seeding defaults for level:", normalizedLevel);
+          if (normalizedLevel === 'L1') {
+            nextPermissions = {
+              "phone-": true,
+              "socials": true,
+              "email": true
+            };
+          } else if (normalizedLevel === 'L2') {
+            nextPermissions = {
+              "phone-": true,
+              "socials": true,
+              "email": true,
+              "vehicle": true,
+              "corporate": true
+            };
+          } else {
+            // L3
+            nextPermissions = {
+              "phone-": true,
+              "socials": true,
+              "email": true,
+              "vehicle": true,
+              "corporate": true,
+              "intel": true,
+              "standalone": true
+            };
+          }
+        }
         setPermissions(nextPermissions);
       } catch (err) {
         console.error("[ACCESS] Failed to load access_control permissions:", err);

