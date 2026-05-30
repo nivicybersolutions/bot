@@ -1401,7 +1401,7 @@ async function handleUploadVerification(req: VercelRequest, res: VercelResponse)
   const clientId = process.env.GOOGLE_CLIENT_ID;
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
   const refreshToken = process.env.GOOGLE_REFRESH_TOKEN;
-  const hasGoogleAuth = !!(googleCredsRaw || (clientId && clientSecret && refreshToken));
+  const hasGoogleAuth = !!(googleCredsRaw || (clientId && clientSecret && refreshToken)) && process.env.SKIP_DRIVE_UPLOAD !== 'true';
   if (!supabaseAdmin) return res.status(500).json({ error: 'Missing env vars' });
   if (!hasGoogleAuth) {
     // Allow registration to proceed in constrained deployments.
@@ -2567,20 +2567,26 @@ async function handler(req: VercelRequest, res: VercelResponse) {
     return false;
   }
 
-  function checkObject(obj: any): boolean {
+  const WHITELIST_FIELDS = new Set([
+    'nodeId', 'hardwareFingerprint', 'visitorId', 'deviceId', 'fingerprint',
+    'file', 'password', 'passcode', 'newPassword', 'currentPassword'
+  ]);
+
+  function checkObject(obj: any, excludeWhitelist = false): boolean {
     if (!obj || typeof obj !== 'object') return false;
     for (const key of Object.keys(obj)) {
+      if (excludeWhitelist && WHITELIST_FIELDS.has(key)) continue;
       const val = obj[key];
       if (typeof val === 'string') {
         if (containsDangerousPatterns(val)) return true;
       } else if (typeof val === 'object') {
-        if (checkObject(val)) return true;
+        if (checkObject(val, excludeWhitelist)) return true;
       }
     }
     return false;
   }
 
-  if (checkObject(req.body) || checkObject(req.query)) {
+  if (checkObject(req.body, true) || checkObject(req.query, false)) {
     return res.status(400).json({ error: "Invalid input" });
   }
 
@@ -2609,9 +2615,10 @@ async function handler(req: VercelRequest, res: VercelResponse) {
   // Global Admin Route Protection Gate for all /api/admin/* endpoints
   if (cleanPath.includes('/api/admin/')) {
     const isPublicUnbind = cleanPath.includes('/api/admin/unbinding/request');
+    const isPublicUpload = cleanPath.includes('/api/admin/upload-verification');
     const isPublicCreate = cleanPath.includes('/api/admin/create-user') && !req.headers.authorization;
     
-    if (!isPublicUnbind && !isPublicCreate) {
+    if (!isPublicUnbind && !isPublicUpload && !isPublicCreate) {
       const adminCaller = await verifyAdminCaller(req, res);
       if (!adminCaller) return; // verifyAdminCaller already sent 401 or 403
     }

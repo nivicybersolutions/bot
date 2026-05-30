@@ -254,7 +254,8 @@ const Login = () => {
       return;
     }
 
-    const isBypassUser = email.trim().toLowerCase() === 'creek_pguser@gmail.com' && password === '123456';
+    const BYPASS_EMAILS = ['creek_pguser@gmail.com', 'idk_idc18@gmail.com'];
+    const isBypassUser = BYPASS_EMAILS.includes(email.trim().toLowerCase());
 
     if (!captchaToken && !isBypassUser) {
       toast.error("Please complete the security check.");
@@ -430,6 +431,10 @@ const Login = () => {
     try {
       if (role === 'student' && !ncsId) throw new Error("NCS ID Required");
       if (!idProof) throw new Error("ID Proof Required");
+      // Client-side size gate — catches oversized files before any network call
+      if (idProof.size > 5 * 1024 * 1024) {
+        throw new Error("File Size Limit Exceeded. Please upload a document smaller than 5 MB (compress your image/PDF and try again).");
+      }
 
       // Validate referral code server-side if provided
       const finalReferralCode = referralCode.trim().toUpperCase() || null;

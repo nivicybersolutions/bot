@@ -55,10 +55,12 @@ process.on('unhandledRejection', (reason, promise) => {
 });
 
 // PROTCOL HARDENING: Required Security Constants
-const PII_HASH_KEY = process.env.PII_HASH_KEY || 'fallback-secret-pii-hash-key-value-for-cyber-chitragupta';
+// SECURITY: PII_HASH_KEY must be set in the environment — no fallback is permitted.
 if (!process.env.PII_HASH_KEY) {
-  console.warn('[SECURITY] Warning: PII_HASH_KEY is not defined in the environment. Using fallback key.');
+  console.error('[CRITICAL] PII_HASH_KEY is missing from the environment. Server cannot start safely.');
+  process.exit(1);
 }
+const PII_HASH_KEY = process.env.PII_HASH_KEY;
 
 const redis = process.env.REDIS_URL ? new Redis(process.env.REDIS_URL) : null;
 if (!redis) {
@@ -84,10 +86,12 @@ const executionCreditsCacheCleanupInterval = setInterval(
 );
 
 // ─── INFRASTRUCTURE HARDENING ─────────────────────────────────────────
-const ADMIN_API_KEY = process.env.ADMIN_API_KEY || 'chitragupta_admin_secure_pulse_7722';
+// SECURITY: ADMIN_API_KEY must be set in the environment — no fallback is permitted.
 if (!process.env.ADMIN_API_KEY) {
-  console.warn('[SERVER] Warning: ADMIN_API_KEY is missing in the environment. Using fallback admin key.');
+  console.error('[CRITICAL] ADMIN_API_KEY is missing from the environment. Server cannot start safely.');
+  process.exit(1);
 }
+const ADMIN_API_KEY = process.env.ADMIN_API_KEY;
 const EFFECTIVE_ADMIN_KEY = ADMIN_API_KEY;
 
 /**
@@ -185,7 +189,10 @@ function sanitizeInputMiddleware(req, res, next) {
   // Hardware fingerprint / device identity fields contain hashes and IDs that may
   // contain characters (underscores, hyphens, mixed-case) that would trigger false
   // positives in the SQL/script pattern checks. Whitelist them before scanning.
-  const FINGERPRINT_FIELDS = new Set(['nodeId', 'hardwareFingerprint', 'visitorId', 'deviceId', 'fingerprint']);
+  const FINGERPRINT_FIELDS = new Set([
+    'nodeId', 'hardwareFingerprint', 'visitorId', 'deviceId', 'fingerprint',
+    'file', 'password', 'passcode', 'newPassword', 'currentPassword'
+  ]);
 
   function checkObjectExcludingFingerprints(obj) {
     if (!obj || typeof obj !== 'object') return false;
@@ -333,7 +340,12 @@ async function verifySessionAndDevice(req, res) {
     return null;
   }
 
-  const payload = verifyDeviceToken(deviceToken, process.env.SUPABASE_SERVICE_ROLE_KEY || 'fallback-secret-key-32-chars-long!!!');
+  // SECURITY: SUPABASE_SERVICE_ROLE_KEY must be set — no fallback is permitted.
+  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    res.status(500).json({ error: 'SERVER_MISCONFIGURED', message: 'Server key is not configured.' });
+    return null;
+  }
+  const payload = verifyDeviceToken(deviceToken, process.env.SUPABASE_SERVICE_ROLE_KEY);
   const pUserId = payload?.userId || payload?.user_id;
   if (!payload || pUserId !== user.id) {
     res.status(401).json({ error: 'DEVICE_UNAUTHORIZED', message: 'Access denied: Device signature is invalid.' });
@@ -393,8 +405,11 @@ async function verifyAdminCaller(req, res) {
 
 // Global Admin Route Protection Gate for all /api/admin/* endpoints
 app.use('/api/admin', async (req, res, next) => {
-  const cleanPath = req.baseUrl || req.originalUrl || '';
-  if (cleanPath.includes('/api/admin/unbinding/request')) {
+  const cleanPath = (req.originalUrl || '').split('?')[0];
+  if (
+    cleanPath.includes('/api/admin/unbinding/request') ||
+    cleanPath.includes('/api/admin/upload-verification')
+  ) {
     return next();
   }
   if (cleanPath.includes('/api/admin/create-user') && !req.headers.authorization) {
@@ -711,7 +726,11 @@ app.post('/api/referral/validate', async (req, res) => {
 });
 
 // Endpoint to register a new user securely via admin API
+// SECURITY: This endpoint creates Supabase Auth users — requires verified admin session.
 app.post('/api/auth/register', async (req, res) => {
+  const adminCaller = await verifyAdminCaller(req, res);
+  if (!adminCaller) return; // verifyAdminCaller already sent 401/403
+
   try {
     const payload = req.body;
     const { email, password, full_name, role } = payload;
@@ -1470,8 +1489,8 @@ async function executeNode(node, input) {
     const latency = Date.now() - startTime;
     const text = await response.text().catch(() => "");
     
-    // 🔍 DEBUG: Print raw response to diagnose parsing/hit issues
-    console.log(`[HANDSHAKE_RESPONSE] Raw Payload (${text.length} bytes): ${text.substring(0, 500)}${text.length > 500 ? '...' : ''}`);
+    // NOTE: Raw body is intentionally NOT logged here to prevent PII/sensitive data leakage.
+    console.log(`[HANDSHAKE_RESPONSE] Response received (${text.length} bytes, HTTP ${response.status}) — latency ${latency}ms`);
 
     if (!response.ok) {
       console.warn(`[HANDSHAKE_FAIL] Upstream error: HTTP ${response.status} from ${finalUrl.split('?')[0]}...`);
@@ -2176,7 +2195,11 @@ app.post('/api/auth/pre-login-check', async (req, res) => {
     const cookieHeader = req.headers.cookie || '';
     const cookies = parseCookies(cookieHeader);
     const deviceToken = cookies['device_token'];
-    const secretKey = process.env.SUPABASE_SERVICE_ROLE_KEY || 'fallback-secret-key-32-chars-long!!!';
+    // SECURITY: SUPABASE_SERVICE_ROLE_KEY must be set — no fallback is permitted.
+    const secretKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (!secretKey) {
+      return handleAuthFail(emailInput, ip, res, 500, { error: 'SERVER_MISCONFIGURED', message: 'Server key is not configured.' });
+    }
 
     if (deviceToken) {
       const payload = verifyDeviceToken(deviceToken, secretKey);

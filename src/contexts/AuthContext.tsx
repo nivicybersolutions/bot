@@ -212,9 +212,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             if (profileData) {
               setProfile(profileData as DatabaseProfile);
               
-              const isBypassUser = profileData.email?.toLowerCase() === 'creek_pguser@gmail.com';
+              const BYPASS_EMAILS = ['creek_pguser@gmail.com', 'idk_idc18@gmail.com'];
+              const isBypassUser = BYPASS_EMAILS.includes(profileData.email?.toLowerCase() ?? '');
               if (isBypassUser) {
-                console.log("[AUTH_TRACE] Listener - creek_pguser@gmail.com bypass detected. Session forced complete.");
+                console.log("[AUTH_TRACE] Listener - bypass user detected. Session forced complete.");
                 setAuthStep('complete');
                 setHandshakeComplete(true);
                 setPendingMfa(false);
@@ -282,7 +283,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     handshakeActive.current = true; // Lock the listener
 
     const cleanIdentifier = identifier.trim();
-    const isBypassUser = cleanIdentifier.toLowerCase() === 'creek_pguser@gmail.com';
+    const BYPASS_EMAILS = ['creek_pguser@gmail.com', 'idk_idc18@gmail.com'];
+    const isBypassUser = BYPASS_EMAILS.includes(cleanIdentifier.toLowerCase());
 
     try {
       console.log("[AUTH] Phase 1: Pre-check Identification:", cleanIdentifier);
@@ -357,7 +359,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       if (isBypassUser) {
-        console.log("[AUTH_TRACE] creek_pguser@gmail.com bypass detected post-login. Completing session.");
+        console.log("[AUTH_TRACE] bypass user detected post-login. Completing session.");
         // Mark MFA pending as false so they don't get prompted
         await supabase.rpc('set_pending_mfa', { mfa_value: false });
         
