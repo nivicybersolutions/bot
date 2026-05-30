@@ -1,6 +1,6 @@
 import { useAppRefresh } from '@/hooks/useAppRefresh';
 import { useState, useEffect } from "react";
-import { Users, Clock, Wallet, Activity, AlertTriangle, CheckCircle, XCircle, Loader2, Database, TrendingUp, BarChart3, Shield, Edit2, Save, X, Eye, Mail, User, Upload, ShieldAlert, Zap, ArrowUpRight, Layers, Search, Phone, MessageSquare } from "lucide-react";
+import { Users, Clock, Wallet, Activity, AlertTriangle, CheckCircle, XCircle, Loader2, Database, TrendingUp, BarChart3, Shield, Edit2, Save, X, Eye, EyeOff, Mail, User, Upload, ShieldAlert, Zap, ArrowUpRight, Layers, Search, Phone, MessageSquare } from "lucide-react";
 import { CyberLoader } from "@/components/ui/CyberLoader";
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis, Cell, PieChart, Pie, Legend, ComposedChart, Line, Area, AreaChart } from "recharts";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -959,14 +959,47 @@ const AdminDashboard = () => {
                                <div className="relative rounded-2xl overflow-hidden bg-secondary/20 transition-all">
                                   {(() => {
                                     const url = selectedUser.id_proof_url;
-                                    const isGoogleDrive = url.includes('drive.google.com');
-                                    const isImage = !isGoogleDrive && /\.(jpg|jpeg|png|gif|webp|bmp|svg)($|\?)/i.test(url);
+                                    const isUrlValid = !!url && (url.startsWith('http://') || url.startsWith('https://'));
+                                    const isGoogleDrive = isUrlValid && url.includes('drive.google.com');
+                                    const isImage = isUrlValid && !isGoogleDrive && /\.(jpg|jpeg|png|gif|webp|bmp|svg)($|\?)/i.test(url);
                                     
                                     // For Google Drive, we want the "preview" link format for the iframe
                                     const previewUrl = isGoogleDrive 
                                       ? url.replace(/\/view.*$/, '/preview')
-                                      : `https://docs.google.com/gview?url=${encodeURIComponent(url)}&embedded=true`;
+                                      : isUrlValid ? `https://docs.google.com/gview?url=${encodeURIComponent(url)}&embedded=true` : '';
                                     
+                                    if (!isUrlValid) {
+                                      return (
+                                        <div className="flex flex-col">
+                                          <div className="relative min-h-[300px] flex flex-col items-center justify-center bg-black/40 p-6 text-center border-b border-white/5">
+                                            <ShieldAlert className="w-12 h-12 text-yellow-500 mb-4 animate-pulse" />
+                                            <span className="text-xs font-black text-yellow-500 uppercase tracking-widest">Bypass Signature Detected</span>
+                                            <span className="text-[10px] text-white/50 uppercase mt-2 max-w-[250px] leading-relaxed">
+                                              This user registered via an auth bypass or fault exception. No document is hosted.
+                                            </span>
+                                            <div className="mt-4 px-4 py-2 bg-yellow-500/10 border border-yellow-500/20 rounded-xl text-[10px] text-yellow-400 font-mono">
+                                              Signature: {url}
+                                            </div>
+                                          </div>
+                                          <div className="p-4 border-t border-white/5 flex items-center justify-between bg-black/20">
+                                            <div className="flex flex-col">
+                                              <span className="text-[8px] text-muted-foreground uppercase font-black tracking-tighter">Remote Intel Source</span>
+                                              <span className="text-[10px] text-white/40 font-medium truncate max-w-[200px]">{url}</span>
+                                            </div>
+                                            <button 
+                                              type="button"
+                                              onClick={() => {
+                                                toast.error("Bypass credentials do not point to a live preview document.");
+                                              }}
+                                              className="px-5 py-2 bg-white/5 hover:bg-white/10 text-white/40 text-[9px] font-black uppercase tracking-widest rounded-xl border border-white/10 transition-all flex items-center gap-2 cursor-not-allowed"
+                                            >
+                                              <EyeOff className="w-3 h-3" /> Full Intel View
+                                            </button>
+                                          </div>
+                                        </div>
+                                      );
+                                    }
+
                                     return (
                                       <div className="flex flex-col">
                                         <div className="relative min-h-[300px] flex items-center justify-center bg-black/40">

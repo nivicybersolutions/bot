@@ -4,20 +4,12 @@ import { createClient } from '@supabase/supabase-js'
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || ""
 const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY || ""
 
-// Custom dummy storage adapter — never stores tokens in browser storage
-const dummyStorageAdapter = {
-  getItem:    (_key: string) => null,
-  setItem:    (_key: string, _value: string) => {},
-  removeItem: (_key: string) => {},
-}
-
 export const supabase = createClient(supabaseUrl, supabaseKey, {
   auth: {
-    storage:           dummyStorageAdapter,
     storageKey:        'cc-auth',
     autoRefreshToken:  true,
-    persistSession:    false,
-    detectSessionInUrl: false,
+    persistSession:    true,
+    detectSessionInUrl: true,
   }
 })
 

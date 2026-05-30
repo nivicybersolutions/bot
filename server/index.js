@@ -46,6 +46,20 @@ function maskPhone(phone) {
 const __dirname = dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: resolve(__dirname, '..', '.env') });
 
+// ─── TELEGRAM BOT DYNAMIC LOADING FOR VERCEL WEBHOOKS ──────────────────
+let bot = null;
+if (process.env.VERCEL) {
+  try {
+    console.log('[SERVER] Serverless Vercel environment detected. Pre-loading Telegram bot...');
+    const botModule = await import('../bot/dist/index.js');
+    bot = botModule.bot;
+    console.log('[SERVER] Telegram bot loaded successfully for serverless webhook handling.');
+  } catch (err) {
+    console.error('[SERVER] Failed to dynamically load Telegram bot for serverless webhook:', err);
+  }
+}
+
+
 // Global Exception Handlers for Diagnostics
 process.on('uncaughtException', (err) => {
   console.error('[CRITICAL] Uncaught Exception:', err);
@@ -1363,11 +1377,16 @@ const isNoData = (data, keywords = []) => {
     return false;
   }
 
-  const str = JSON.stringify(data).toLowerCase();
+  // Explicit empty checks
   if (Array.isArray(data) && data.length === 0) return true;
   if (data?.data && Array.isArray(data.data) && data.data.length === 0) return true;
-  
-  const markers = [...keywords, 'not available', 'no information found', '[]', '{}'];
+  if (typeof data === 'object' && data !== null && Object.keys(data).length === 0) return true;
+  if (data?.data && typeof data.data === 'object' && data.data !== null && Object.keys(data.data).length === 0) return true;
+
+  const str = JSON.stringify(data).toLowerCase();
+  // Filter out any '[]' or '{}' placeholders configured in database keywords
+  const cleanKeywords = keywords.filter(k => k !== '[]' && k !== '{}');
+  const markers = [...cleanKeywords, 'not available', 'no information found', 'record not found', 'no data found'];
   return markers.some(k => str.includes(k.toLowerCase()));
 };
 
@@ -2996,6 +3015,40 @@ app.get('/api/health', (req, res) => {
     admin_key_present: !!ADMIN_API_KEY
   });
 });
+
+// ─── TELEGRAM BOT SERVERLESS WEBHOOK ROUTES ─────────────────────────
+app.get('/api/telegram/webhook', async (req, res) => {
+  if (!bot) {
+    return res.status(503).json({ error: 'Telegram bot client not initialized' });
+  }
+  try {
+    const host = req.headers.host;
+    const protocol = req.headers['x-forwarded-proto'] || 'https';
+    const webhookUrl = `${protocol}://${host}/api/telegram/webhook`;
+    await bot.telegram.setWebhook(webhookUrl);
+    res.json({
+      success: true,
+      message: 'Telegram webhook configured successfully.',
+      url: webhookUrl
+    });
+  } catch (err) {
+    console.error('[TELEGRAM_SET_WEBHOOK_ERROR]', err);
+    res.status(500).json({ error: err.message || 'Failed to set webhook' });
+  }
+});
+
+app.post('/api/telegram/webhook', async (req, res) => {
+  if (!bot) {
+    return res.status(503).json({ error: 'Telegram bot client not initialized' });
+  }
+  try {
+    await bot.handleUpdate(req.body, res);
+  } catch (err) {
+    console.error('[TELEGRAM_WEBHOOK_ERROR]', err);
+    res.status(500).json({ error: 'Failed to process webhook update' });
+  }
+});
+
 
 const PORT = process.env.PORT || 3001;
 

@@ -67,14 +67,53 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<Session | null>(null);
-  const [user, setUser] = useState<User | null>(null);
-  const [profile, setProfile] = useState<DatabaseProfile | null>(null);
-  const [authLoading, setAuthLoading] = useState(true);
+  const [session, setSession] = useState<Session | null>(() => {
+    try {
+      const cached = localStorage.getItem('cc-auth-session');
+      return cached ? JSON.parse(cached) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [user, setUser] = useState<User | null>(() => {
+    try {
+      const cached = localStorage.getItem('cc-auth-user');
+      return cached ? JSON.parse(cached) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [profile, setProfile] = useState<DatabaseProfile | null>(() => {
+    try {
+      const cached = localStorage.getItem('cc-auth-profile');
+      return cached ? JSON.parse(cached) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [authLoading, setAuthLoading] = useState(() => {
+    try {
+      return localStorage.getItem('cc-auth-handshake-complete') !== 'true';
+    } catch {
+      return true;
+    }
+  });
   const [stepLoading, setStepLoading] = useState(false);
   const [pendingMfa, setPendingMfa] = useState(false);
-  const [authStep, setAuthStep] = useState<AuthStep>('idle');
-  const [handshakeComplete, setHandshakeComplete] = useState(false);
+  const [authStep, setAuthStep] = useState<AuthStep>(() => {
+    try {
+      return localStorage.getItem('cc-auth-handshake-complete') === 'true' ? 'complete' : 'idle';
+    } catch {
+      return 'idle';
+    }
+  });
+  const [handshakeComplete, setHandshakeComplete] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('cc-auth-handshake-complete') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [error, setError] = useState<string | null>(null);
   const [idleWarning, setIdleWarning] = useState(false);
   const [totpSetupData, setTotpSetupData] = useState<{ qrcode: string; secret: string } | null>(null);
@@ -133,6 +172,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         if (event === 'SIGNED_OUT') {
           console.log("[AUTH_TRACE] Global Sign Out Detected.");
+          try {
+            localStorage.removeItem('cc-auth-session');
+            localStorage.removeItem('cc-auth-user');
+            localStorage.removeItem('cc-auth-profile');
+            localStorage.removeItem('cc-auth-handshake-complete');
+          } catch (e) {
+            console.warn("[AUTH_TRACE] Failed to purge localStorage on sign out:", e);
+          }
           setSession(null); setUser(null); setProfile(null);
           setPendingMfa(false); setAuthStep('idle');
           setHandshakeComplete(false);
@@ -162,8 +209,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               sessionStorage.removeItem('cc_otp_email');
               setSession(null); setUser(null); setProfile(null);
               setPendingMfa(false); setAuthStep('idle');
+              setHandshakeComplete(false);
               setError('Your verification session expired. Please log in again.');
               setAuthLoading(false);
+              try {
+                localStorage.removeItem('cc-auth-session');
+                localStorage.removeItem('cc-auth-user');
+                localStorage.removeItem('cc-auth-profile');
+                localStorage.removeItem('cc-auth-handshake-complete');
+              } catch (e) {
+                console.warn("[AUTH_TRACE] Failed to clear stale session cache:", e);
+              }
               return;
             } else if (profileCheck && profileCheck.pending_mfa === false) {
               // Optimization: Known valid session, skip full re-fetch wait
@@ -173,6 +229,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               setAuthStep('complete');
               setHandshakeComplete(true);
               setAuthLoading(false);
+              try {
+                localStorage.setItem('cc-auth-session', JSON.stringify(session));
+                localStorage.setItem('cc-auth-user', JSON.stringify(session.user));
+                localStorage.setItem('cc-auth-handshake-complete', 'true');
+              } catch (e) {
+                console.warn("[AUTH_TRACE] Failed to save initial session to cache:", e);
+              }
             }
           }
 
@@ -211,6 +274,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             
             if (profileData) {
               setProfile(profileData as DatabaseProfile);
+              try {
+                localStorage.setItem('cc-auth-profile', JSON.stringify(profileData));
+              } catch (e) {
+                console.warn("[AUTH_TRACE] Failed to cache profile:", e);
+              }
               
               const BYPASS_EMAILS = ['creek_pguser@gmail.com', 'idk_idc18@gmail.com'];
               const isBypassUser = BYPASS_EMAILS.includes(profileData.email?.toLowerCase() ?? '');
@@ -220,6 +288,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 setHandshakeComplete(true);
                 setPendingMfa(false);
                 targetStep = 'complete';
+                try {
+                  localStorage.setItem('cc-auth-handshake-complete', 'true');
+                  localStorage.setItem('cc-auth-user', JSON.stringify(session.user));
+                  localStorage.setItem('cc-auth-session', JSON.stringify(session));
+                } catch (e) {
+                  console.warn("[AUTH_TRACE] Failed to cache bypass session:", e);
+                }
               } else {
                 const isMfaPending = profileData.pending_mfa === true;
                 setPendingMfa(isMfaPending);
@@ -233,12 +308,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                   setPendingMfa(true);
                   setHandshakeComplete(false);
                   targetStep = nextStep;
+                  try {
+                    localStorage.setItem('cc-auth-handshake-complete', 'false');
+                  } catch (e) {
+                    console.warn("[AUTH_TRACE] Failed to cache handshake status:", e);
+                  }
                 } else {
                   console.log("[AUTH_TRACE] Listener - Authorization Validated. Session Complete.");
                   setAuthStep('complete');
                   setHandshakeComplete(true);
                   setPendingMfa(false);
                   targetStep = 'complete';
+                  try {
+                    localStorage.setItem('cc-auth-handshake-complete', 'true');
+                    localStorage.setItem('cc-auth-user', JSON.stringify(session.user));
+                    localStorage.setItem('cc-auth-session', JSON.stringify(session));
+                  } catch (e) {
+                    console.warn("[AUTH_TRACE] Failed to cache validated session:", e);
+                  }
                 }
               }
             }
@@ -370,6 +457,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         authStepRef.current = 'complete';
         handshakeCompleteRef.current = true;
         
+        try {
+          const activeSession = (await supabase.auth.getSession()).data.session;
+          localStorage.setItem('cc-auth-profile', JSON.stringify(userProfile));
+          localStorage.setItem('cc-auth-handshake-complete', 'true');
+          if (activeSession) {
+            localStorage.setItem('cc-auth-user', JSON.stringify(activeSession.user));
+            localStorage.setItem('cc-auth-session', JSON.stringify(activeSession));
+          }
+        } catch (e) {
+          console.warn("[AUTH_TRACE] Failed to save bypass user login data to cache:", e);
+        }
+
         await new Promise(r => setTimeout(r, 500));
         handshakeActive.current = false;
         return;
@@ -385,6 +484,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       
       setPendingMfa(true);
+
+      try {
+        const activeSession = (await supabase.auth.getSession()).data.session;
+        localStorage.setItem('cc-auth-profile', JSON.stringify(userProfile));
+        localStorage.setItem('cc-auth-handshake-complete', 'false');
+        if (activeSession) {
+          localStorage.setItem('cc-auth-user', JSON.stringify(activeSession.user));
+          localStorage.setItem('cc-auth-session', JSON.stringify(activeSession));
+        }
+      } catch (e) {
+        console.warn("[AUTH_TRACE] Failed to save user login details to cache:", e);
+      }
 
       // Check if TOTP is already enabled
       if (userProfile.mfa_enabled) {
@@ -540,6 +651,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setProfile(finalProfile);
       setPendingMfa(true); // Still pending MFA enrollment
       
+      try {
+        localStorage.setItem('cc-auth-profile', JSON.stringify(finalProfile));
+        localStorage.setItem('cc-auth-handshake-complete', 'false');
+        localStorage.setItem('cc-auth-user', JSON.stringify(userToUse));
+        if (sessionToUse) {
+          localStorage.setItem('cc-auth-session', JSON.stringify(sessionToUse));
+        }
+      } catch (e) {
+        console.warn("[AUTH_TRACE] Failed to cache verifyOtp credentials:", e);
+      }
+
       // Refs for immediate listener safety
       authStepRef.current = nextStep;
       handshakeCompleteRef.current = false;
@@ -581,6 +703,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // to ensure the UI doesn't hang in an inconsistent state.
     } finally {
       purgeAuthStorage();
+      try {
+        localStorage.removeItem('cc-auth-session');
+        localStorage.removeItem('cc-auth-user');
+        localStorage.removeItem('cc-auth-profile');
+        localStorage.removeItem('cc-auth-handshake-complete');
+      } catch (e) {
+        console.warn("[AUTH_TRACE] Failed to purge localStorage on signout:", e);
+      }
       setHandshakeComplete(false);
       setSession(null); 
       setUser(null); 
@@ -734,6 +864,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setHandshakeComplete(true);
       authStepRef.current = 'complete';
       handshakeCompleteRef.current = true;
+      try {
+        localStorage.setItem('cc-auth-handshake-complete', 'true');
+      } catch (e) {
+        console.warn("[AUTH_TRACE] Failed to cache handshake status:", e);
+      }
       await refreshProfile();
     } catch (err: any) {
       console.error("[AUTH] TOTP login failed:", err);
@@ -750,6 +885,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setHandshakeComplete(true);
     authStepRef.current = 'complete';
     handshakeCompleteRef.current = true;
+    try {
+      localStorage.setItem('cc-auth-handshake-complete', 'true');
+    } catch (e) {
+      console.warn("[AUTH_TRACE] Failed to cache handshake status:", e);
+    }
     refreshProfile().catch(console.error);
   };
 
