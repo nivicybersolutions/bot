@@ -213,8 +213,8 @@ export async function executeIntelligenceQuery(
     const { data: node, error: nodeErr } = await supabase
       .from('api_nodes')
       .select('*')
-      .ilike('module', moduleLabel.trim())
-      .ilike('action', subModuleName.trim())
+      .ilike('module', `%${moduleLabel.trim()}%`)
+      .ilike('action', `%${subModuleName.trim()}%`)
       .eq('status', 'CONNECTED')
       .maybeSingle();
 
@@ -229,7 +229,7 @@ export async function executeIntelligenceQuery(
     const { data: modRow } = await supabase
       .from('modules')
       .select('id')
-      .ilike('label', moduleLabel.trim())
+      .ilike('label', `%${moduleLabel.trim()}%`)
       .maybeSingle();
 
     if (modRow?.id) {
@@ -237,7 +237,7 @@ export async function executeIntelligenceQuery(
         .from('sub_modules')
         .select('cost')
         .eq('module_id', modRow.id)
-        .ilike('name', subModuleName.trim())
+        .ilike('name', `%${subModuleName.trim()}%`)
         .maybeSingle();
       if (sm && typeof sm.cost === 'number') {
         creditCost = sm.cost;

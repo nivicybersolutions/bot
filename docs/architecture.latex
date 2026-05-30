@@ -254,6 +254,10 @@
     \node (f4) at (3,7.9) [logic_node] {DATA PERSISTENCE};
     \node (f5) at (3.35,0) [security_node] {AUTO-LOGOUT};
 
+    \node (tg1) at (3.35,0.8) [security_node] {TELEGRAM SECURLINK BOT};
+    \node (tg2) at (3.35,1.4) [micro_node] {Secure Session Store};
+    \node (tg3) at (3.35,1.9) [micro_node] {HTML Parse Sanitization};
+
     % Internal Flows Column 4
     \draw [glow_arrow] (i1) -- (i2);
     \draw [glow_arrow] (i2) -- (i3);
@@ -273,13 +277,16 @@
     \draw [glow_arrow] (f2) -- (f3);
     \draw [glow_arrow] (f3) -- (f4);
     \draw [inter_link] (i1) -- (f5);
+    \draw [glow_arrow] (tg1) -- (tg2);
+    \draw [glow_arrow] (tg2) -- (tg3);
+    \draw [glow_arrow] (tg3) -- (gate1);
 
     % --- INFRASTRUCTURE ZONES ---
     \begin{scope}[on background layer]
         \node (z1) [infra_zone, fit=(r1) (sm7)] {};
         \node (z2) [infra_zone, fit=(l1) (h5) (p3) (u3)] {};
         \node (z3) [infra_zone, fit=(a1) (c4)] {};
-        \node (z4) [infra_zone, fit=(i1) (f4) (f5)] {};
+        \node (z4) [infra_zone, fit=(i1) (f4) (f5) (tg1) (tg3)] {};
     \end{scope}
 
     % --- INTER-PIPELINE ORCHESTRATION (THE INTER-LINKS) ---
@@ -290,6 +297,7 @@
         \draw [inter_link, bend left=20] (h7) to node[link_label, midway, sloped] {HYDRATE SIDEBAR \& CACHE} (i1);
         \draw [inter_link, bend right=30] (c6) to node[link_label, midway, sloped] {REVOKE ALL SESSIONS} (l5);
         \draw [inter_link] (f1) |- node[link_label, near end] {TELEMETRY FEED} (re3);
+        \draw [inter_link, bend right=20] (tg3) to node[link_label, midway, sloped] {TELEGRAM LOG (ip='telegram')} (f1);
         \draw [inter_link, bend right=20] (w5) to node[link_label, near end] {SYNC ANALYTICS} (re2);
     \end{scope}
 

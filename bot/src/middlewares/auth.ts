@@ -1,5 +1,6 @@
 import { supabase } from '../database/supabase.js';
 import { BotContext, Profile } from '../types/index.js';
+import { escapeHTML } from '../formatters/response.js';
 
 export async function authMiddleware(ctx: BotContext, next: () => Promise<void>) {
   if (!ctx.from) return;
@@ -20,8 +21,8 @@ export async function authMiddleware(ctx: BotContext, next: () => Promise<void>)
 
   if (error) {
     console.error('[AUTH_MIDDLEWARE_ERROR] Database query failure:', error.message);
-    await ctx.reply('⚠️ *Operational System Error*\nFailed to verify your credentials. Please try again later.', {
-      parse_mode: 'Markdown'
+    await ctx.reply('⚠️ <b>Operational System Error</b>\nFailed to verify your credentials. Please try again later.', {
+      parse_mode: 'HTML'
     });
     return;
   }
@@ -33,16 +34,16 @@ export async function authMiddleware(ctx: BotContext, next: () => Promise<void>)
     }
     
     await ctx.reply(
-      `🌐 *Cyber Chitragupta Secure Access Console*\n\n` +
-      `❌ *Access Denied: Telegram Client Unlinked*\n\n` +
+      `🌐 <b>Cyber Chitragupta Secure Access Console</b>\n\n` +
+      `❌ <b>Access Denied: Telegram Client Unlinked</b>\n\n` +
       `Your Telegram account is not bound to any active intelligence profile.\n\n` +
-      `*To establish a secure uplink:*\n` +
+      `<b>To establish a secure uplink:</b>\n` +
       `1. Log in to the CYBER CHITRAGUPTA web terminal.\n` +
-      `2. Navigate to *Profile* ➔ *Linked Accounts*.\n` +
-      `3. Select *Telegram* and click *Generate Pairing Token*.\n` +
+      `2. Navigate to <b>Profile</b> ➔ <b>Linked Accounts</b>.\n` +
+      `3. Select <b>Telegram</b> and click <b>Generate Pairing Token</b>.\n` +
       `4. Follow the pairing link to authorize this terminal.\n\n` +
-      `_Note: For security reasons, pairing tokens expire after 2 minutes._`,
-      { parse_mode: 'Markdown' }
+      `<i>Note: For security reasons, pairing tokens expire after 2 minutes.</i>`,
+      { parse_mode: 'HTML' }
     );
     return;
   }
@@ -50,11 +51,11 @@ export async function authMiddleware(ctx: BotContext, next: () => Promise<void>)
   // Account status check
   if (profile.status !== 'active') {
     await ctx.reply(
-      `🔒 *Operational Alert*\n\n` +
-      `Your intelligence profile is currently status: *${profile.status.toUpperCase()}*.\n` +
+      `🔒 <b>Operational Alert</b>\n\n` +
+      `Your intelligence profile is currently status: <b>${escapeHTML(profile.status.toUpperCase())}</b>.\n` +
       `Access to the secure uplink has been restricted.\n\n` +
       `Please contact the system administrator to restore access.`,
-      { parse_mode: 'Markdown' }
+      { parse_mode: 'HTML' }
     );
     return;
   }

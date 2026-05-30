@@ -1,14 +1,16 @@
 import { supabase } from '../database/supabase.js';
 import { BotContext } from '../types/index.js';
 import { executeIntelligenceQuery } from '../execution-engine/engine.js';
-import { formatIntelligenceResult } from '../formatters/response.js';
+import { formatIntelligenceResult, escapeHTML } from '../formatters/response.js';
 import { generateMainMenu } from '../menus/keyboards.js';
 
 /**
  * Handles incoming text messages for search inputs
  */
 export async function handleTextMessage(ctx: BotContext, next: () => Promise<void>) {
+  console.log(`[BOT_DEBUG] handleTextMessage received message: "${ctx.message && 'text' in ctx.message ? ctx.message.text : ''}"`);
   if (!ctx.message || !('text' in ctx.message) || !ctx.session || !ctx.profile || !ctx.chat) {
+    console.log(`[BOT_DEBUG] handleTextMessage early return. message=${!!ctx.message}, session=${!!ctx.session}, profile=${!!ctx.profile}, chat=${!!ctx.chat}`);
     return next();
   }
 
@@ -22,10 +24,10 @@ export async function handleTextMessage(ctx: BotContext, next: () => Promise<voi
     // If not in search state, prompt them to use the menu console
     const keyboard = await generateMainMenu(ctx.profile);
     await ctx.reply(
-      `⚠️ *Unrecognized Command*\n\n` +
+      `⚠️ <b>Unrecognized Command</b>\n\n` +
       `Please select an option from the menu console below to begin a query.`,
       {
-        parse_mode: 'Markdown',
+        parse_mode: 'HTML',
         reply_markup: keyboard?.reply_markup
       }
     );
@@ -49,7 +51,7 @@ export async function handleTextMessage(ctx: BotContext, next: () => Promise<voi
       .maybeSingle();
 
     if (smErr || !subModule) {
-      await ctx.reply(`❌ *Operational Fault:* Sub-module configuration offline.`);
+      await ctx.reply(`❌ <b>Operational Fault:</b> Sub-module configuration offline.`, { parse_mode: 'HTML' });
       return;
     }
 
@@ -92,28 +94,35 @@ export async function handleTextMessage(ctx: BotContext, next: () => Promise<voi
       .maybeSingle();
 
     if (modErr || !moduleRow) {
-      await ctx.reply(`❌ *Operational Fault:* Parent module offline.`);
+      await ctx.reply(`❌ <b>Operational Fault:</b> Parent module offline.`, { parse_mode: 'HTML' });
       return;
     }
 
     // 3. Re-verify user balance
     if (ctx.profile.credits < subModule.cost) {
       await ctx.reply(
-        `❌ *Uplink Request Aborted*\n\n` +
+        `❌ <b>Uplink Request Aborted</b>\n\n` +
         `Insufficient credits for this intelligence scan.\n` +
-        `Required: \`${subModule.cost}\` | Available: \`${ctx.profile.credits}\``,
-        { parse_mode: 'Markdown' }
+        `Required: <code>${subModule.cost}</code> | Available: <code>${ctx.profile.credits}</code>`,
+        { parse_mode: 'HTML' }
       );
       return;
     }
 
     // 4. Send progress notification
     progressMsg = await ctx.reply(
-      `⚡ *Establishing Secure Uplink...*\n` +
-      `Executing vector: *${subModule.name}*\n` +
-      `Target search query: \`${finalInput}\``,
-      { parse_mode: 'Markdown' }
+      `⚡ <b>Establishing Secure Uplink...</b>\n` +
+      `Executing vector: <b>${escapeHTML(subModule.name)}</b>\n` +
+      `Target search query: <code>${escapeHTML(finalInput)}</code>`,
+      { parse_mode: 'HTML' }
     );
+
+    // Show native "typing" loader on Telegram client while execution runs
+    try {
+      await ctx.sendChatAction('typing');
+    } catch (e) {
+      console.warn('[BOT_CHAT_ACTION] Failed to send typing action:', e);
+    }
 
     // 5. Execute intelligence search
     const result = await executeIntelligenceQuery(
@@ -141,14 +150,14 @@ export async function handleTextMessage(ctx: BotContext, next: () => Promise<voi
         progressMsg.message_id,
         undefined,
         report,
-        { parse_mode: 'Markdown' }
+        { parse_mode: 'HTML' }
       );
     } else {
       // 7. Format scan failure
       const errorMsg = 
-        `❌ *Operational Scan Failure*\n\n` +
-        `*Reason:* _${result.error || 'Upstream Server Timeout'}_\n` +
-        `*Latency:* ${result.latency}ms\n\n` +
+        `❌ <b>Operational Scan Failure</b>\n\n` +
+        `<b>Reason:</b> <i>${escapeHTML(result.error || 'Upstream Server Timeout')}</i>\n` +
+        `<b>Latency:</b> ${result.latency}ms\n\n` +
         `No credits were deducted from your wallet ledger.`;
 
       await ctx.telegram.editMessageText(
@@ -156,7 +165,7 @@ export async function handleTextMessage(ctx: BotContext, next: () => Promise<voi
         progressMsg.message_id,
         undefined,
         errorMsg,
-        { parse_mode: 'Markdown' }
+        { parse_mode: 'HTML' }
       );
     }
 
@@ -173,7 +182,8 @@ export async function handleTextMessage(ctx: BotContext, next: () => Promise<voi
     
     const menuKeyboard = await generateMainMenu(ctx.profile!);
     if (menuKeyboard) {
-      await ctx.reply('🌐 *Operational Command Console*', {
+      await ctx.reply('🌐 <b>Operational Command Console</b>', {
+        parse_mode: 'HTML',
         reply_markup: menuKeyboard.reply_markup
       });
     }
@@ -185,11 +195,11 @@ export async function handleTextMessage(ctx: BotContext, next: () => Promise<voi
         ctx.chat.id,
         progressMsg.message_id,
         undefined,
-        `❌ *Internal Engine Pipeline Error:* ${err.message}`,
-        { parse_mode: 'Markdown' }
+        `❌ <b>Internal Engine Pipeline Error:</b> ${escapeHTML(err.message)}`,
+        { parse_mode: 'HTML' }
       );
     } else {
-      await ctx.reply(`❌ *Internal Engine Pipeline Error:* ${err.message}`, { parse_mode: 'Markdown' });
+      await ctx.reply(`❌ <b>Internal Engine Pipeline Error:</b> ${escapeHTML(err.message)}`, { parse_mode: 'HTML' });
     }
   }
 }

@@ -19,6 +19,8 @@ interface HistoryRecord {
   status: string;
   created_at: string;
   latency: number | null;
+  ip_address?: string | null;
+  mac_address?: string | null;
 }
 
 const maskTarget = (query: string) => {
@@ -166,7 +168,14 @@ const SearchHistory = () => {
 
                   {/* Query */}
                   <div className="col-span-3 mb-2 md:mb-0">
-                    <p className="text-xs font-mono font-bold text-foreground tracking-tight group-hover:text-primary transition-colors">{maskTarget(s.query)}</p>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className="text-xs font-mono font-bold text-foreground tracking-tight group-hover:text-primary transition-colors">{maskTarget(s.query)}</p>
+                      {s.ip_address === 'telegram' && (
+                        <span className="px-2 py-0.5 rounded-full bg-sky-500/10 border border-sky-500/20 text-sky-400 text-[8px] font-black uppercase tracking-widest inline-flex items-center gap-1 shrink-0">
+                          Telegram
+                        </span>
+                      )}
+                    </div>
                     <div className="flex md:hidden items-center gap-2 mt-1">
                        <span className="text-[8px] font-black uppercase text-muted-foreground tracking-widest">{s.module} / {s.action}</span>
                     </div>

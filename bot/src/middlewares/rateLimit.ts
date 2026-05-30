@@ -35,8 +35,8 @@ export async function rateLimitMiddleware(ctx: BotContext, next: () => Promise<v
     if (ctx.callbackQuery) {
       await ctx.answerCbQuery('⚠️ Operational safety: Rate limit exceeded.', { show_alert: true });
     } else {
-      await ctx.reply('⚠️ *Operational Safety Protocol*\nRequest rate limit exceeded. Please wait a moment before trying again.', {
-        parse_mode: 'Markdown'
+      await ctx.reply('⚠️ <b>Operational Safety Protocol</b>\nRequest rate limit exceeded. Please wait a moment before trying again.', {
+        parse_mode: 'HTML'
       });
     }
     return;

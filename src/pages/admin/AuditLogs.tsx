@@ -489,9 +489,16 @@ const AuditLogs = () => {
                        </div>
                     </td>
                     <td className="px-8 py-5">
-                       <p className="text-[11px] font-mono font-bold text-white/70 group-hover:text-white transition-colors truncate max-w-[280px]">
-                         {l.details}
-                       </p>
+                       <div className="flex items-center gap-2">
+                         <p className="text-[11px] font-mono font-bold text-white/70 group-hover:text-white transition-colors truncate max-w-[280px]">
+                           {l.details}
+                         </p>
+                         {l.ip === 'telegram' && (
+                           <span className="px-2 py-0.5 rounded-full bg-sky-500/10 border border-sky-500/20 text-sky-400 text-[8px] font-black uppercase tracking-widest inline-flex items-center gap-1 shrink-0">
+                             Telegram
+                           </span>
+                         )}
+                       </div>
                     </td>
                     <td className="px-8 py-5 text-center">
                        <div className="flex flex-col items-center gap-1 opacity-40 group-hover:opacity-100 transition-opacity">
@@ -562,8 +569,15 @@ const AuditLogs = () => {
                   </div>
                 </div>
                 <div className="pl-11 py-2 border-l border-white/5">
-                   <p className="text-[10px] font-mono text-white/60 truncate">{l.details}</p>
-                </div>
+                    <div className="flex items-center gap-2">
+                       <p className="text-[10px] font-mono text-white/60 truncate">{l.details}</p>
+                       {l.ip === 'telegram' && (
+                         <span className="px-2 py-0.5 rounded-full bg-sky-500/10 border border-sky-500/20 text-sky-400 text-[8px] font-black uppercase tracking-widest inline-flex items-center gap-1 shrink-0">
+                           Telegram
+                         </span>
+                       )}
+                    </div>
+                 </div>
               </motion.div>
             ))
           )}

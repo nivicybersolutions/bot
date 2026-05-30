@@ -83,6 +83,7 @@
 
         % Infrastructure Layers
         \node (user) [base_node, glow_cyan] {\textbf{OPERATOR TERMINAL} \\ (React/Vite Application)};
+        \node (bot) [base_node, glow_purple, below of=user, yshift=-2.5cm] {\textbf{TELEGRAM COMMAND UPLINK} \\ (@osint\_cyberchitragupta\_bot)};
         \node (gateway) [base_node, glow_green, right of=user, xshift=3cm] {\textbf{API GATEWAY} \\ (Vercel Edge Rewrites)};
         \node (backend) [base_node, glow_green, right of=gateway, xshift=3cm] {\textbf{SECURE HANDLER} \\ (Node.js Serverless)};
         \node (supabase) [database, below of=backend, yshift=-4cm] {\textbf{DATABASE MAINFRAME} \\ (PostgreSQL)};
@@ -90,6 +91,7 @@
 
         % Connections
         \draw [arrow] (user) -- node [label_text] {HTTPS/TLS 1.3} (gateway);
+        \draw [arrow] (bot) -- node [label_text, xshift=0.5cm, yshift=-0.5cm] {Telegraf API} (backend);
         \draw [arrow] (gateway) -- node [label_text] {Proxy Path} (backend);
         \draw [arrow] (backend.south) |- node [label_text, xshift=1.5cm, yshift=0.5cm] {SQL / RPC} (supabase.east);
         \draw [arrow] (backend.west) -- node [label_text, yshift=0.3cm] {Proxy Handshake} (external.east);
@@ -99,7 +101,7 @@
 
         % Grouping
         \begin{scope}[on background layer]
-            \node (frontend_group) [dashed_box, fit=(user), label={[label_text]above:FRONTEND DOMAIN}] {};
+            \node (frontend_group) [dashed_box, fit=(user) (bot), label={[label_text]above:FRONTEND DOMAINS}] {};
             \node (backend_group) [dashed_box, fit=(gateway) (backend) (supabase) (external), label={[label_text]above:BACKEND INFRASTRUCTURE}] {};
         \end{scope}
 

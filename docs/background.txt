@@ -206,6 +206,15 @@ async function handleCreateUser(req, res) {
 }
 ```
 
+SECTION 14: TELEGRAM SECURLINK GATEWAY & HTML STABILITY (v9.5)
+--------------------------------------------------------------
+The platform provides a secondary, secure Telegram command uplink (@osint_cyberchitragupta_bot) running as a co-process to the central Express service.
+1. CONSOLIDATION: Integrated under a single workspace .env configuration and concurrent launcher (npm run dev).
+2. STABLE SESSION HANDSHAKE: Automatic initialization of BotSession stores (currentModuleId, currentSubModuleId, searchState, historyPage) on new user contexts.
+3. HTML STABILITY PROTOCOL: Output format shifted to HTML (parse_mode: 'HTML') using clean tags (<b>, <i>, <code>) and recursive escapeHTML formatting. This resolves parsing crashes caused by dynamic text containing underscores or asterisks.
+4. AUDIT & TELEMETRY: Scans executed via the bot are logged with ip_address = 'telegram'.
+5. DASHBOARD HUD BADGES: Frontend SearchHistory.tsx and AuditLogs.tsx render blue Telegram badges for records flagged with 'telegram' origin.
+
 ================================================================================
-REPORT ENDS (v9.0)
+REPORT ENDS (v9.5)
 ================================================================================

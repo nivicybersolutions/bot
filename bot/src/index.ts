@@ -113,12 +113,12 @@ app.listen(serverPort, () => {
 // Session setup
 bot.use(session());
 bot.use((ctx: BotContext, next: () => Promise<void>) => {
-  if (ctx.session) {
-    ctx.session.currentModuleId = ctx.session.currentModuleId ?? null;
-    ctx.session.currentSubModuleId = ctx.session.currentSubModuleId ?? null;
-    ctx.session.searchState = ctx.session.searchState ?? 'idle';
-    ctx.session.historyPage = ctx.session.historyPage ?? 1;
-  }
+  ctx.session = ctx.session ?? {
+    currentModuleId: null,
+    currentSubModuleId: null,
+    searchState: 'idle',
+    historyPage: 1
+  };
   return next();
 });
 

@@ -2,7 +2,7 @@ import { Markup } from 'telegraf';
 import { supabase } from '../database/supabase.js';
 import { BotContext, Profile, SubModule } from '../types/index.js';
 import { generateMainMenu, generateSubModulesMenu, generateAdminMenu } from '../menus/keyboards.js';
-import { formatUserProfile } from '../formatters/response.js';
+import { formatUserProfile, escapeHTML } from '../formatters/response.js';
 import { checkAccess } from '../middlewares/rbac.js';
 
 /**
@@ -12,6 +12,7 @@ export function registerActionHandlers(bot: any) {
   // 1. Back to Main Menu
   bot.action('menu_main', async (ctx: BotContext) => {
     try {
+      await ctx.answerCbQuery().catch(() => {});
       if (!ctx.profile) return;
       
       // Reset search session state
@@ -22,72 +23,66 @@ export function registerActionHandlers(bot: any) {
       }
 
       const keyboard = await generateMainMenu(ctx.profile);
-      if (!keyboard) {
-        await ctx.answerCbQuery('❌ Failed to construct main command console.');
-        return;
-      }
+      if (!keyboard) return;
 
       await ctx.editMessageText(
-        `🌐 *Cyber Chitragupta Secure Access Console*\n\n` +
-        `Uplink Status: *ACTIVE*\n` +
-        `Agent Identity: *${ctx.profile.full_name}*\n` +
-        `Role Class: *${ctx.profile.role.toUpperCase()}*\n\n` +
+        `🌐 <b>Cyber Chitragupta Secure Access Console</b>\n\n` +
+        `Uplink Status: <b>ACTIVE</b>\n` +
+        `Agent Identity: <b>${escapeHTML(ctx.profile.full_name)}</b>\n` +
+        `Role Class: <b>${escapeHTML(ctx.profile.role.toUpperCase())}</b>\n\n` +
         `Use the command keyboard to query the dynamic intelligence nodes.`,
-        { parse_mode: 'Markdown', reply_markup: keyboard.reply_markup }
+        { parse_mode: 'HTML', reply_markup: keyboard.reply_markup }
       );
-      await ctx.answerCbQuery();
     } catch (err: any) {
       console.error('[ACTION_MENU_MAIN_FAULT]', err.message);
-      await ctx.answerCbQuery('❌ UI transition failed.');
     }
   });
 
   // 2. Profile Action
   bot.action('menu_profile', async (ctx: BotContext) => {
     try {
+      await ctx.answerCbQuery().catch(() => {});
       if (!ctx.profile) return;
       const profileMsg = formatUserProfile(ctx.profile);
       await ctx.editMessageText(profileMsg, {
-        parse_mode: 'Markdown',
+        parse_mode: 'HTML',
         reply_markup: Markup.inlineKeyboard([
           [Markup.button.callback('⬅️ Back to Main Menu', 'menu_main')]
         ]).reply_markup
       });
-      await ctx.answerCbQuery();
     } catch (err: any) {
       console.error('[ACTION_PROFILE_FAULT]', err.message);
-      await ctx.answerCbQuery('❌ Failed to render profile.');
     }
   });
 
   // 3. Wallet Action
   bot.action('menu_wallet', async (ctx: BotContext) => {
     try {
+      await ctx.answerCbQuery().catch(() => {});
       if (!ctx.profile) return;
       const walletMsg = 
-        `💳 *Cyber Chitragupta Wallet Ledger*\n\n` +
-        `*Account Name:* ${ctx.profile.full_name}\n` +
-        `*Available Credits:* \`${ctx.profile.credits}\` Credits\n` +
-        `*Daily Limit:* 300 Credits\n` +
-        `*Type:* Operational Balance\n\n` +
-        `_Note: Credits are deducted automatically after successful OSINT hits. Failure scans incur no cost._`;
+        `💳 <b>Cyber Chitragupta Wallet Ledger</b>\n\n` +
+        `<b>Account Name:</b> ${escapeHTML(ctx.profile.full_name)}\n` +
+        `<b>Available Credits:</b> <code>${ctx.profile.credits}</code> Credits\n` +
+        `<b>Daily Limit:</b> 300 Credits\n` +
+        `<b>Type:</b> Operational Balance\n\n` +
+        `<i>Note: Credits are deducted automatically after successful OSINT hits. Failure scans incur no cost.</i>`;
 
       await ctx.editMessageText(walletMsg, {
-        parse_mode: 'Markdown',
+        parse_mode: 'HTML',
         reply_markup: Markup.inlineKeyboard([
           [Markup.button.callback('⬅️ Back to Main Menu', 'menu_main')]
         ]).reply_markup
       });
-      await ctx.answerCbQuery();
     } catch (err: any) {
       console.error('[ACTION_WALLET_FAULT]', err.message);
-      await ctx.answerCbQuery('❌ Failed to render ledger.');
     }
   });
 
   // 4. Paginated History Action
   bot.action(/^(menu_history|hist_prev|hist_next)$/, async (ctx: BotContext) => {
     try {
+      await ctx.answerCbQuery().catch(() => {});
       if (!ctx.profile || !ctx.session) return;
 
       const action = (ctx as any).match[0];
@@ -114,27 +109,25 @@ export function registerActionHandlers(bot: any) {
       if (!scans || scans.length === 0) {
         if (ctx.session.historyPage > 1) {
           ctx.session.historyPage -= 1; // Revert page update
-          await ctx.answerCbQuery('⚠️ No more search history records.');
           return;
         }
         await ctx.editMessageText(
-          '📚 *Search Ledger Empty*\nNo queries found in your operational log file.',
+          '📚 <b>Search Ledger Empty</b>\nNo queries found in your operational log file.',
           {
-            parse_mode: 'Markdown',
+            parse_mode: 'HTML',
             reply_markup: Markup.inlineKeyboard([
               [Markup.button.callback('⬅️ Back to Main Menu', 'menu_main')]
             ]).reply_markup
           }
         );
-        await ctx.answerCbQuery();
         return;
       }
 
-      let historyMsg = `📚 *Your Search History (Page ${ctx.session.historyPage})*\n\n`;
+      let historyMsg = `📚 <b>Your Search History (Page ${ctx.session.historyPage})</b>\n\n`;
       scans.forEach((scan, index) => {
         const time = new Date(scan.created_at).toLocaleTimeString();
         const preview = scan.result_summary?.preview || 'N/A';
-        historyMsg += `${offset + index + 1}. *[${time}]* [${scan.module}] ➔ ${scan.action}\n   Target: \`${preview}\` | Cost: ${scan.cost}c | Status: *${scan.status}*\n\n`;
+        historyMsg += `${offset + index + 1}. <b>[${time}]</b> [${escapeHTML(scan.module)}] ➔ ${escapeHTML(scan.action)}\n   Target: <code>${escapeHTML(preview)}</code> | Cost: ${scan.cost}c | Status: <b>${escapeHTML(scan.status)}</b>\n\n`;
       });
 
       const navButtons = [];
@@ -153,36 +146,36 @@ export function registerActionHandlers(bot: any) {
       keyboardRows.push([Markup.button.callback('⬅️ Back to Main Menu', 'menu_main')]);
 
       await ctx.editMessageText(historyMsg, {
-        parse_mode: 'Markdown',
+        parse_mode: 'HTML',
         reply_markup: Markup.inlineKeyboard(keyboardRows).reply_markup
       });
-      await ctx.answerCbQuery();
     } catch (err: any) {
       console.error('[ACTION_HISTORY_FAULT]', err.message);
-      await ctx.answerCbQuery('❌ Failed to fetch history page.');
     }
   });
 
   // 5. Module Selection Action (Lists submodules)
   bot.action(/^mod_(.+)$/, async (ctx: BotContext) => {
     try {
-      if (!ctx.profile) {
-        // Always answer to prevent Telegram from showing the button as stuck
-        await ctx.answerCbQuery();
-        return;
-      }
+      await ctx.answerCbQuery().catch(() => {});
+      if (!ctx.profile) return;
       const moduleId = (ctx as any).match[1];
 
-      // RBAC validation — answer with alert if denied (must be first answerCbQuery call)
+      // RBAC validation
       const hasAccess = await checkAccess(ctx, moduleId);
       if (!hasAccess) {
-        await ctx.answerCbQuery('❌ Access Denied: Security Clearance Level Insufficient.', { show_alert: true });
+        await ctx.editMessageText(
+          `❌ <b>Access Denied: Clearance Level Insufficient</b>\n\n` +
+          `Your profile clearance level (L${ctx.profile.level}) is insufficient to query this module.`,
+          {
+            parse_mode: 'HTML',
+            reply_markup: Markup.inlineKeyboard([
+              [Markup.button.callback('⬅️ Back to Main Menu', 'menu_main')]
+            ]).reply_markup
+          }
+        );
         return;
       }
-
-      // FIX 1: Answer the callback query immediately after access is confirmed.
-      // This dismisses the button loading spinner in one tap instead of two.
-      await ctx.answerCbQuery();
 
       // Fetch Module details for UX display
       const { data: moduleRow } = await supabase
@@ -206,26 +199,21 @@ export function registerActionHandlers(bot: any) {
       }
 
       await ctx.editMessageText(
-        `🛰️ *${moduleName} Intelligence Sub-modules*\n\n` +
-        `Clearance: *L${ctx.profile.level} APPROVED*\n` +
+        `🛰️ <b>${escapeHTML(moduleName)} Intelligence Sub-modules</b>\n\n` +
+        `Clearance: <b>L${ctx.profile.level} APPROVED</b>\n` +
         `Please select the target intelligence query vector below:`,
-        { parse_mode: 'Markdown', reply_markup: keyboard.reply_markup }
+        { parse_mode: 'HTML', reply_markup: keyboard.reply_markup }
       );
     } catch (err: any) {
       console.error('[ACTION_MODULE_SELECT_FAULT]', err.message);
-      // Wrap in try/catch — if we already answered above, this will silently fail (correct)
-      try { await ctx.answerCbQuery('❌ Transition to submodule console failed.'); } catch {}
     }
   });
 
   // 6. Submodule Selection Action (Prompts user for text input)
   bot.action(/^sub_(.+)$/, async (ctx: BotContext) => {
     try {
-      if (!ctx.profile) {
-        // Always answer to prevent Telegram from showing the button as stuck
-        await ctx.answerCbQuery();
-        return;
-      }
+      await ctx.answerCbQuery().catch(() => {});
+      if (!ctx.profile) return;
       const subModuleId = (ctx as any).match[1];
 
       // Fetch Submodule details
@@ -236,39 +224,51 @@ export function registerActionHandlers(bot: any) {
         .maybeSingle();
 
       if (error || !subModule) {
-        await ctx.answerCbQuery('❌ Intelligence sub-module configuration offline.');
+        await ctx.editMessageText(
+          `❌ <b>Operational Fault</b>\n\n` +
+          `Intelligence sub-module configuration offline.`,
+          {
+            parse_mode: 'HTML',
+            reply_markup: Markup.inlineKeyboard([
+              [Markup.button.callback('⬅️ Back to Main Menu', 'menu_main')]
+            ]).reply_markup
+          }
+        );
         return;
       }
 
-      // Check balance — show_alert keeps this as a popup overlay (must be first answerCbQuery call)
+      // Check balance
       if (ctx.profile.credits < subModule.cost) {
-        await ctx.answerCbQuery(`❌ Insufficient credits! This scan requires ${subModule.cost}c (You have ${ctx.profile.credits}c).`, { show_alert: true });
+        await ctx.editMessageText(
+          `❌ <b>Uplink Request Aborted: Insufficient Credits</b>\n\n` +
+          `This scan requires <b>${subModule.cost}</b> credits, but you only have <b>${ctx.profile.credits}</b> credits remaining in your ledger.`,
+          {
+            parse_mode: 'HTML',
+            reply_markup: Markup.inlineKeyboard([
+              [Markup.button.callback('⬅️ Back', `mod_${subModule.module_id}`)]
+            ]).reply_markup
+          }
+        );
         return;
       }
-
-      // FIX 1: Answer the callback query immediately after balance is confirmed.
-      // This dismisses the button loading spinner in one tap instead of two.
-      await ctx.answerCbQuery();
 
       if (ctx.session) {
         ctx.session.currentSubModuleId = subModuleId;
         ctx.session.searchState = 'awaiting_input';
       }
 
-      // FIX 2: Use input_explanation from the database as the instruction text.
-      // Falls back to a generic message if the field is empty or null.
       const inputInstruction = subModule.input_explanation
         ? `ℹ️ ${subModule.input_explanation}`
         : `Enter a ${subModule.input_type || 'search term'} to query the intelligence network.`;
 
       await ctx.editMessageText(
-        `🔍 *Selected Vector:* ${subModule.name}\n` +
-        `💳 *Execution Cost:* \`${subModule.cost}\` Credits\n\n` +
-        `📥 *Enter your target:*\n` +
-        `${inputInstruction}\n\n` +
-        `_Send the search query directly as a text message. All scans are cryptographically logged._`,
+        `🔍 <b>Selected Vector:</b> ${escapeHTML(subModule.name)}\n` +
+        `💳 <b>Execution Cost:</b> <code>${subModule.cost}</code> Credits\n\n` +
+        `📥 <b>Enter your target:</b>\n` +
+        `${escapeHTML(inputInstruction)}\n\n` +
+        `<i>Send the search query directly as a text message. All scans are cryptographically logged.</i>`,
         {
-          parse_mode: 'Markdown',
+          parse_mode: 'HTML',
           reply_markup: Markup.inlineKeyboard([
             [Markup.button.callback('❌ Cancel Search', `mod_${subModule.module_id}`)]
           ]).reply_markup
@@ -276,8 +276,6 @@ export function registerActionHandlers(bot: any) {
       );
     } catch (err: any) {
       console.error('[ACTION_SUBMODULE_SELECT_FAULT]', err.message);
-      // Wrap in try/catch — if we already answered above, this will silently fail (correct)
-      try { await ctx.answerCbQuery('❌ Input hook setup failed.'); } catch {}
     }
   });
 
@@ -292,17 +290,17 @@ export function registerActionHandlers(bot: any) {
         return;
       }
 
+      await ctx.answerCbQuery().catch(() => {});
+
       await ctx.editMessageText(
-        `⚙️ *CYBER CHITRAGUPTA ADMIN PANEL*\n\n` +
-        `Access Node: *AUTHORIZED*\n` +
-        `Admin Identity: *${ctx.profile.full_name}*\n\n` +
+        `⚙️ <b>CYBER CHITRAGUPTA ADMIN PANEL</b>\n\n` +
+        `Access Node: <b>AUTHORIZED</b>\n` +
+        `Admin Identity: <b>${escapeHTML(ctx.profile.full_name)}</b>\n\n` +
         `Manage linked devices, Telegram binds, and operational security states.`,
-        { parse_mode: 'Markdown', reply_markup: generateAdminMenu().reply_markup }
+        { parse_mode: 'HTML', reply_markup: generateAdminMenu().reply_markup }
       );
-      await ctx.answerCbQuery();
     } catch (err: any) {
       console.error('[ACTION_ADMIN_MENU_FAULT]', err.message);
-      await ctx.answerCbQuery('❌ Transition to admin console failed.');
     }
   });
 
@@ -316,6 +314,8 @@ export function registerActionHandlers(bot: any) {
         return;
       }
 
+      await ctx.answerCbQuery().catch(() => {});
+
       const { data: users, error } = await supabase
         .from('profiles')
         .select('id, full_name, role, level, telegram_username, telegram_id')
@@ -328,39 +328,35 @@ export function registerActionHandlers(bot: any) {
 
       if (!users || users.length === 0) {
         await ctx.editMessageText(
-          `🔓 *Linked Users Directory*\n\n` +
+          `🔓 <b>Linked Users Directory</b>\n\n` +
           `No active Telegram bounds registered in the system.`,
           {
-            parse_mode: 'Markdown',
+            parse_mode: 'HTML',
             reply_markup: Markup.inlineKeyboard([
               [Markup.button.callback('⬅️ Back to Admin Panel', 'menu_admin')]
             ]).reply_markup
           }
         );
-        await ctx.answerCbQuery();
         return;
       }
 
-      let userListMsg = `🔓 *Linked Users Directory (Active Bounds)*\n\n`;
+      let userListMsg = `🔓 <b>Linked Users Directory (Active Bounds)</b>\n\n`;
       const buttons = [];
       
       users.forEach((u, i) => {
-        const usernameStr = u.telegram_username ? `@${u.telegram_username}` : 'N/A';
-        userListMsg += `${i + 1}. *${u.full_name}* (L${u.level})\n   Username: ${usernameStr} | ID: \`${u.telegram_id}\`\n\n`;
-        // One unlink button row per user to keep it clean
+        const usernameStr = u.telegram_username ? `@${escapeHTML(u.telegram_username)}` : 'N/A';
+        userListMsg += `${i + 1}. <b>${escapeHTML(u.full_name)}</b> (L${u.level})\n   Username: ${usernameStr} | ID: <code>${u.telegram_id}</code>\n\n`;
         buttons.push([Markup.button.callback(`🔌 Unlink ${u.full_name.substring(0, 15)}`, `unlink_${u.id}`)]);
       });
 
       buttons.push([Markup.button.callback('⬅️ Back to Admin Panel', 'menu_admin')]);
 
       await ctx.editMessageText(userListMsg, {
-        parse_mode: 'Markdown',
+        parse_mode: 'HTML',
         reply_markup: Markup.inlineKeyboard(buttons).reply_markup
       });
-      await ctx.answerCbQuery();
     } catch (err: any) {
       console.error('[ACTION_ADMIN_LIST_LINKED_FAULT]', err.message);
-      await ctx.answerCbQuery('❌ Failed to query active bounds.');
     }
   });
 
@@ -374,6 +370,8 @@ export function registerActionHandlers(bot: any) {
         return;
       }
 
+      await ctx.answerCbQuery().catch(() => {});
+
       // Query profiles where telegram_id is set but verified is false
       const { data: pendingUsers, error } = await supabase
         .from('profiles')
@@ -386,25 +384,24 @@ export function registerActionHandlers(bot: any) {
 
       if (!pendingUsers || pendingUsers.length === 0) {
         await ctx.editMessageText(
-          `👤 *Pending Rebinding/Uplink Requests*\n\n` +
+          `👤 <b>Pending Rebinding/Uplink Requests</b>\n\n` +
           `No pending bindings found in the operational queue.`,
           {
-            parse_mode: 'Markdown',
+            parse_mode: 'HTML',
             reply_markup: Markup.inlineKeyboard([
               [Markup.button.callback('⬅️ Back to Admin Panel', 'menu_admin')]
             ]).reply_markup
           }
         );
-        await ctx.answerCbQuery();
         return;
       }
 
-      let pendingMsg = `👤 *Pending Rebinding/Uplink Requests*\n\n`;
+      let pendingMsg = `👤 <b>Pending Rebinding/Uplink Requests</b>\n\n`;
       const buttons = [];
 
       pendingUsers.forEach((u, i) => {
-        const usernameStr = u.telegram_username ? `@${u.telegram_username}` : 'N/A';
-        pendingMsg += `${i + 1}. *${u.full_name}*\n   TG User: ${usernameStr} | ID: \`${u.telegram_id}\`\n\n`;
+        const usernameStr = u.telegram_username ? `@${escapeHTML(u.telegram_username)}` : 'N/A';
+        pendingMsg += `${i + 1}. <b>${escapeHTML(u.full_name)}</b>\n   TG User: ${usernameStr} | ID: <code>${u.telegram_id}</code>\n\n`;
         buttons.push([
           Markup.button.callback(`✅ Approve Link: ${u.full_name.substring(0, 10)}`, `approve_${u.id}`),
           Markup.button.callback(`❌ Reject`, `unlink_${u.id}`)
@@ -414,13 +411,11 @@ export function registerActionHandlers(bot: any) {
       buttons.push([Markup.button.callback('⬅️ Back to Admin Panel', 'menu_admin')]);
 
       await ctx.editMessageText(pendingMsg, {
-        parse_mode: 'Markdown',
+        parse_mode: 'HTML',
         reply_markup: Markup.inlineKeyboard(buttons).reply_markup
       });
-      await ctx.answerCbQuery();
     } catch (err: any) {
       console.error('[ACTION_ADMIN_LIST_REBINDS_FAULT]', err.message);
-      await ctx.answerCbQuery('❌ Failed to query pending rebinds.');
     }
   });
 
@@ -469,10 +464,10 @@ export function registerActionHandlers(bot: any) {
 
       if (!remainingUsers || remainingUsers.length === 0) {
         await ctx.editMessageText(
-          `🔓 *Linked Users Directory*\n\n` +
+          `🔓 <b>Linked Users Directory</b>\n\n` +
           `No active Telegram bounds registered in the system.`,
           {
-            parse_mode: 'Markdown',
+            parse_mode: 'HTML',
             reply_markup: Markup.inlineKeyboard([
               [Markup.button.callback('⬅️ Back to Admin Panel', 'menu_admin')]
             ]).reply_markup
@@ -481,24 +476,23 @@ export function registerActionHandlers(bot: any) {
         return;
       }
 
-      let userListMsg = `🔓 *Linked Users Directory (Active Bounds)*\n\n`;
+      let userListMsg = `🔓 <b>Linked Users Directory (Active Bounds)</b>\n\n`;
       const buttons = [];
       
       remainingUsers.forEach((u, i) => {
-        const usernameStr = u.telegram_username ? `@${u.telegram_username}` : 'N/A';
-        userListMsg += `${i + 1}. *${u.full_name}* (L${u.level})\n   Username: ${usernameStr} | ID: \`${u.telegram_id}\`\n\n`;
+        const usernameStr = u.telegram_username ? `@${escapeHTML(u.telegram_username)}` : 'N/A';
+        userListMsg += `${i + 1}. <b>${escapeHTML(u.full_name)}</b> (L${u.level})\n   Username: ${usernameStr} | ID: <code>${u.telegram_id}</code>\n\n`;
         buttons.push([Markup.button.callback(`🔌 Unlink ${u.full_name.substring(0, 15)}`, `unlink_${u.id}`)]);
       });
 
       buttons.push([Markup.button.callback('⬅️ Back to Admin Panel', 'menu_admin')]);
 
       await ctx.editMessageText(userListMsg, {
-        parse_mode: 'Markdown',
+        parse_mode: 'HTML',
         reply_markup: Markup.inlineKeyboard(buttons).reply_markup
       });
     } catch (err: any) {
       console.error('[ACTION_UNLINK_FAULT]', err.message);
-      await ctx.answerCbQuery('❌ Failed to unlink user.');
     }
   });
 
@@ -544,10 +538,10 @@ export function registerActionHandlers(bot: any) {
 
       if (!remainingPending || remainingPending.length === 0) {
         await ctx.editMessageText(
-          `👤 *Pending Rebinding/Uplink Requests*\n\n` +
+          `👤 <b>Pending Rebinding/Uplink Requests</b>\n\n` +
           `No pending bindings found in the operational queue.`,
           {
-            parse_mode: 'Markdown',
+            parse_mode: 'HTML',
             reply_markup: Markup.inlineKeyboard([
               [Markup.button.callback('⬅️ Back to Admin Panel', 'menu_admin')]
             ]).reply_markup
@@ -556,12 +550,12 @@ export function registerActionHandlers(bot: any) {
         return;
       }
 
-      let pendingMsg = `👤 *Pending Rebinding/Uplink Requests*\n\n`;
+      let pendingMsg = `👤 <b>Pending Rebinding/Uplink Requests</b>\n\n`;
       const buttons = [];
 
       remainingPending.forEach((u, i) => {
-        const usernameStr = u.telegram_username ? `@${u.telegram_username}` : 'N/A';
-        pendingMsg += `${i + 1}. *${u.full_name}*\n   TG User: ${usernameStr} | ID: \`${u.telegram_id}\`\n\n`;
+        const usernameStr = u.telegram_username ? `@${escapeHTML(u.telegram_username)}` : 'N/A';
+        pendingMsg += `${i + 1}. <b>${escapeHTML(u.full_name)}</b>\n   TG User: ${usernameStr} | ID: <code>${u.telegram_id}</code>\n\n`;
         buttons.push([
           Markup.button.callback(`✅ Approve Link: ${u.full_name.substring(0, 10)}`, `approve_${u.id}`),
           Markup.button.callback(`❌ Reject`, `unlink_${u.id}`)
@@ -571,12 +565,11 @@ export function registerActionHandlers(bot: any) {
       buttons.push([Markup.button.callback('⬅️ Back to Admin Panel', 'menu_admin')]);
 
       await ctx.editMessageText(pendingMsg, {
-        parse_mode: 'Markdown',
+        parse_mode: 'HTML',
         reply_markup: Markup.inlineKeyboard(buttons).reply_markup
       });
     } catch (err: any) {
       console.error('[ACTION_APPROVE_FAULT]', err.message);
-      await ctx.answerCbQuery('❌ Failed to approve user.');
     }
   });
 }
