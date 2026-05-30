@@ -8,7 +8,7 @@
     "client": "vite",
     "server": "node --watch server/index.js",
     "bot": "npm run dev --prefix bot",
-    "build": "vite build && npm run build --prefix bot",
+    "build": "vite build && npm install --prefix bot && npm run build --prefix bot",
     "start": "node server/index.js",
     "preview": "vite preview",
     "lint": "eslint .",

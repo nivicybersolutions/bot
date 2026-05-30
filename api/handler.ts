@@ -14,7 +14,7 @@ import {
   generateRecoveryCodes, 
   hashRecoveryCode,
   base32Encode
-} from './security';
+} from './security.js';
 
 function maskEmail(email: string | null | undefined): string {
   if (!email) return '';
