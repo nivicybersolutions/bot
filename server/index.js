@@ -1,5 +1,6 @@
 import express from 'express';
 import cors from 'cors';
+import { fork } from 'child_process';
 import { createClient } from '@supabase/supabase-js';
 import dotenv from 'dotenv';
 import { resolve, dirname } from 'path';
@@ -2980,6 +2981,27 @@ if (!process.env.VERCEL) {
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`[SERVER] Hardened Node running on port ${PORT} (IPv4)`);
   });
+
+  // Start Telegram bot in the background if in production
+  if (process.env.NODE_ENV === 'production' || process.env.START_BOT === 'true') {
+    try {
+      const botPath = resolve(__dirname, '..', 'bot', 'dist', 'index.js');
+      console.log(`[SERVER] Production/Standalone environment detected. Launching Telegram bot in background from: ${botPath}`);
+      const botProcess = fork(botPath, [], {
+        env: { ...process.env }
+      });
+
+      botProcess.on('error', (err) => {
+        console.error('[SERVER] Failed to start Telegram bot process:', err);
+      });
+
+      botProcess.on('exit', (code, signal) => {
+        console.log(`[SERVER] Telegram bot process exited with code ${code} (signal: ${signal})`);
+      });
+    } catch (err) {
+      console.error('[SERVER] Error while spawning Telegram bot:', err);
+    }
+  }
 }
 
 // ─── GLOBAL FALLBACK HANDLERS (must be LAST) ─────────────────────────
