@@ -49,7 +49,8 @@
   ],
   "functions": {
     "api/index.js": {
-      "maxDuration": 30
+      "maxDuration": 30,
+      "includeFiles": "bot/dist/**"
     },
     "api/handler.ts": {
       "maxDuration": 10

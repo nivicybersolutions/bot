@@ -14,6 +14,7 @@ function hasServiceRole() {
 const REQUIRED_PROD_SERVER = [
   'PII_HASH_KEY',
   'ADMIN_API_KEY',
+  'RAZORPAY_WEBHOOK_SECRET',
 ];
 
 const OPTIONAL_WITH_WARN = [

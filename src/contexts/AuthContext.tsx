@@ -387,7 +387,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       if (!profileData) {
         console.warn("[AUTH] Identifier not found in database.");
-        throw new Error('IDENT_NOT_FOUND');
+        throw new Error('User not found');
       }
       if (profileData.status === 'blocked') {
         console.warn("[AUTH] Identifier is blocked.");

@@ -1232,11 +1232,21 @@ app.post('/api/payments/create-order', async (req, res) => {
       }
     });
 
+    // Create a pending record immediately to track the attempt
+    await supabaseAdmin.from('payments').insert({
+      user_id: user.id,
+      amount: parsedAmount,
+      credits_added: parsedCredits,
+      plan_name: sanitizedType,
+      razorpay_order_id: order.id,
+      status: 'pending'
+    });
+
     console.log('[SERVER] Order created:', order.id);
     return res.json(order);
   } catch (error) {
     console.error('[SERVER] Razorpay create-order error:', error.message);
-    return res.status(500).json({ success: false, error: error.message || 'Unknown error creating order' });
+    return res.status(500).json({ success: false, error: 'Could not initiate payment. Please try again. No amount has been deducted.' });
   }
 });
 
@@ -1281,10 +1291,10 @@ app.post('/api/payments/verify-payment', async (req, res) => {
 
     if (expectedBuf.length !== actualBuf.length || !crypto.timingSafeEqual(expectedBuf, actualBuf)) {
       console.error('[SERVER] SIGNATURE VERIFICATION FAILED for payment:', razorpay_payment_id.substring(0, 12) + '...');
-      return res.status(400).json({ success: false, error: 'Invalid signature' });
+      return res.status(400).json({ success: false, error: 'Payment verification failed. If amount was deducted, it will be returned within 24-48 hours. Contact support with your transaction ID.' });
     }
 
-    // 5. Idempotency: check if already processed
+    // 5. Idempotency Check
     const { data: existingPayment } = await supabaseAdmin
       .from('payments')
       .select('status')
@@ -1295,44 +1305,64 @@ app.post('/api/payments/verify-payment', async (req, res) => {
       return res.status(200).json({ success: true, message: 'Already processed' });
     }
 
-    // 6. Execute credit/subscription RPC
+    // 6. UPDATE the pending payments record with razorpay_payment_id immediately (status stays pending)
+    const { data: pendingPay } = await supabaseAdmin
+      .from('payments')
+      .select('id')
+      .eq('razorpay_order_id', razorpay_order_id)
+      .maybeSingle();
+
+    if (!pendingPay) {
+      await supabaseAdmin.from('payments').insert({
+        user_id: userId,
+        amount: planPrice,
+        credits_added: planCredits || planMonthlyCredits,
+        plan_name: plan.tag || plan.label || plan.type,
+        status: 'pending',
+        razorpay_payment_id,
+        razorpay_order_id
+      });
+    } else {
+      await supabaseAdmin
+        .from('payments')
+        .update({ 
+          razorpay_payment_id, 
+          updated_at: new Date().toISOString() 
+        })
+        .eq('razorpay_order_id', razorpay_order_id);
+    }
+
+    // 7. Execute credit/subscription RPC
     const creditsAdded = planCredits || planMonthlyCredits;
 
     if (planCredits > 0) {
       const { error: rpcError } = await supabaseAdmin.rpc('add_credits', { p_user_id: userId, p_amount: planCredits });
       if (rpcError) {
         console.error('[SERVER] add_credits RPC failed:', { userId: userId.substring(0, 8), error: rpcError.message });
-        return res.status(500).json({ success: false, error: 'Credit allocation failed' });
+        return res.status(500).json({ success: false, error: 'Payment received but credits could not be added. Your transaction ID has been saved. Credits will be added manually within 2-4 hours. Contact support@nivicybersolutions.com if not resolved.' });
       }
     } else if (planMonthlyCredits > 0) {
       const { error: rpcError } = await supabaseAdmin.rpc('activate_subscription', { p_user_id: userId, p_level: plan.level, p_bonus_credits: planMonthlyCredits });
       if (rpcError) {
         console.error('[SERVER] activate_subscription RPC failed:', { userId: userId.substring(0, 8), error: rpcError.message });
-        return res.status(500).json({ success: false, error: 'Subscription activation failed' });
+        return res.status(500).json({ success: false, error: 'Payment received but credits could not be added. Your transaction ID has been saved. Credits will be added manually within 2-4 hours. Contact support@nivicybersolutions.com if not resolved.' });
       }
     }
 
-    // 7. Log payment record
-    const { error: insertError } = await supabaseAdmin.from('payments').insert({
-      user_id: userId,
-      amount: planPrice,
-      credits_added: creditsAdded,
-      plan_name: plan.tag || plan.label || plan.type,
-      status: 'completed',
-      razorpay_payment_id,
-      razorpay_order_id
-    });
+    // 8. Update status to completed
+    const { error: updateError } = await supabaseAdmin
+      .from('payments')
+      .update({
+        status: 'completed',
+        updated_at: new Date().toISOString()
+      })
+      .eq('razorpay_order_id', razorpay_order_id);
 
-    if (insertError) {
-      console.error('[SERVER] Payment insert failed, rolling back credits:', { userId: userId.substring(0, 8), error: insertError.message });
-      // Compensating rollback
-      if (planCredits > 0) {
-        await supabaseAdmin.rpc('deduct_credits', { p_user_id: userId, p_amount: planCredits });
-      }
-      return res.status(500).json({ success: false, error: 'Failed to record payment' });
+    if (updateError) {
+      console.error('[SERVER] Payment update to completed failed:', { userId: userId.substring(0, 8), error: updateError.message });
     }
 
-    // 8. Log credit transaction (only when credits > 0)
+    // 9. Log credit transaction (only when credits > 0)
     if (creditsAdded > 0) {
       const txDescription = planMonthlyCredits > 0
         ? `Subscription activation: ${creditsAdded} credits (${plan.label || plan.tag || 'subscription'})`
@@ -1346,19 +1376,329 @@ app.post('/api/payments/verify-payment', async (req, res) => {
       });
 
       if (txError) {
-        console.error('[SERVER] credit_transactions insert failed, rolling back:', { userId: userId.substring(0, 8), error: txError.message });
-        // Rollback: delete the payment record and reverse credits
-        await supabaseAdmin.from('payments').delete().eq('razorpay_payment_id', razorpay_payment_id);
-        if (planCredits > 0) {
-          await supabaseAdmin.rpc('deduct_credits', { p_user_id: userId, p_amount: planCredits });
-        }
-        return res.status(500).json({ success: false, error: 'Failed to record credit transaction' });
+        console.error('[SERVER] credit_transactions insert failed:', { userId: userId.substring(0, 8), error: txError.message });
       }
     }
 
     return res.json({ success: true });
   } catch (error) {
     console.error('[SERVER] Payment verify error:', error.message);
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.post('/api/payments/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
+  try {
+    const rawBody = req.body;
+    
+    // 1. Verify webhook signature
+    const signature = req.headers['x-razorpay-signature'];
+    if (!signature) {
+      return res.status(400).json({ error: 'Missing webhook signature' });
+    }
+
+    const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
+    if (!webhookSecret) {
+      console.error('[WEBHOOK] RAZORPAY_WEBHOOK_SECRET is not configured.');
+      return res.status(200).json({ received: true });
+    }
+
+    const expectedSignature = crypto
+      .createHmac('sha256', webhookSecret)
+      .update(rawBody)
+      .digest('hex');
+
+    if (expectedSignature !== signature) {
+      console.error('[WEBHOOK] Webhook signature mismatch.');
+      return res.status(400).json({ error: 'Invalid signature' });
+    }
+
+    // 2. Parse request body
+    const event = JSON.parse(rawBody.toString());
+    const payload = event.payload;
+
+    console.log(`[WEBHOOK] Received event: ${event.event}`);
+
+    if (event.event === 'payment.captured') {
+      const paymentEntity = payload.payment.entity;
+      const razorpay_payment_id = paymentEntity.id;
+      const razorpay_order_id = paymentEntity.order_id;
+      const amount = paymentEntity.amount / 100;
+
+      // Check idempotency first
+      const { data: existingPayment } = await supabaseAdmin
+        .from('payments')
+        .select('status, user_id, plan_name')
+        .eq('razorpay_payment_id', razorpay_payment_id)
+        .maybeSingle();
+
+      if (existingPayment?.status === 'completed') {
+        console.log(`[WEBHOOK] Payment ${razorpay_payment_id} already marked completed. Skipping.`);
+        return res.status(200).json({ received: true });
+      }
+
+      // Look up pending payment by order_id
+      const { data: pendingPay } = await supabaseAdmin
+        .from('payments')
+        .select('*')
+        .eq('razorpay_order_id', razorpay_order_id)
+        .maybeSingle();
+
+      const userId = pendingPay?.user_id || paymentEntity.notes?.userId;
+      const planName = pendingPay?.plan_name || paymentEntity.notes?.type || 'recharge';
+      const creditsAdded = pendingPay?.credits_added || Number(paymentEntity.notes?.credits || 0);
+
+      if (!userId) {
+        console.error(`[WEBHOOK] Could not resolve user_id for order: ${razorpay_order_id}`);
+        return res.status(200).json({ received: true });
+      }
+
+      // Add credits via RPC
+      if (creditsAdded > 0) {
+        const { error: rpcError } = await supabaseAdmin.rpc('add_credits', { p_user_id: userId, p_amount: creditsAdded });
+        if (rpcError) {
+          console.error(`[WEBHOOK] add_credits failed for user ${userId}:`, rpcError.message);
+        } else {
+          await supabaseAdmin.from('credit_transactions').insert({
+            user_id: userId,
+            amount: creditsAdded,
+            type: 'credit',
+            description: `Recharge (Webhook): ${creditsAdded} credits via Razorpay`
+          }).catch(err => console.error('[WEBHOOK] Failed to log credit transaction:', err.message));
+        }
+      }
+
+      // Update payments table with razorpay_payment_id and status=completed
+      if (pendingPay) {
+        await supabaseAdmin
+          .from('payments')
+          .update({
+            status: 'completed',
+            razorpay_payment_id,
+            updated_at: new Date().toISOString()
+          })
+          .eq('razorpay_order_id', razorpay_order_id);
+      } else {
+        await supabaseAdmin.from('payments').insert({
+          user_id: userId,
+          amount,
+          credits_added: creditsAdded,
+          plan_name: planName,
+          status: 'completed',
+          razorpay_payment_id,
+          razorpay_order_id
+        });
+      }
+
+      // Send Telegram notification to admin
+      let userEmail = 'unknown';
+      try {
+        const { data: userProfile } = await supabaseAdmin.from('profiles').select('email').eq('id', userId).maybeSingle();
+        userEmail = userProfile?.email || 'unknown';
+      } catch (err) {
+        console.error('[WEBHOOK] Profile lookup error:', err.message);
+      }
+
+      if (bot) {
+        try {
+          const { data: adminDevices } = await supabaseAdmin
+            .from('profiles')
+            .select('telegram_id')
+            .eq('is_admin', true)
+            .neq('telegram_id', null);
+
+          const msg = `🔔 *Payment Captured*:\n💰 Amount: ₹${amount}\n📧 User: ${userEmail}\n💳 Payment ID: \`${razorpay_payment_id}\``;
+          
+          if (adminDevices && adminDevices.length > 0) {
+            for (const adm of adminDevices) {
+              if (adm.telegram_id) {
+                await bot.telegram.sendMessage(adm.telegram_id, msg, { parse_mode: 'Markdown' }).catch(e => console.warn('[WEBHOOK] Telegram message fail:', e.message));
+              }
+            }
+          }
+        } catch (tgErr) {
+          console.error('[WEBHOOK] Telegram message error:', tgErr.message);
+        }
+      }
+
+      console.log(`[WEBHOOK] Payment captured - ${razorpay_payment_id} for user ${userId}`);
+    } 
+    else if (event.event === 'payment.failed') {
+      const paymentEntity = payload.payment.entity;
+      const razorpay_payment_id = paymentEntity.id;
+      const razorpay_order_id = paymentEntity.order_id;
+      const error_code = paymentEntity.error_code;
+      const error_description = paymentEntity.error_description;
+
+      await supabaseAdmin
+        .from('payments')
+        .update({
+          status: 'failed',
+          razorpay_payment_id,
+          error_code: error_code || null,
+          error_description: error_description || null,
+          updated_at: new Date().toISOString()
+        })
+        .eq('razorpay_order_id', razorpay_order_id);
+
+      console.log(`[WEBHOOK] Payment failed - ${razorpay_payment_id} reason: ${error_code}`);
+    } 
+    else if (event.event === 'refund.processed') {
+      const refundEntity = payload.refund.entity;
+      const razorpay_payment_id = refundEntity.payment_id;
+      const amount = refundEntity.amount / 100;
+
+      console.log(`[WEBHOOK] Refund processed - Payment: ${razorpay_payment_id}, Amount: ₹${amount}`);
+
+      const { data: paymentRecord } = await supabaseAdmin
+        .from('payments')
+        .select('*')
+        .eq('razorpay_payment_id', razorpay_payment_id)
+        .maybeSingle();
+
+      if (paymentRecord && paymentRecord.status !== 'refunded') {
+        await supabaseAdmin
+          .from('payments')
+          .update({ status: 'refunded', updated_at: new Date().toISOString() })
+          .eq('razorpay_payment_id', razorpay_payment_id);
+
+        const creditsToDeduct = paymentRecord.credits_added || 0;
+        if (creditsToDeduct > 0) {
+          await supabaseAdmin.rpc('deduct_credits', { p_user_id: paymentRecord.user_id, p_amount: creditsToDeduct });
+          
+          await supabaseAdmin.from('credit_transactions').insert({
+            user_id: paymentRecord.user_id,
+            amount: -creditsToDeduct,
+            type: 'debit',
+            description: `Refund (Webhook): ${creditsToDeduct} credits deducted`
+          }).catch(err => console.error('[WEBHOOK] Failed to log refund debit transaction:', err.message));
+        }
+      }
+    }
+
+    return res.status(200).json({ received: true });
+  } catch (error) {
+    console.error('[WEBHOOK] Webhook processing error:', error.message);
+    return res.status(200).json({ received: true });
+  }
+});
+
+app.post('/api/payments/record-failure', async (req, res) => {
+  try {
+    const session = await verifySessionAndDevice(req, res);
+    if (!session) return;
+
+    const { razorpay_order_id, razorpay_payment_id, error_code, error_description } = req.body;
+
+    await supabaseAdmin
+      .from('payments')
+      .update({ 
+        status: 'failed',
+        razorpay_payment_id: razorpay_payment_id || null,
+        error_code: error_code || null,
+        error_description: error_description || null,
+        updated_at: new Date().toISOString()
+      })
+      .eq('razorpay_order_id', razorpay_order_id);
+
+    return res.status(200).json({ success: true });
+  } catch (error) {
+    console.error('[SERVER] Record payment failure error:', error.message);
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.post('/api/admin/payments/refund', async (req, res) => {
+  try {
+    const { razorpay_payment_id, amount, reason } = req.body;
+
+    if (!razorpay_payment_id || !amount) {
+      return res.status(400).json({ error: 'Missing required parameters: razorpay_payment_id and amount' });
+    }
+
+    const { data: paymentRecord, error: payErr } = await supabaseAdmin
+      .from('payments')
+      .select('*')
+      .eq('razorpay_payment_id', razorpay_payment_id)
+      .maybeSingle();
+
+    if (payErr || !paymentRecord) {
+      return res.status(404).json({ error: 'Payment record not found' });
+    }
+
+    if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET) {
+      return res.status(500).json({ error: 'Razorpay keys not configured' });
+    }
+
+    const razorpay = new Razorpay({
+      key_id: process.env.RAZORPAY_KEY_ID,
+      key_secret: process.env.RAZORPAY_KEY_SECRET
+    });
+
+    const refund = await razorpay.payments.refund(razorpay_payment_id, {
+      amount: Math.round(Number(amount) * 100),
+      notes: { reason: reason || 'Admin manual refund' }
+    });
+
+    await supabaseAdmin
+      .from('payments')
+      .update({ status: 'refunded', updated_at: new Date().toISOString() })
+      .eq('razorpay_payment_id', razorpay_payment_id);
+
+    const creditsToDeduct = paymentRecord.credits_added || 0;
+    if (creditsToDeduct > 0) {
+      await supabaseAdmin.rpc('deduct_credits', { p_user_id: paymentRecord.user_id, p_amount: creditsToDeduct });
+      
+      await supabaseAdmin.from('credit_transactions').insert({
+        user_id: paymentRecord.user_id,
+        amount: -creditsToDeduct,
+        type: 'debit',
+        description: `Refund (Admin): ${creditsToDeduct} credits deducted`
+      }).catch(err => console.error('[SERVER] Failed to log refund debit transaction:', err.message));
+    }
+
+    console.log(`[REFUND] Issued ${amount} refund for payment ${razorpay_payment_id}`);
+    return res.status(200).json({ success: true, refund });
+  } catch (error) {
+    console.error('[SERVER] Admin refund error:', error.message);
+    return res.status(500).json({ error: error.message || 'Refund failed' });
+  }
+});
+
+app.get('/api/admin/payments/list', async (req, res) => {
+  try {
+    const { status } = req.query;
+
+    let query = supabaseAdmin
+      .from('payments')
+      .select('user_id, amount, status, razorpay_payment_id, razorpay_order_id, error_code, error_description, created_at, updated_at, profiles(email)');
+
+    if (status) {
+      query = query.eq('status', status);
+    }
+
+    const { data: payments, error } = await query.order('created_at', { ascending: false });
+
+    if (error) {
+      throw error;
+    }
+
+    const formattedPayments = (payments || []).map(p => ({
+      user_id: p.user_id,
+      user_email: p.profiles?.email || '',
+      amount: p.amount,
+      status: p.status,
+      razorpay_payment_id: p.razorpay_payment_id,
+      razorpay_order_id: p.razorpay_order_id,
+      error_code: p.error_code,
+      error_description: p.error_description,
+      created_at: p.created_at,
+      updated_at: p.updated_at
+    }));
+
+    return res.status(200).json({ success: true, data: formattedPayments });
+  } catch (error) {
+    console.error('[SERVER] Admin payments list error:', error.message);
     return res.status(500).json({ success: false, error: error.message });
   }
 });
