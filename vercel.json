@@ -1,5 +1,6 @@
 {
   "rewrites": [
+    { "source": "/api/bot", "destination": "/api/bot" },
     { "source": "/api/:path*", "destination": "/api/index" },
     { "source": "/((?!api/|assets/|.*\\..*).*)", "destination": "/index.html" }
   ],
@@ -49,6 +50,10 @@
   ],
   "functions": {
     "api/index.js": {
+      "maxDuration": 30,
+      "includeFiles": "bot/dist/**"
+    },
+    "api/bot.ts": {
       "maxDuration": 30,
       "includeFiles": "bot/dist/**"
     }
