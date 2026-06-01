@@ -2,7 +2,7 @@ const { google } = require('googleapis');
 const readline = require('readline');
 const fs = require('fs');
 const path = require('path');
-require('dotenv').config({ path: '.env.local' });
+require('dotenv').config({ path: require('path').resolve(__dirname, '..', '.env') });
 
 /**
  * 1. Create a Project in Google Cloud Console
@@ -44,7 +44,7 @@ const rl = readline.createInterface({
 rl.question('\n4. Enter the code here: ', async (code) => {
   try {
     const { tokens } = await oauth2Client.getToken(code);
-    console.log('\n--- SUCCESS! COPY THESE TO .env.local ---');
+    console.log('\n--- SUCCESS! COPY THESE TO .env ---');
     console.log(`GOOGLE_CLIENT_ID=${CLIENT_ID}`);
     console.log(`GOOGLE_CLIENT_SECRET=${CLIENT_SECRET}`);
     console.log(`GOOGLE_REFRESH_TOKEN=${tokens.refresh_token}`);

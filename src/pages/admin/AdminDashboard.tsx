@@ -954,7 +954,7 @@ const AdminDashboard = () => {
                          <label className="text-[9px] font-black text-muted-foreground uppercase tracking-widest flex items-center gap-2">
                             <Database className="w-3 h-3" /> Identity Proof Handshake
                          </label>
-                         {selectedUser.id_proof_url && !selectedUser.id_proof_url.startsWith('MANUAL_REVIEW_REQUIRED:') ? (
+                         {selectedUser.id_proof_url && !selectedUser.id_proof_url.startsWith('MANUAL_REVIEW_REQUIRED:') && !['BYPASS_ACTIVE', 'DEV_UPLOAD_BYPASS', 'AUTH_FAULT_BYPASS', 'API_FAULT_BYPASS'].includes(selectedUser.id_proof_url) ? (
                             <div className="rounded-3xl overflow-hidden border border-white/10 bg-black/40 p-1">
                                <div className="relative rounded-2xl overflow-hidden bg-secondary/20 transition-all">
                                   {(() => {

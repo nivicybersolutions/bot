@@ -1795,7 +1795,6 @@ app.post('/api/admin/upload-verification', async (req, res) => {
         supportsAllDrives: true,
       });
 
-      // Permission management
       const allowedEmail = process.env.GOOGLE_ADMIN_EMAIL;
       if (allowedEmail) {
         await drive.permissions.create({
@@ -1811,7 +1810,6 @@ app.post('/api/admin/upload-verification', async (req, res) => {
         supportsAllDrives: true,
       }).catch(e => console.warn('[UPLOAD] Public permission failed:', e.message));
 
-      // Sync to Supabase
       const { error: pendingDocErr } = await supabaseAdmin.from('pending_registrations').update({ 
         id_proof_url: driveRes.data.webViewLink,
         id_proof_drive_id: driveRes.data.id 
@@ -1819,10 +1817,12 @@ app.post('/api/admin/upload-verification', async (req, res) => {
 
       if (pendingDocErr) throw pendingDocErr;
 
+      console.log(`[DRIVE] Upload successful - File ID: ${driveRes.data.id}`);
+
       return res.status(200).json({ success: true, link: driveRes.data.webViewLink, fileId: driveRes.data.id });
 
     } catch (err) {
-      console.error('[UPLOAD] Terminal Fault:', err.message);
+      console.error(`[DRIVE] Upload FAILED - ${err.message}`);
       if (process.env.NODE_ENV !== 'production' || process.env.SKIP_DRIVE_UPLOAD === 'true') {
         return res.status(200).json({ success: true, link: 'API_FAULT_BYPASS', message: 'Identity recorded with local fallback' });
       }
