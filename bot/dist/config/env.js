@@ -3,8 +3,11 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-// Load environment variables from the project root directory (3 levels up)
-dotenv.config({ path: path.resolve(__dirname, '..', '..', '..', '.env') });
+// On Vercel, environment variables are injected directly into process.env.
+// dotenv.config() is only needed for local development.
+if (!process.env.VERCEL) {
+    dotenv.config({ path: path.resolve(__dirname, '..', '..', '..', '.env') });
+}
 const botToken = process.env.TELEGRAM_BOT_TOKEN;
 const supabaseUrl = process.env.SUPABASE_URL;
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
