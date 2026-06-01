@@ -13,14 +13,23 @@ import { handleTextMessage } from './handlers/message.js';
 const bot = new Telegraf(config.botToken);
 // Dynamic Bot Username lookup for constructing deep pairing links
 let botUsername = '';
-bot.telegram.getMe()
-    .then((info) => {
-    botUsername = info.username;
-    console.log(`[BOT_STARTUP] Connected to Telegram successfully. Bot username: @${botUsername}`);
-})
-    .catch((err) => {
-    console.error('[BOT_STARTUP_FAULT] Failed to obtain bot username from Telegram:', err.message);
-});
+async function getBotUsername() {
+    if (botUsername)
+        return botUsername;
+    try {
+        const info = await bot.telegram.getMe();
+        botUsername = info.username;
+        console.log(`[BOT_STARTUP] Resolved Bot username dynamically: @${botUsername}`);
+        return botUsername;
+    }
+    catch (err) {
+        console.error('[BOT_STARTUP_FAULT] Failed to obtain bot username dynamically from Telegram:', err.message);
+        return 'osint_cyberchitragupta_bot';
+    }
+}
+if (!process.env.VERCEL) {
+    getBotUsername().catch(() => { });
+}
 // 2. Initialize Express Microservice
 const app = express();
 app.use(cors());
@@ -63,7 +72,7 @@ app.post('/api/telegram/pairing-token', async (req, res) => {
             console.error('[PAIRING_API_FAULT] Token insertion failed:', insertErr.message);
             return res.status(500).json({ error: 'Failed to record pairing token in ledger' });
         }
-        const resolvedUsername = botUsername || 'osint_cyberchitragupta_bot';
+        const resolvedUsername = await getBotUsername();
         const pairingLink = `https://t.me/${resolvedUsername}?start=secure_pair_${token}`;
         console.log(`[PAIRING_API_SUCCESS] Token generated successfully. Token: ${token.substring(0, 8)}...`);
         return res.json({

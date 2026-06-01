@@ -2710,6 +2710,58 @@ async function handlePaymentsWebhook(req: VercelRequest, res: VercelResponse) {
   }
 }
 
+async function handleTelegramWebhookGet(req: VercelRequest, res: VercelResponse) {
+  if (!bot) {
+    try {
+      console.log('[HANDLER] Serverless environment: Lazy-loading Telegram bot for GET webhook...');
+      const botModule = await import('../bot/dist/index.js' as any);
+      bot = botModule.bot;
+    } catch (err: any) {
+      console.error('[HANDLER] Failed to dynamically load Telegram bot for GET webhook:', err.message);
+      return res.status(503).json({ error: 'Telegram bot client not initialized', details: err.message });
+    }
+  }
+  if (!bot) {
+    return res.status(503).json({ error: 'Telegram bot client not initialized' });
+  }
+  try {
+    const host = req.headers.host;
+    const protocol = req.headers['x-forwarded-proto'] || 'https';
+    const webhookUrl = `${protocol}://${host}/api/telegram/webhook`;
+    await bot.telegram.setWebhook(webhookUrl);
+    return res.json({
+      success: true,
+      message: 'Telegram webhook configured successfully.',
+      url: webhookUrl
+    });
+  } catch (err: any) {
+    console.error('[TELEGRAM_SET_WEBHOOK_ERROR]', err);
+    return res.status(500).json({ error: err.message || 'Failed to set webhook' });
+  }
+}
+
+async function handleTelegramWebhookPost(req: VercelRequest, res: VercelResponse) {
+  if (!bot) {
+    try {
+      console.log('[HANDLER] Serverless environment: Lazy-loading Telegram bot for POST webhook...');
+      const botModule = await import('../bot/dist/index.js' as any);
+      bot = botModule.bot;
+    } catch (err: any) {
+      console.error('[HANDLER] Failed to dynamically load Telegram bot for POST webhook:', err.message);
+      return res.status(503).json({ error: 'Telegram bot client not initialized', details: err.message });
+    }
+  }
+  if (!bot) {
+    return res.status(503).json({ error: 'Telegram bot client not initialized' });
+  }
+  try {
+    await bot.handleUpdate(req.body, res);
+  } catch (err: any) {
+    console.error('[TELEGRAM_WEBHOOK_ERROR]', err);
+    return res.status(500).json({ error: 'Failed to process webhook update' });
+  }
+}
+
 async function handleAdminPaymentsRefund(req: VercelRequest, res: VercelResponse) {
   try {
     const admin = await verifyAdminCaller(req, res);
@@ -3135,6 +3187,13 @@ async function handler(req: VercelRequest, res: VercelResponse) {
   if (isPath('/api/referral/stats')) return handleReferralStats(req, res);
   if (isPath('/api/referral/validate')) return handleValidateReferralCode(req, res);
   if (isPath('/api/admin/referrals')) return handleAdminReferrals(req, res);
+  if (isPath('/api/telegram/webhook')) {
+    if (req.method === 'GET') {
+      return handleTelegramWebhookGet(req, res);
+    } else if (req.method === 'POST') {
+      return handleTelegramWebhookPost(req, res);
+    }
+  }
 
   return res.status(404).json({ 
     error: 'ROUTE_NOT_FOUND', 

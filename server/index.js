@@ -3359,6 +3359,16 @@ app.get('/api/health', (req, res) => {
 // ─── TELEGRAM BOT SERVERLESS WEBHOOK ROUTES ─────────────────────────
 app.get('/api/telegram/webhook', async (req, res) => {
   if (!bot) {
+    try {
+      console.log('[SERVER] Serverless/Webhook environment: Lazy-loading Telegram bot for GET webhook...');
+      const botModule = await import('../bot/dist/index.js');
+      bot = botModule.bot;
+    } catch (err) {
+      console.error('[SERVER] Failed to lazy-load Telegram bot for GET webhook:', err);
+      return res.status(503).json({ error: 'Telegram bot client not initialized', details: err.message });
+    }
+  }
+  if (!bot) {
     return res.status(503).json({ error: 'Telegram bot client not initialized' });
   }
   try {
@@ -3378,6 +3388,16 @@ app.get('/api/telegram/webhook', async (req, res) => {
 });
 
 app.post('/api/telegram/webhook', async (req, res) => {
+  if (!bot) {
+    try {
+      console.log('[SERVER] Serverless/Webhook environment: Lazy-loading Telegram bot for POST webhook...');
+      const botModule = await import('../bot/dist/index.js');
+      bot = botModule.bot;
+    } catch (err) {
+      console.error('[SERVER] Failed to lazy-load Telegram bot for POST webhook:', err);
+      return res.status(503).json({ error: 'Telegram bot client not initialized', details: err.message });
+    }
+  }
   if (!bot) {
     return res.status(503).json({ error: 'Telegram bot client not initialized' });
   }
