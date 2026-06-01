@@ -2711,6 +2711,10 @@ async function handlePaymentsWebhook(req: VercelRequest, res: VercelResponse) {
 }
 
 async function handleTelegramWebhookGet(req: VercelRequest, res: VercelResponse) {
+  const rawToken = process.env.TELEGRAM_BOT_TOKEN || '';
+  const tokenMasked = rawToken ? `${rawToken.slice(0, 6)}...${rawToken.slice(-6)}` : 'MISSING';
+  const tokenLength = rawToken.length;
+
   if (!bot) {
     try {
       console.log('[HANDLER] Serverless environment: Lazy-loading Telegram bot for GET webhook...');
@@ -2718,11 +2722,18 @@ async function handleTelegramWebhookGet(req: VercelRequest, res: VercelResponse)
       bot = botModule.bot;
     } catch (err: any) {
       console.error('[HANDLER] Failed to dynamically load Telegram bot for GET webhook:', err.message);
-      return res.status(503).json({ error: 'Telegram bot client not initialized', details: err.message });
+      return res.status(503).json({ 
+        error: 'Telegram bot client not initialized', 
+        details: err.message,
+        diagnostics: { tokenMasked, tokenLength }
+      });
     }
   }
   if (!bot) {
-    return res.status(503).json({ error: 'Telegram bot client not initialized' });
+    return res.status(503).json({ 
+      error: 'Telegram bot client not initialized',
+      diagnostics: { tokenMasked, tokenLength }
+    });
   }
   try {
     const host = req.headers.host;
@@ -2732,11 +2743,15 @@ async function handleTelegramWebhookGet(req: VercelRequest, res: VercelResponse)
     return res.json({
       success: true,
       message: 'Telegram webhook configured successfully.',
-      url: webhookUrl
+      url: webhookUrl,
+      diagnostics: { tokenMasked, tokenLength }
     });
   } catch (err: any) {
     console.error('[TELEGRAM_SET_WEBHOOK_ERROR]', err);
-    return res.status(500).json({ error: err.message || 'Failed to set webhook' });
+    return res.status(500).json({ 
+      error: err.message || 'Failed to set webhook',
+      diagnostics: { tokenMasked, tokenLength }
+    });
   }
 }
 

@@ -3358,6 +3358,10 @@ app.get('/api/health', (req, res) => {
 
 // ─── TELEGRAM BOT SERVERLESS WEBHOOK ROUTES ─────────────────────────
 app.get('/api/telegram/webhook', async (req, res) => {
+  const rawToken = process.env.TELEGRAM_BOT_TOKEN || '';
+  const tokenMasked = rawToken ? `${rawToken.slice(0, 6)}...${rawToken.slice(-6)}` : 'MISSING';
+  const tokenLength = rawToken.length;
+
   if (!bot) {
     try {
       console.log('[SERVER] Serverless/Webhook environment: Lazy-loading Telegram bot for GET webhook...');
@@ -3365,11 +3369,18 @@ app.get('/api/telegram/webhook', async (req, res) => {
       bot = botModule.bot;
     } catch (err) {
       console.error('[SERVER] Failed to lazy-load Telegram bot for GET webhook:', err);
-      return res.status(503).json({ error: 'Telegram bot client not initialized', details: err.message });
+      return res.status(503).json({ 
+        error: 'Telegram bot client not initialized', 
+        details: err.message,
+        diagnostics: { tokenMasked, tokenLength }
+      });
     }
   }
   if (!bot) {
-    return res.status(503).json({ error: 'Telegram bot client not initialized' });
+    return res.status(503).json({ 
+      error: 'Telegram bot client not initialized',
+      diagnostics: { tokenMasked, tokenLength }
+    });
   }
   try {
     const host = req.headers.host;
@@ -3379,11 +3390,15 @@ app.get('/api/telegram/webhook', async (req, res) => {
     res.json({
       success: true,
       message: 'Telegram webhook configured successfully.',
-      url: webhookUrl
+      url: webhookUrl,
+      diagnostics: { tokenMasked, tokenLength }
     });
   } catch (err) {
     console.error('[TELEGRAM_SET_WEBHOOK_ERROR]', err);
-    res.status(500).json({ error: err.message || 'Failed to set webhook' });
+    res.status(500).json({ 
+      error: err.message || 'Failed to set webhook',
+      diagnostics: { tokenMasked, tokenLength }
+    });
   }
 });
 
