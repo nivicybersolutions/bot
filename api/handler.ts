@@ -99,7 +99,7 @@ const getAllowedOrigin = (origin?: string) => {
 const handleHealthCheck = (req: VercelRequest, res: VercelResponse) => {
   return res.status(200).json({
     status: 'ACTIVE',
-    version: '1.2.0-hardened',
+    version: '1.2.1-webhook-fixed',
     environment: process.env.NODE_ENV,
     features: {
       supabase: !!process.env.SUPABASE_URL,

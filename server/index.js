@@ -3350,7 +3350,7 @@ app.post('/api/admin/resolve-verification-doc', async (req, res) => {
 app.get('/api/health', (req, res) => {
   res.json({ 
     status: 'ONLINE',
-    version: '5.0.2-hardened',
+    version: '5.0.3-webhook-fixed',
     razorpay: !!process.env.RAZORPAY_KEY_ID ? 'CONFIGURED' : 'MISSING',
     admin_key_present: !!ADMIN_API_KEY
   });
