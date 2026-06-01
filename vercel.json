@@ -51,9 +51,6 @@
     "api/index.js": {
       "maxDuration": 30,
       "includeFiles": "bot/dist/**"
-    },
-    "api/handler.ts": {
-      "maxDuration": 10
     }
   },
   "cleanUrls": false
