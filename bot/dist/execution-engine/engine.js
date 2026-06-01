@@ -186,6 +186,18 @@ async function executeNode(node, input) {
                 throw new Error('INVALID_RESPONSE: Node returned non-JSON payload.');
             }
         }
+        if (isNoData(data, node.no_data_keywords || [])) {
+            if (node.backup_url || node.backup_key) {
+                console.log(`[BOT_SERVER] Primary returned empty data. Attempting backup node...`);
+                const backupNode = {
+                    ...node,
+                    url: node.backup_url || node.url,
+                    key: node.backup_key || node.key,
+                    base_url: node.backup_base_url || node.base_url
+                };
+                return executeNode(backupNode, normalizedInput);
+            }
+        }
         return { data, latency };
     }
     catch (err) {
