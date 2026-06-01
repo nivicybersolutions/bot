@@ -429,7 +429,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
       if (signInError) {
         console.error("[AUTH] Credential Error:", signInError.message);
-        throw new Error(signInError.message);
+        let errorMsg = signInError.message;
+        if (errorMsg === "Invalid login credentials") {
+          errorMsg = "Incorrect password. Please check your credentials and try again.";
+        }
+        throw new Error(errorMsg);
       }
 
       // Fetch user profile to verify admin status and MFA enrollment
