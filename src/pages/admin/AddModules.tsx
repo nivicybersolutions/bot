@@ -513,6 +513,7 @@ const AddModules = () => {
                                          <option value="upi">UPI ID</option>
                                          <option value="mac">MAC ADDRESS</option>
                                          <option value="ip">IP ADDRESS</option>
+                                         <option value="link">LINK / WEBSITE</option>
                                          <option value="custom">CUSTOM</option>
                                       </select>
                                       {newSub.input_type === 'custom' && (
@@ -598,6 +599,7 @@ const AddModules = () => {
                                              <option value="upi">UPI ID</option>
                                              <option value="mac">MAC ADDRESS</option>
                                              <option value="ip">IP ADDRESS</option>
+                                             <option value="link">LINK / WEBSITE</option>
                                              <option value="custom">CUSTOM</option>
                                           </select>
                                        </div>

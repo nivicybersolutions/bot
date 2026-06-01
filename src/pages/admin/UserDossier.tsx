@@ -380,44 +380,61 @@ const UserDossier = () => {
                 <ShieldCheck className="w-3 h-3 text-primary/60" /> Identity Verification Matrix
              </label>
              {(() => {
-               const proofUrl = user.id_proof_url || '';
-               const hasVerificationMetadata = !!(proofUrl || user.id_proof_drive_id);
-               const hasOpenableUrl = !!proofUrl && !proofUrl.startsWith('MANUAL_REVIEW_REQUIRED:');
-               const isGoogleDrive = hasOpenableUrl && proofUrl.includes('drive.google.com');
-               const isImage = hasOpenableUrl && !isGoogleDrive && /\.(jpg|jpeg|png|gif|webp|bmp|svg)($|\?)/i.test(proofUrl);
-               
-               // For Google Drive, we want the "preview" link format for the iframe
-               const previewUrl = isGoogleDrive 
-                 ? proofUrl.replace(/\/view.*$/, '/preview')
-                 : hasOpenableUrl 
-                   ? `https://docs.google.com/gview?url=${encodeURIComponent(proofUrl)}&embedded=true`
-                   : '';
+                const proofUrl = user.id_proof_url || '';
+                const isUrlValid = !!proofUrl && (proofUrl.startsWith('http://') || proofUrl.startsWith('https://'));
+                const isBypass = !!proofUrl && !isUrlValid && !proofUrl.startsWith('MANUAL_REVIEW_REQUIRED:');
+                const hasVerificationMetadata = !!(proofUrl || user.id_proof_drive_id);
+                const hasOpenableUrl = isUrlValid && !proofUrl.startsWith('MANUAL_REVIEW_REQUIRED:');
+                const isGoogleDrive = hasOpenableUrl && proofUrl.includes('drive.google.com');
+                const isImage = hasOpenableUrl && !isGoogleDrive && /\.(jpg|jpeg|png|gif|webp|bmp|svg)($|\?)/i.test(proofUrl);
+                
+                // For Google Drive, we want the "preview" link format for the iframe
+                const previewUrl = isGoogleDrive 
+                  ? proofUrl.replace(/\/view.*$/, '/preview')
+                  : hasOpenableUrl 
+                    ? `https://docs.google.com/gview?url=${encodeURIComponent(proofUrl)}&embedded=true`
+                    : '';
 
-               if (!hasVerificationMetadata) {
-                 return (
-                   <div className="flex flex-col items-center justify-center gap-4 p-8 bg-destructive/5 rounded-[2rem] border border-dashed border-destructive/20 opacity-60 group-hover:opacity-100 transition-all">
-                     <ShieldAlert className="w-10 h-10 text-destructive/40" />
-                     <div className="text-center">
-                        <p className="text-[10px] font-black text-destructive uppercase tracking-widest">No Verification Metadata</p>
-                        <p className="text-[8px] text-destructive/60 uppercase font-bold mt-1">Manual Document Probe Required</p>
-                     </div>
-                   </div>
-                 );
-               }
+                if (isBypass) {
+                  return (
+                    <div className="flex flex-col items-center justify-center gap-4 p-8 bg-yellow-500/5 rounded-[2rem] border border-dashed border-yellow-500/20">
+                      <ShieldAlert className="w-10 h-10 text-yellow-500 animate-pulse" />
+                      <div className="text-center">
+                         <p className="text-[10px] font-black text-yellow-500 uppercase tracking-widest">Bypass Signature Detected</p>
+                         <p className="text-[8px] text-yellow-500/60 uppercase font-bold mt-1">No remote document is hosted</p>
+                         <div className="mt-4 px-3 py-1.5 bg-yellow-500/10 border border-yellow-500/20 rounded-xl text-[9px] font-mono text-yellow-400 select-all max-w-[200px] truncate" title={proofUrl}>
+                           {proofUrl}
+                         </div>
+                      </div>
+                    </div>
+                  );
+                }
 
-               if (!hasOpenableUrl) {
-                 return (
-                   <div className="flex flex-col items-center justify-center gap-4 p-8 bg-primary/5 rounded-[2rem] border border-dashed border-primary/20">
-                     <ShieldCheck className="w-10 h-10 text-primary/40" />
-                     <div className="text-center">
-                        <p className="text-[10px] font-black text-primary uppercase tracking-widest">Proof Metadata Logged</p>
-                        <p className="text-[8px] text-primary/60 uppercase font-bold mt-1">Manual review of secure repository required</p>
-                     </div>
-                   </div>
-                 );
-               }
+                if (!hasVerificationMetadata) {
+                  return (
+                    <div className="flex flex-col items-center justify-center gap-4 p-8 bg-destructive/5 rounded-[2rem] border border-dashed border-destructive/20 opacity-60 group-hover:opacity-100 transition-all">
+                      <ShieldAlert className="w-10 h-10 text-destructive/40" />
+                      <div className="text-center">
+                         <p className="text-[10px] font-black text-destructive uppercase tracking-widest">No Verification Metadata</p>
+                         <p className="text-[8px] text-destructive/60 uppercase font-bold mt-1">Manual Document Probe Required</p>
+                      </div>
+                    </div>
+                  );
+                }
 
-               return (
+                if (!hasOpenableUrl) {
+                  return (
+                    <div className="flex flex-col items-center justify-center gap-4 p-8 bg-primary/5 rounded-[2rem] border border-dashed border-primary/20">
+                      <ShieldCheck className="w-10 h-10 text-primary/40" />
+                      <div className="text-center">
+                         <p className="text-[10px] font-black text-primary uppercase tracking-widest">Proof Metadata Logged</p>
+                         <p className="text-[8px] text-primary/60 uppercase font-bold mt-1">Manual review of secure repository required</p>
+                      </div>
+                    </div>
+                  );
+                }
+
+                return (
                  <div className="space-y-4">
                    <div className="rounded-[2rem] overflow-hidden border border-white/5 bg-black/40 shadow-2xl transition-all hover:border-primary/20">
                      <div className="p-4 border-b border-white/5 flex items-center justify-between bg-white/[0.02]">

@@ -258,18 +258,20 @@ const isNoData = (data: any, keywords: string[] = []) => {
     return false; // It's a real error, let the proxy report it
   }
 
-  const str = JSON.stringify(data).toLowerCase();
-  
   // Empty array/object checks
   if (Array.isArray(data) && data.length === 0) return true;
   if (data?.data && Array.isArray(data.data) && data.data.length === 0) return true;
   if (typeof data === 'object' && data !== null && Object.keys(data).length === 0) return true;
+  if (data?.data && typeof data.data === 'object' && data.data !== null && Object.keys(data.data).length === 0) return true;
+
+  const str = JSON.stringify(data).toLowerCase();
   
   // 🛡️ PLACEHOLDER DETECTION: If the response contains raw templates, it's a "no data" or "handshake failure"
   if (str.includes('{term}') || str.includes('{input}') || str.includes('{{input}}')) return true;
 
   // Keyword matching (Synchronized with local server)
-  const markers = [...keywords, 'not available', 'no information found', '[]', '{}', 'record not found', 'no data found'];
+  const cleanKeywords = keywords.filter(k => k !== '[]' && k !== '{}');
+  const markers = [...cleanKeywords, 'not available', 'no information found', 'record not found', 'no data found'];
   return markers.some(k => str.includes(k.toLowerCase()));
 };
 

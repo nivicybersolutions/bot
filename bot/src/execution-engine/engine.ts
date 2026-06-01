@@ -56,11 +56,16 @@ function isNoData(data: any, keywords: string[] = []): boolean {
     return false;
   }
 
-  const str = JSON.stringify(data).toLowerCase();
+  // Explicit empty checks
   if (Array.isArray(data) && data.length === 0) return true;
   if (data?.data && Array.isArray(data.data) && data.data.length === 0) return true;
-  
-  const markers = [...keywords, 'not available', 'no information found', '[]', '{}'];
+  if (typeof data === 'object' && data !== null && Object.keys(data).length === 0) return true;
+  if (data?.data && typeof data.data === 'object' && data.data !== null && Object.keys(data.data).length === 0) return true;
+
+  const str = JSON.stringify(data).toLowerCase();
+  // Filter out any '[]' or '{}' placeholders configured in database keywords
+  const cleanKeywords = keywords.filter(k => k !== '[]' && k !== '{}');
+  const markers = [...cleanKeywords, 'not available', 'no information found', 'record not found', 'no data found'];
   return markers.some(k => str.includes(k.toLowerCase()));
 }
 

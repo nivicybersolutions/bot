@@ -3,7 +3,8 @@ import { useParams, useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { 
   Search, ArrowLeft, Loader2, User, Phone, Mail, MapPin, 
-  Fingerprint, ShieldCheck, Database, Zap, Globe, Cpu, ShieldAlert 
+  Fingerprint, ShieldCheck, Database, Zap, Globe, Cpu, ShieldAlert,
+  ExternalLink
 } from "lucide-react";
 import { moduleEndpoints, moduleCosts } from "@/config/api-registry";
 import { toast } from "sonner";
@@ -473,6 +474,7 @@ const SubModuleLaunch = () => {
 
     Object.entries(data).forEach(([k, v]) => {
       const key = k.toLowerCase();
+      if (key === 'links' || key === 'self') return; // Skip API links
       if (identityKeys.some(ik => key === ik || key.includes(ik))) {
         identity.push([k, v]);
       } else if (contactKeys.some(ck => key === ck || key.includes(ck))) {
@@ -484,11 +486,48 @@ const SubModuleLaunch = () => {
       }
     });
 
-    const RecursiveRenderer = ({ data }: { data: any }): JSX.Element => {
+    const RecursiveRenderer = ({ data, keyName = "" }: { data: any, keyName?: string }): JSX.Element => {
       if (data === null || data === undefined) return <span className="text-muted-foreground/40 italic text-[11px] uppercase tracking-widest">Not Indexed</span>;
       
       if (typeof data !== 'object') {
          const valStr = String(data);
+         const num = Number(valStr);
+         
+         const isDateKey = (kName: string): boolean => {
+           const k = kName.toLowerCase();
+           return k.includes('date') || k.includes('time') || k.includes('timestamp') || k.includes('epoch') || k.endsWith('_at') || k.includes('created') || k.includes('expires') || k.includes('modified') || k.includes('updated');
+         };
+         
+         const isTimestamp = !isNaN(num) && isDateKey(keyName) && (
+           (num > 800000000 && num < 2200000000) || 
+           (num > 800000000000 && num < 2200000000000)
+         );
+         
+         if (isTimestamp) {
+           const date = new Date(num * (num < 1e11 ? 1000 : 1));
+           const formatted = date.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+           return (
+             <span className="text-[13px] md:text-[14px] font-bold text-primary block leading-tight font-mono animate-pulse-slow">
+               {formatted} <span className="text-[9px] text-muted-foreground font-black ml-1.5 opacity-60">(RAW: {valStr})</span>
+             </span>
+           );
+         }
+
+         const isUrl = valStr.startsWith('http://') || valStr.startsWith('https://');
+         if (isUrl) {
+           return (
+             <a 
+               href={valStr} 
+               target="_blank" 
+               rel="noopener noreferrer" 
+               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary/10 hover:bg-primary text-primary hover:text-black rounded-lg text-xs font-mono font-bold transition-all border border-primary/20 hover:scale-105 active:scale-95 break-all max-w-full"
+             >
+               <span className="truncate">{valStr}</span>
+               <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+             </a>
+           );
+         }
+
          const isTechnical = /^[A-Z0-9-+\s]{5,}$/.test(valStr.toUpperCase()) || valStr.includes('@');
          return (
            <span className={`text-[14px] md:text-[15px] font-bold leading-tight block ${isTechnical ? 'font-mono text-primary animate-pulse-slow' : 'text-primary'}`}>
@@ -498,10 +537,18 @@ const SubModuleLaunch = () => {
       }
       
       if (Array.isArray(data)) {
+        if (data.length === 0) {
+          return (
+            <span className="text-[10px] font-black text-muted-foreground/30 uppercase tracking-widest italic flex items-center gap-2 py-1">
+              <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground/20" /> No Records Logged
+            </span>
+          );
+        }
+
         // Detect if it's an array of short strings/chars and join them
         const isShortArray = data.every(i => typeof i === 'string' && i.length <= 3);
         if (isShortArray && data.length > 0) {
-           return <span className="text-[14px] md:text-[15px] font-bold text-primary tracking-wide">{data.join('')}</span>;
+           return <span className="text-[14px] md:text-[15px] font-bold text-primary tracking-wide font-mono">{data.join('')}</span>;
         }
 
         return (
@@ -513,20 +560,33 @@ const SubModuleLaunch = () => {
                   <span className="text-[9px] font-black text-primary/60 uppercase tracking-widest">Intelligence File #{idx + 1}</span>
                   <div className="h-px flex-1 bg-gradient-to-r from-primary/30 to-transparent" />
                 </div>
-                <RecursiveRenderer data={item} />
+                <RecursiveRenderer data={item} keyName={keyName} />
               </div>
             ))}
           </div>
         );
       }
       
+      const filteredEntries = Object.entries(data).filter(([k]) => {
+        const lowerKey = k.toLowerCase();
+        return lowerKey !== 'links' && lowerKey !== 'self';
+      });
+
+      if (filteredEntries.length === 0) {
+        return (
+          <span className="text-[10px] font-black text-muted-foreground/30 uppercase tracking-widest italic flex items-center gap-2 py-1">
+            <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground/20" /> No Metadata Logged
+          </span>
+        );
+      }
+
       return (
         <div className="grid grid-cols-1 gap-y-5 w-full mt-2">
-          {Object.entries(data).map(([k, v]) => (
+          {filteredEntries.map(([k, v]) => (
              <div key={k} className="flex flex-col gap-1.5 min-w-0">
                <span className="text-[8px] text-muted-foreground/50 uppercase font-black tracking-[0.15em] mb-1">{cleanKeyName(k)}</span>
                <div className="w-full pl-0.5">
-                 <RecursiveRenderer data={v} />
+                 <RecursiveRenderer data={v} keyName={k} />
                </div>
              </div>
           ))}
@@ -556,7 +616,7 @@ const SubModuleLaunch = () => {
               <div key={key} className="flex flex-col gap-1.5 min-w-0">
                 <span className="text-[9px] text-muted-foreground/60 uppercase font-black tracking-[0.2em]">{cleanKeyName(key)}</span>
                 <div className="w-full pl-0.5">
-                   {typeof val === 'object' ? <RecursiveRenderer data={val} /> : <span className={`text-[13px] md:text-[14px] font-bold tracking-tight text-white/90`}>{String(val || 'Not Available')}</span>}
+                   <RecursiveRenderer data={val} />
                 </div>
               </div>
             ))}

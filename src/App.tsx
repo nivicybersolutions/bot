@@ -73,6 +73,7 @@ import { ThemeProvider } from "@/contexts/ThemeContext";
 
 const ProtectedGuard = ({ children }: { children: React.ReactNode }) => {
   const { user, profile, authLoading, stepLoading, authStep, pendingMfa, handshakeComplete } = useAuth();
+  const location = useLocation();
   
   if (authLoading || stepLoading || (user && !handshakeComplete && authStep !== 'complete')) {
     const timestamp = new Date().toISOString();
@@ -125,7 +126,17 @@ const ProtectedGuard = ({ children }: { children: React.ReactNode }) => {
   
   // Gate 4: Security Verification
   if (!user || !profile || !handshakeComplete || authStep !== 'complete') {
-    // If we reach here and something is missing, but auth is not loading, it's a patient wait
+    // If not loading, and the session is invalid or handshake is incomplete, redirect back to login
+    if (!authLoading && !stepLoading) {
+      console.log("[AUTH_TRACE] ProtectedGuard - Session invalid or handshake incomplete. Redirecting to login.", {
+        hasUser: !!user,
+        hasProfile: !!profile,
+        handshakeComplete,
+        authStep
+      });
+      return <Navigate to="/login" replace state={{ from: location }} />;
+    }
+
     return (
       <div className="min-h-screen bg-[#050505] flex items-center justify-center">
         <GlobalBackground />

@@ -104,9 +104,11 @@ app.post('/api/telegram/pairing-token', async (req: any, res: any) => {
 
 // Start Express Server
 const serverPort = config.port;
-app.listen(serverPort, () => {
-  console.log(`[BOT_SERVER] Express pairing microservice listening on port ${serverPort}`);
-});
+if (!process.env.VERCEL) {
+  app.listen(serverPort, () => {
+    console.log(`[BOT_SERVER] Express pairing microservice listening on port ${serverPort}`);
+  });
+}
 
 // 3. Register Telegraf Middlewares & Handlers
 
@@ -140,20 +142,25 @@ registerActionHandlers(bot);
 bot.on('text', handleTextMessage);
 
 // 4. Start Bot polling
-bot.launch()
-  .then(() => {
-    console.log('[BOT_SERVICE] Cyber Chitragupta Telegram Bot is running in long-polling mode.');
-  })
-  .catch((err: any) => {
-    console.error('[BOT_SERVICE_FATAL] Telegraf initialization failure:', err.message);
-  });
+if (!process.env.VERCEL) {
+  bot.launch()
+    .then(() => {
+      console.log('[BOT_SERVICE] Cyber Chitragupta Telegram Bot is running in long-polling mode.');
+    })
+    .catch((err: any) => {
+      console.error('[BOT_SERVICE_FATAL] Telegraf initialization failure:', err.message);
+    });
 
-// Enable graceful stop protocols
-process.once('SIGINT', () => {
-  console.log('[BOT_SHUTDOWN] Terminating polling session (SIGINT)...');
-  bot.stop('SIGINT');
-});
-process.once('SIGTERM', () => {
-  console.log('[BOT_SHUTDOWN] Terminating polling session (SIGTERM)...');
-  bot.stop('SIGTERM');
-});
+  // Enable graceful stop protocols
+  process.once('SIGINT', () => {
+    console.log('[BOT_SHUTDOWN] Terminating polling session (SIGINT)...');
+    bot.stop('SIGINT');
+  });
+  process.once('SIGTERM', () => {
+    console.log('[BOT_SHUTDOWN] Terminating polling session (SIGTERM)...');
+    bot.stop('SIGTERM');
+  });
+}
+
+export { bot, app };
+
